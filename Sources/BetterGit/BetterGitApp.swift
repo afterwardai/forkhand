@@ -68,6 +68,20 @@ struct BetterGitApp: App {
 enum Entry {
     static func main() {
         let args = CommandLine.arguments
+        // `--capture page.html out.png`: render a page the way "post preview" does, for checking pages by hand.
+        if let i = args.firstIndex(of: "--capture"), args.count > i + 2 {
+            _ = NSApplication.shared
+            Task { @MainActor in
+                do {
+                    let html = try String(contentsOfFile: args[i + 1], encoding: .utf8)
+                    let png = try await HTMLCapture.png(html: html)
+                    try png.write(to: URL(fileURLWithPath: args[i + 2]))
+                    print("wrote \(args[i + 2]) (\(png.count / 1024) KB)")
+                } catch { print("capture failed: \(error.localizedDescription)") }
+                exit(0)
+            }
+            RunLoop.main.run()
+        }
         // Offscreen render mode: no window server connection needed.
         if let i = args.firstIndex(of: "--snapshot"), args.count > i + 4 {
             _ = NSApplication.shared

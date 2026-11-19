@@ -184,6 +184,7 @@ struct PRDetailPane: View {
     var item: InboxItem? = nil
     let pr: PullRequest
     var onDismiss: (() -> Void)? = nil
+    var onJobStarted: (() -> Void)? = nil
     @State private var chosenPath: String?
     @State private var copied = false
 
@@ -273,6 +274,7 @@ struct PRDetailPane: View {
         }
         .buttonStyle(PrimerButtonStyle(accent: true))
         .help("Everything an agent needs to act on this: the goal, failing checks, review feedback, and the riskiest files.")
+        RunJobMenu(pr: pr, after: onJobStarted)
         if let u = pr.url { Button { NSWorkspace.shared.open(u) } label: { Label("Open on GitHub", systemImage: "arrow.up.right.square") }.buttonStyle(PrimerButtonStyle()) }
         if let w = worktree {
             Button { Task { await state.open(URL(fileURLWithPath: w.path)) } } label: { Label("Open worktree", systemImage: "rectangle.stack") }

@@ -1,0 +1,533 @@
+import SwiftUI
+import WebKit
+import BetterGitCore
+
+// MARK: Starting a job
+
+/// The jobs that apply to one PR. Starting one opens its run in the Jobs tab.
+struct RunJobMenu: View {
+    @Environment(AppState.self) private var state
+    let pr: PullRequest
+    var after: (() -> Void)? = nil
+
+    var body: some View {
+        Menu {
+            ForEach(JobKind.allCases.filter { $0.scope == .pullRequest }) { kind in
+                Button { start(kind) } label: { Label(kind.title, systemImage: kind.icon) }
+            }
+        } label: { Label("Run job", systemImage: "wand.and.stars") }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help("Review it, draw it, or write its description with an agent")
+    }
+
+    private func start(_ kind: JobKind) {
+        state.runJob(kind, pr: pr)
+        after?()
+        state.section = .jobs
+    }
+}
+
+// MARK: The Jobs tab
+
+struct JobsView: View {
+    @Environment(AppState.self) private var state
+    @State private var pickedPR: Int?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            list.frame(width: 330)
+            Rectangle().fill(Theme.line).frame(width: 1)
+            if let run = state.jobRun(state.selectedJobID) { JobResultView(run: run).id(run.id) } else { catalog }
+        }
+        .background(Theme.bg)
+        .onAppear { state.loadJobs() }
+    }
+
+    // MARK: runs
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Jobs").font(.system(size: 20, weight: .semibold))
+                Spacer()
+                if state.selectedJobID != nil { Button { state.selectedJobID = nil } label: { Label("New", systemImage: "plus") }.buttonStyle(PrimerButtonStyle()) }
+            }.padding(.horizontal, 16).frame(height: 56)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            if state.jobRuns.isEmpty {
+                Text("Nothing run yet.").font(.system(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                Spacer()
+            } else {
+                SnapScroll(spacing: 0) { ForEach(state.jobRuns) { runRow($0) } }
+            }
+        }.background(Theme.panel)
+    }
+
+    private func runRow(_ r: JobRun) -> some View {
+        let selected = state.selectedJobID == r.id
+        return Button { state.selectedJobID = r.id } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: r.kind.icon).font(.system(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: r.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    if let pr = state.prSummary(for: r) {
+                        Text(verbatim: pr.title).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail)
+                    }
+                    HStack(spacing: 6) {
+                        switch r.status {
+                        case .running: ProgressView().controlSize(.mini); Text("Running…")
+                        case .done: Circle().fill(Theme.good).frame(width: 6, height: 6); Text("Done")
+                        case .failed: Circle().fill(Theme.bad).frame(width: 6, height: 6); Text("Failed")
+                        }
+                        Text(verbatim: r.startedAt.formatted(.relative(presentation: .named)))
+                        if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
+                        if !r.posts.isEmpty { Image(systemName: "paperplane.fill").font(.system(size: 9)) }
+                    }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Theme.rowSelected : Color.clear)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .contextMenu { Button("Delete run", role: .destructive) { state.deleteRun(r.id) } }
+    }
+
+    // MARK: nothing selected: what can be run
+
+    private var catalog: some View {
+        PageScroll {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Run a job").font(.system(size: 20, weight: .semibold))
+                    Text("An agent reads the repository and does one defined piece of work. Every job is read-only; nothing reaches GitHub until you post it.")
+                        .font(.system(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(JobKind.allCases) { kind in card(kind) }
+                if !state.scanProvider.ready {
+                    Label("Add an API key in Settings to run jobs.", systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5)).foregroundStyle(Theme.warn)
+                }
+            }.padding(24).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
+        }
+    }
+
+    private func card(_ kind: JobKind) -> some View {
+        Box {
+            HStack(alignment: .top, spacing: 14) {
+                Image(systemName: kind.icon).font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(kind.title).font(.system(size: 14, weight: .semibold))
+                        Text(kind.output == .html ? "visual report" : "markdown").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                    }
+                    Text(kind.summary).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        if kind.scope == .repository {
+                            Button { state.runJob(kind, pr: nil) } label: { Label("Run on \(state.repoDisplayName)", systemImage: "play.fill") }
+                                .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!state.scanProvider.ready)
+                        } else {
+                            Menu {
+                                ForEach(state.pullRequests.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }.prefix(40)) { pr in
+                                    Button("#\(pr.number)  \(pr.title.prefix(60))") { state.runJob(kind, pr: pr) }
+                                }
+                            } label: { Label("Run on a PR…", systemImage: "play.fill") }
+                                .menuStyle(.borderlessButton).fixedSize().disabled(!state.scanProvider.ready || state.pullRequests.isEmpty)
+                        }
+                    }.padding(.top, 2)
+                }
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: One run
+
+struct JobResultView: View {
+    @Environment(AppState.self) private var state
+    let run: JobRun
+    @State private var showPreviewPost = false
+    @State private var showTextPost = false
+    @State private var copied = false
+    @State private var showConversation = Snapshot.view == "jobsfx-live"
+
+    var body: some View {
+        let live = state.jobRun(run.id) ?? run
+        VStack(spacing: 0) {
+            header(live)
+            if live.status != .running && !live.events.isEmpty {
+                Picker("", selection: $showConversation) {
+                    Text(live.status == .failed ? "Error" : "Result").tag(false)
+                    Text("Conversation · \(live.events.count)").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 300).padding(.vertical, 8)
+            }
+            Rectangle().fill(Theme.line).frame(height: 1)
+            if live.status == .running || showConversation { JobConversationView(run: live) }
+            else {
+            switch live.status {
+            case .running: EmptyView()
+            case .failed:
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 24)).foregroundStyle(Theme.warn)
+                    Text(verbatim: live.error ?? "The job failed.").font(.system(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
+                    HStack {
+                        Button("Settings") { state.section = .settings }.buttonStyle(PrimerButtonStyle())
+                        Button { rerun(live) } label: { Label("Run again", systemImage: "arrow.clockwise") }.buttonStyle(PrimerButtonStyle(accent: true))
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .done:
+                if live.isHTML, let html = live.output { WebPreview(html: html) }
+                else { PageScroll { MarkdownView(text: live.output ?? "").padding(24).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity) } }
+            }
+            }
+        }
+        .sheet(isPresented: $showPreviewPost) { PostPreviewSheet(run: live) }
+        .sheet(isPresented: $showTextPost) { PostTextSheet(run: live) }
+    }
+
+    private func header(_ r: JobRun) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: r.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 8) {
+                    if let m = r.model { Text(verbatim: m.replacingOccurrences(of: "claude-", with: "")) }
+                    if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
+                    ForEach(Array(r.posts.enumerated()), id: \.offset) { _, p in
+                        Label("Posted \(p.kind) \(p.at.formatted(.relative(presentation: .named)))", systemImage: "paperplane.fill").foregroundStyle(Theme.good)
+                    }
+                }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+            }
+            Spacer(minLength: 8)
+            if r.status == .done { rerunButton(r); actions(r) }          // a failed run has its own Run again button below
+        }.padding(.horizontal, 16).frame(minHeight: 56)
+        if let pr = state.prSummary(for: r) { prLine(pr).padding(.horizontal, 16).padding(.bottom, 10) }
+        }
+    }
+
+    /// Which pull request this is: its title (a link), who wrote it, the branches, and how big it is.
+    private func prLine(_ pr: PRSummary) -> some View {
+        HStack(spacing: 10) {
+            HoverLink(text: pr.title, url: pr.url.flatMap(URL.init(string:)), font: .system(size: 13, weight: .medium), color: Theme.text)
+                .layoutPriority(0)
+            Spacer(minLength: 8)
+            Avatar(login: pr.author, size: 16)
+            Text(verbatim: pr.author).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
+            BranchRef(name: pr.head).layoutPriority(1)
+            Text("into").font(.system(size: 12)).foregroundStyle(Theme.faint).fixedSize()
+            BranchRef(name: pr.base).fixedSize()
+            Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good).fixedSize()
+            Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad).fixedSize()
+        }.font(.system(size: 12.5).monospacedDigit())
+    }
+
+    @ViewBuilder private func actions(_ r: JobRun) -> some View {
+        if r.isHTML {
+            Button { open(r) } label: { Label("Open in browser", systemImage: "safari") }.buttonStyle(PrimerButtonStyle())
+            Button { savePNG(r) } label: { Label("Save image…", systemImage: "square.and.arrow.down") }.buttonStyle(PrimerButtonStyle())
+            if r.prNumber != nil {
+                Button { showPreviewPost = true } label: { Label("Post preview…", systemImage: "paperplane") }.buttonStyle(PrimerButtonStyle(accent: true))
+            }
+        } else {
+            Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(r.output ?? "", forType: .string); copied = true
+                Task { try? await Task.sleep(for: .seconds(2)); copied = false } } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }.buttonStyle(PrimerButtonStyle())
+            if r.prNumber != nil {
+                Button { showTextPost = true } label: { Label(r.kind == .writeDescription ? "Use as description…" : "Post to PR…", systemImage: "paperplane") }.buttonStyle(PrimerButtonStyle(accent: true))
+            }
+        }
+    }
+
+    /// The PR a run was for, if it is still open. A PR job can't run without it.
+    private func pullRequest(for r: JobRun) -> PullRequest? { r.prNumber.flatMap { n in state.pullRequests.first { $0.number == n } } }
+
+    private func rerunButton(_ r: JobRun) -> some View {
+        let missing = r.kind.scope == .pullRequest && pullRequest(for: r) == nil
+        return Button { rerun(r) } label: { Label("Run again", systemImage: "arrow.clockwise") }
+            .buttonStyle(PrimerButtonStyle()).disabled(missing || !state.scanProvider.ready)
+            .help(missing ? "This pull request isn't open any more" : !state.scanProvider.ready ? "Add an API key in Settings first"
+                  : r.status == .done ? "Run it again as a new run. This result is kept." : "Run it again")
+    }
+
+    /// Starts a fresh run of the same job. A finished result is kept next to the new one so the two can be compared; a failed run is replaced.
+    private func rerun(_ r: JobRun) {
+        let pr = pullRequest(for: r)
+        if r.status == .failed { state.deleteRun(r.id) }
+        state.runJob(r.kind, pr: pr)
+    }
+
+    private func open(_ r: JobRun) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("better-git-\(r.kind.rawValue)-\(r.id.prefix(8)).html")
+        try? (r.output ?? "").write(to: url, atomically: true, encoding: .utf8)
+        NSWorkspace.shared.open(url)
+    }
+
+    private func savePNG(_ r: JobRun) {
+        let panel = NSSavePanel(); panel.allowedContentTypes = [.png]; panel.nameFieldStringValue = "\(r.kind.rawValue)-\(r.prNumber.map(String.init) ?? "repo").png"
+        guard panel.runModal() == .OK, let url = panel.url, let html = r.output else { return }
+        Task { if let png = try? await HTMLCapture.png(html: html) { try? png.write(to: url) } }
+    }
+}
+
+// MARK: Posting
+
+/// Captures the page as an image, shows it, and posts it to the PR on confirmation.
+struct PostPreviewSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    let run: JobRun
+    @State private var png: Data?
+    @State private var failure: String?
+    @State private var text = ""
+    @State private var error: String?
+
+    var body: some View {
+        let busy = state.jobPosting.contains(run.id)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: "Post a preview on \(Theme.prNumber(run.prNumber ?? 0))").font(.system(size: 15, weight: .semibold))
+            Text("The page is captured as an image and saved on a branch called better-git-previews in this repository, then shown in a comment on the pull request. Anyone who can see the repository can see it.")
+                .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            Group {
+                if let png, let image = NSImage(data: png) {
+                    // The page is tall, so it scrolls at a readable width instead of shrinking to a thumbnail.
+                    ScrollView {
+                        Image(nsImage: image).resizable().scaledToFit().frame(maxWidth: .infinity)
+                    }
+                    .frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
+                } else if let failure {
+                    Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn).font(.system(size: 12.5))
+                } else {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Capturing the page…").foregroundStyle(Theme.dim) }
+                }
+            }.frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+            Text("Comment text (optional)").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.dim)
+            TextEditor(text: $text).font(.system(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 70)
+                .background(Theme.inset, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
+            if let error { Text(verbatim: error).font(.system(size: 12.5)).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(PrimerButtonStyle())
+                Button {
+                    guard let png else { return }
+                    Task { error = await state.postPreview(run, png: png, text: text); if error == nil { dismiss() } }
+                } label: { if busy { ProgressView().controlSize(.small) } else { Text(verbatim: "Post to \(Theme.prNumber(run.prNumber ?? 0))") } }
+                    .buttonStyle(PrimerButtonStyle(accent: true)).disabled(png == nil || busy)
+            }
+        }
+        .padding(20).frame(width: 680)
+        .task {
+            guard png == nil, let html = run.output else { return }
+            do { png = try await HTMLCapture.png(html: html) } catch { failure = error.localizedDescription }
+        }
+    }
+}
+
+/// An editable preview of text that is about to go onto the PR: a review comment, or a new description.
+struct PostTextSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    let run: JobRun
+    @State private var text = ""
+    @State private var asComment = false
+    @State private var error: String?
+
+    private var isDescription: Bool { run.kind == .writeDescription && !asComment }
+
+    var body: some View {
+        let busy = state.jobPosting.contains(run.id)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: (isDescription ? "Replace the description of " : "Post a comment on ") + Theme.prNumber(run.prNumber ?? 0)).font(.system(size: 15, weight: .semibold))
+            Text(isDescription ? "This overwrites the current description. Anything not copied here is lost." : "This is written on the pull request from your GitHub account. Edit it first if you like.")
+                .font(.system(size: 12.5)).foregroundStyle(isDescription ? Theme.warn : Theme.dim).fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $text).font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(8).frame(minHeight: 300)
+                .background(Theme.inset, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
+            if run.kind == .writeDescription {
+                Toggle("Post as a comment instead", isOn: $asComment).toggleStyle(.switch).controlSize(.small).font(.system(size: 12.5))
+            }
+            if let error { Text(verbatim: error).font(.system(size: 12.5)).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(PrimerButtonStyle())
+                Button {
+                    Task {
+                        error = isDescription ? await state.applyJobDescription(run, body: text) : await state.postJobComment(run, body: text)
+                        if error == nil { dismiss() }
+                    }
+                } label: { if busy { ProgressView().controlSize(.small) } else { Text(isDescription ? "Replace description" : "Post comment") } }
+                    .buttonStyle(PrimerButtonStyle(accent: !isDescription, danger: isDescription)).disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20).frame(width: 680)
+        .onAppear { if text.isEmpty { text = run.output ?? "" } }
+    }
+}
+
+// MARK: Rendering
+
+/// The page the agent made, shown live (it loads Tailwind and Mermaid from CDNs, so it needs the network).
+struct WebPreview: NSViewRepresentable {
+    let html: String
+    func makeNSView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.setValue(false, forKey: "drawsBackground")
+        w.loadHTMLString(html, baseURL: nil)
+        return w
+    }
+    func updateNSView(_ view: WKWebView, context: Context) {}
+}
+
+/// Just enough Markdown for the reports: headings, bullets, code blocks, and inline formatting inside paragraphs.
+struct MarkdownView: View {
+    let text: String
+
+    private struct Block: Identifiable { let id: Int; let kind: Kind; let text: String
+        enum Kind { case h1, h2, h3, bullet, code, para } }
+
+    private var blocks: [Block] {
+        var out: [Block] = []; var code: [String]? = nil
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
+            if raw.hasPrefix("```") {
+                if let c = code { out.append(Block(id: out.count, kind: .code, text: c.joined(separator: "\n"))); code = nil } else { code = [] }
+                continue
+            }
+            if code != nil { code!.append(raw); continue }
+            let t = raw.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { continue }
+            if t.hasPrefix("### ") { out.append(Block(id: out.count, kind: .h3, text: String(t.dropFirst(4)))) }
+            else if t.hasPrefix("## ") { out.append(Block(id: out.count, kind: .h2, text: String(t.dropFirst(3)))) }
+            else if t.hasPrefix("# ") { out.append(Block(id: out.count, kind: .h1, text: String(t.dropFirst(2)))) }
+            else if t.hasPrefix("- ") || t.hasPrefix("* ") { out.append(Block(id: out.count, kind: .bullet, text: String(t.dropFirst(2)))) }
+            else { out.append(Block(id: out.count, kind: .para, text: t)) }
+        }
+        if let c = code { out.append(Block(id: out.count, kind: .code, text: c.joined(separator: "\n"))) }
+        return out
+    }
+
+    private func inline(_ s: String) -> Text {
+        if let a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) { return Text(a) }
+        return Text(verbatim: s)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(blocks) { b in
+                switch b.kind {
+                case .h1: inline(b.text).font(.system(size: 20, weight: .semibold)).padding(.top, 6)
+                case .h2: inline(b.text).font(.system(size: 17, weight: .semibold)).padding(.top, 10)
+                case .h3: inline(b.text).font(.system(size: 14.5, weight: .semibold)).padding(.top, 4)
+                case .bullet: HStack(alignment: .top, spacing: 8) { Text("•").foregroundStyle(Theme.faint); inline(b.text).font(.system(size: 13)) }
+                case .code: Text(verbatim: b.text).font(.system(size: 12, design: .monospaced)).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6))
+                case .para: inline(b.text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }.textSelection(.enabled)
+    }
+}
+
+
+// MARK: The agent's conversation
+
+/// Everything the agent says and does, in order, live while it runs: its commentary, each file it reads and search it makes,
+/// and what comes back. For a review, the two agents are told apart by a label.
+struct JobConversationView: View {
+    let run: JobRun
+    @State private var expanded: Set<String> = []
+
+    private var lanes: [String] { Array(Set(run.events.compactMap(\.lane))).sorted() }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if run.status == .running { liveBar }
+            if run.events.isEmpty {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("Starting the agent…").foregroundStyle(Theme.dim)
+                    Text("The first steps appear here as soon as it begins.").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if Snapshot.active {
+                VStack(alignment: .leading, spacing: 0) { rows }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView { LazyVStack(alignment: .leading, spacing: 0) { rows }.padding(.vertical, 8) }
+                        .onChange(of: run.events.count) { _, _ in
+                            if run.status == .running, let last = run.events.last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) } }
+                        }
+                }
+            }
+        }
+    }
+
+    private var liveBar: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            let secs = Int(ctx.date.timeIntervalSince(run.startedAt))
+            let tools = run.events.filter { $0.kind == .tool }.count
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Working").font(.system(size: 12.5, weight: .medium))
+                Text(verbatim: String(format: "%d:%02d", secs / 60, secs % 60)).font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.dim)
+                Text(verbatim: "\(tools) tool call\(tools == 1 ? "" : "s")").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                Spacer()
+                Text("The page or report is written at the end, so the last step can take a few minutes.").font(.system(size: 12)).foregroundStyle(Theme.faint)
+            }.padding(.horizontal, 16).frame(height: 36).background(Theme.panel)
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        ForEach(run.events) { e in row(e).id(e.id) }
+    }
+
+    @ViewBuilder private func row(_ e: JobEvent) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            icon(e).frame(width: 18).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    if lanes.count > 1, let lane = e.lane { Text(verbatim: lane).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.accent) }
+                    if e.kind == .tool { Text(verbatim: e.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim) }
+                    Text(verbatim: e.at.formatted(date: .omitted, time: .standard)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.faint)
+                }
+                switch e.kind {
+                case .started:
+                    Text(verbatim: e.text).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                case .said:
+                    VStack(alignment: .leading, spacing: 4) {
+                        MarkdownView(text: expanded.contains(e.id) || e.characters == 0 ? e.text : String(e.text.prefix(600)) + (e.text.count > 600 ? "…" : ""))
+                            .font(.system(size: 13))
+                        if e.characters > 0 { Text(verbatim: "\(e.characters) characters").font(.system(size: 11.5)).foregroundStyle(Theme.faint) }
+                        if e.text.count > 600 { expandButton(e) }
+                    }
+                case .tool:
+                    Text(verbatim: e.text).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Theme.text).lineLimit(2).truncationMode(.middle)
+                case .toolResult:
+                    let open = expanded.contains(e.id)
+                    let lines = e.text.split(separator: "\n", omittingEmptySubsequences: false)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: open ? e.text : String(lines.first ?? "").prefix(160) + (lines.count > 1 ? "  …" : ""))
+                            .font(.system(size: 12, design: .monospaced)).foregroundStyle(e.isError ? Theme.bad : Theme.faint)
+                            .lineLimit(open ? nil : 1).textSelection(.enabled)
+                        if lines.count > 1 || e.characters > 0 { expandButton(e) }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.vertical, e.kind == .toolResult ? 2 : 6).frame(maxWidth: .infinity, alignment: .leading)
+        .background(e.kind == .said ? Theme.panel.opacity(0.6) : Color.clear)
+    }
+
+    private func expandButton(_ e: JobEvent) -> some View {
+        Button(expanded.contains(e.id) ? "Show less" : "Show more") {
+            if expanded.contains(e.id) { expanded.remove(e.id) } else { expanded.insert(e.id) }
+        }.buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(Theme.accent)
+    }
+
+    @ViewBuilder private func icon(_ e: JobEvent) -> some View {
+        switch e.kind {
+        case .started: Image(systemName: "play.circle").foregroundStyle(Theme.dim)
+        case .said: Image(systemName: "sparkle").foregroundStyle(Theme.accent)
+        case .tool:
+            Image(systemName: e.title == "Read" ? "doc.text" : e.title == "Grep" ? "magnifyingglass" : e.title == "Glob" ? "folder" : e.title == "Bash" ? "terminal" : "wrench")
+                .foregroundStyle(Theme.dim)
+        case .toolResult: Image(systemName: "arrow.turn.down.right").foregroundStyle(e.isError ? Theme.bad : Theme.faint)
+        }
+    }
+}

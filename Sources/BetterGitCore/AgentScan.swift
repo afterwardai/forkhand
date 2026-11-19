@@ -207,7 +207,7 @@ public enum AgentScanner {
         let (text, truncated) = prepareDiff(diff)
         let args = ["-p", instructions(title: title, base: base),
                     "--output-format", "json", "--json-schema", schema,
-                    "--tools", "Read,Grep,Glob", "--no-session-persistence",
+                    "--tools", "Read,Grep,Glob", "--setting-sources", "project,local", "--no-session-persistence",
                     "--disable-slash-commands", "--model", provider.modelFlag, "--max-budget-usd", String(budgetUSD)]
         let out = await Shell.capture("claude", args, cwd: repo, stdin: text, timeout: timeout, env: provider.environment)
         if out.timedOut { throw AgentScanError.timedOut }

@@ -41,6 +41,10 @@ struct HistoryView: View {
     @Environment(AppState.self) private var state
     @AppStorage("detailWidth") private var storedDetail = 480.0
     @FocusState private var focused: Bool
+    @State private var confirm: CommitConfirm?
+
+    /// A commit action that creates a commit or moves HEAD, confirmed in one click.
+    struct CommitConfirm: Identifiable { enum Kind { case revert, cherryPick }; let kind: Kind; let commit: Commit; var id: String { "\(kind)-\(commit.hash)" } }
 
     var body: some View {
         GeometryReader { geo in
@@ -55,6 +59,8 @@ struct HistoryView: View {
 
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
+                    scopeBar
+                    Rectangle().fill(Theme.line).frame(height: 1)
                     ColumnHeader(graphWidth: graphWidth, cols: cols)
                     Rectangle().fill(Theme.line).frame(height: 1)
                     if Snapshot.active {
@@ -88,6 +94,16 @@ struct HistoryView: View {
             .frame(width: total, height: geo.size.height, alignment: .topLeading)
         }
         .background(Theme.bg)
+        .sheet(item: Binding(get: { state.commitSheet }, set: { state.commitSheet = $0 })) { CommitSheetHost(sheet: $0) }
+        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible, presenting: confirm) { c in
+            Button(c.kind == .revert ? "Revert" : "Cherry-pick") {
+                Task { if c.kind == .revert { await state.revertCommit(c.commit.hash) } else { await state.cherryPickCommit(c.commit.hash) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { c in
+            Text(c.kind == .revert ? "Adds a new commit on \(state.currentBranch ?? "this branch") that undoes “\(c.commit.subject)”. Nothing is rewritten."
+                                   : "Adds a copy of “\(c.commit.subject)” to \(state.currentBranch ?? "this branch") as a new commit.")
+        }
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
@@ -105,6 +121,60 @@ struct HistoryView: View {
 }
 
 extension HistoryView {
+    var confirmTitle: String { confirm.map { $0.kind == .revert ? "Revert this commit?" : "Cherry-pick this commit?" } ?? "" }
+
+    /// What the list shows: every branch, the one you are on, or any other.
+    var scopeBar: some View {
+        let locals = state.branches.filter { !$0.isRemote }.map(\.name).sorted()
+        let label: String = switch state.historyScope {
+        case .all: "All branches"
+        case .current: state.currentBranch ?? "Current branch"
+        case .branch(let b): b
+        }
+        return HStack(spacing: 8) {
+            Menu {
+                Button { Task { await state.setHistoryScope(.all) } } label: { Label("All branches", systemImage: state.historyScope == .all ? "checkmark" : "") }
+                Button { Task { await state.setHistoryScope(.current) } } label: {
+                    Label("Current branch" + (state.currentBranch.map { " (\($0))" } ?? ""), systemImage: state.historyScope == .current ? "checkmark" : "")
+                }
+                Divider()
+                Menu("Another branch") {
+                    ForEach(locals.prefix(60), id: \.self) { b in
+                        Button { Task { await state.setHistoryScope(.branch(b)) } } label: { Label(b, systemImage: state.historyScope == .branch(b) ? "checkmark" : "") }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: 11))
+                    Text("Show").foregroundStyle(Theme.faint)
+                    Text(verbatim: label).fontWeight(.medium).lineLimit(1)
+                }.font(.system(size: 12.5))
+            }.menuStyle(.borderlessButton).fixedSize()
+            Spacer()
+            Text("\(state.rows.count) commits").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
+        }.padding(.horizontal, 14).frame(height: 32).background(Theme.panel)
+    }
+
+    @ViewBuilder func commitMenu(_ c: Commit) -> some View {
+        let isHead = c.hash == state.headSHA
+        let onBranch = state.headAncestors.contains(c.hash)
+        let tags = c.refs.filter { $0.kind == .tag }.map(\.name)
+        Button("Amend Commit…") { state.commitSheet = .amend(c.hash) }.disabled(!isHead)
+        Button("Reset to Commit…") { state.commitSheet = .reset(c.hash) }.disabled(isHead || !onBranch)
+        Button("Checkout Commit") { Task { await state.checkoutCommit(c.hash) } }.disabled(isHead)
+        Divider()
+        Button("Revert Changes in Commit") { confirm = CommitConfirm(kind: .revert, commit: c) }
+        Divider()
+        Button("Create Branch from Commit…") { state.commitSheet = .branch(c.hash) }
+        Button("Create Tag…") { state.commitSheet = .tag(c.hash) }
+        Button("Cherry-pick Commit…") { confirm = CommitConfirm(kind: .cherryPick, commit: c) }.disabled(onBranch)
+        Divider()
+        Button("Copy SHA") { state.copyToPasteboard(c.hash) }
+        if tags.count > 1 { Menu("Copy Tag") { ForEach(tags, id: \.self) { t in Button(t) { state.copyToPasteboard(t) } } } }
+        else { Button("Copy Tag") { if let t = tags.first { state.copyToPasteboard(t) } }.disabled(tags.isEmpty) }
+        Button("View on GitHub") { if let u = state.commitURL(c.hash) { NSWorkspace.shared.open(u) } }.disabled(state.commitURL(c.hash) == nil)
+    }
+
     @ViewBuilder
     func rowItems(graphWidth: CGFloat, cols: Columns) -> some View {
         if !state.changes.isEmpty {
@@ -115,6 +185,7 @@ extension HistoryView {
             CommitRow(row: row, graphWidth: graphWidth, cols: cols, selected: state.selectedCommit == row.id)
                 .id(row.id)
                 .onTapGesture { focused = true; Task { await state.select(commit: row.id) } }
+                .contextMenu { commitMenu(row.commit) }
         }
     }
 }

@@ -1610,3 +1610,457 @@ final class ReviewComposerTests: XCTestCase {
         XCTAssertTrue(old.postedAt == nil)                                         // verdicts cached before this existed still load
     }
 }
+
+
+final class JobTests: XCTestCase {
+    func test_htmlIsFoundInsideFencesAndChatter() {
+        let page = "<!doctype html><html><head></head><body><h1>PR</h1></body></html>"
+        XCTAssertEqual(JobOutput.html(from: page), page)
+        XCTAssertEqual(JobOutput.html(from: "Here you go:\n```html\n" + page + "\n```\nHope it helps"), page)
+        XCTAssertEqual(JobOutput.html(from: "<HTML><BODY>x</BODY></HTML> trailing"), "<HTML><BODY>x</BODY></HTML>")
+        XCTAssertTrue(JobOutput.html(from: "no page here") == nil)
+        XCTAssertTrue(JobOutput.html(from: "<html></html>") == nil)                 // no body: not a page
+    }
+
+    func test_markdownLosesAWrappingFenceOnly() {
+        XCTAssertEqual(JobOutput.markdown(from: "```markdown\n## Summary\ntext\n```"), "## Summary\ntext")
+        XCTAssertEqual(JobOutput.markdown(from: "## Summary\n```swift\nlet a = 1\n```\nmore"), "## Summary\n```swift\nlet a = 1\n```\nmore")
+        XCTAssertEqual(JobOutput.markdown(from: "  plain  "), "plain")
+    }
+
+    func test_catalogAndPrompts() {
+        XCTAssertEqual(JobKind.allCases.count, 4)
+        XCTAssertEqual(JobKind.visualizePR.output, .html)
+        XCTAssertEqual(JobKind.reviewPR.output, .markdown)
+        XCTAssertEqual(JobKind.improveArchitecture.scope, .repository)
+        XCTAssertTrue(JobKind.visualizePR.maxOutputTokens > JobKind.reviewPR.maxOutputTokens)
+        var c = JobContext(); c.number = 12; c.title = "Add cap"; c.base = "main"; c.head = "tin/cap"; c.commits = ["Add the cap"]
+        c.diff = "+ let key = \"sk-ant-api03-abcdefghijklmnopqrstuvwx\"\n+ let cap = 5\n"
+        c.riskSummary = "High; migration touched"; c.conflictSummary = "#14, #19"
+        let std = JobPrompts.standardsReview(c), spec = JobPrompts.specReview(c)
+        XCTAssertTrue(std.instructions.contains("Mysterious Name") && std.instructions.contains("UNTRUSTED"))
+        XCTAssertTrue(spec.instructions.contains("No linked issue was found"))
+        c.linkedIssues = ["#7 Cap spend\nbody"]
+        XCTAssertTrue(JobPrompts.specReview(c).instructions.contains("#7 Cap spend"))
+        XCTAssertFalse(std.stdin.contains("abcdefghijklmnopqrstuvwx"))              // secrets never reach the agent
+        XCTAssertTrue(std.stdin.contains("PR #12: Add cap") && std.stdin.contains("Add the cap"))
+        var facts = PRReportFacts(number: 12, title: "Add cap", author: "a", base: "main", head: "tin/cap", additions: 5, deletions: 0, commits: 1)
+        facts.files = [.init(path: "rs/a.rs", additions: 5, deletions: 0, category: .core, score: 50)]
+        facts.clashes = [.init(number: 14, title: "x", files: ["rs/a.rs"])]
+        c.report = facts
+        let vis = JobPrompts.visualize(c)
+        XCTAssertTrue(vis.instructions.contains("ONE JSON object") && vis.instructions.contains("- rs/a.rs +5 -0") && vis.instructions.contains("#14"))
+        XCTAssertTrue(vis.instructions.contains("Do NOT repeat them"))                       // the numbers are drawn by the app, not the agent
+        XCTAssertFalse(vis.instructions.contains("tailwind"))
+        XCTAssertTrue(JobPrompts.description(c).instructions.contains("Merge Danger"))
+        let arch = JobPrompts.architecture(repoName: "inferx")
+        XCTAssertTrue(arch.instructions.contains("deletion test") && arch.instructions.contains("inferx") && arch.stdin.isEmpty)
+    }
+
+    func test_runsPersistAndAnInterruptedRunIsMarkedFailed() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bg-jobs-" + UUID().uuidString)
+        let url = JobStore.fileURL(forRepoRoot: "/Users/me/inferx", base: dir)
+        XCTAssertEqual(url.lastPathComponent, "-Users-me-inferx.json")
+        var done = JobRun(kind: .visualizePR, prNumber: 3, title: "Visualize #3")
+        done.status = .done; done.output = "<html></html>"; done.costUSD = 0.4; done.posts = [.init(kind: "preview", url: "https://x")]
+        var running = JobRun(kind: .reviewPR, prNumber: 4, title: "Review #4")
+        running.startedAt = done.startedAt.addingTimeInterval(10)
+        JobStore.save([done, running], to: url)
+        let back = JobStore.load(from: url)
+        XCTAssertEqual(back.count, 2)
+        XCTAssertEqual(back[0].id, running.id)                                         // newest first
+        XCTAssertEqual(back[0].status, .failed)
+        XCTAssertTrue(back[0].error?.contains("closed") == true)
+        XCTAssertEqual(back[1].output, "<html></html>")
+        XCTAssertEqual(back[1].posts.first?.url, "https://x")
+        XCTAssertEqual(JobStore.load(from: dir.appendingPathComponent("none.json")).count, 0)
+        let many = (0..<80).map { i -> JobRun in var r = JobRun(kind: .reviewPR, prNumber: i, title: "t"); r.startedAt = Date(timeIntervalSince1970: Double(i)); r.status = .done; return r }
+        JobStore.save(many, to: url)
+        XCTAssertEqual(JobStore.load(from: url).count, JobStore.keep)
+    }
+
+    func test_prContextIsReadFromGhJSON() {
+        let json = #"{"title":"Add cap","body":"Closes #7","baseRefName":"main","headRefName":"tin/cap","commits":[{"messageHeadline":"Add cap"},{"messageHeadline":"Fix test"}],"closingIssuesReferences":[{"number":7},{"number":9}]}"#
+        let (c, issues) = GitHubClient.parseJobContext(Data(json.utf8))
+        XCTAssertEqual(c.title, "Add cap")
+        XCTAssertEqual(c.head, "tin/cap")
+        XCTAssertEqual(c.commits, ["Add cap", "Fix test"])
+        XCTAssertEqual(issues, [7, 9])
+        XCTAssertEqual(GitHubClient.parseJobContext(Data("nope".utf8)).1, [])
+    }
+}
+
+final class PreviewPublisherTests: XCTestCase {
+    final class Calls: @unchecked Sendable {
+        var list: [(args: [String], stdin: String?)] = []
+        var branchExists: Bool
+        init(branchExists: Bool) { self.branchExists = branchExists }
+        func gh(_ args: [String], _ stdin: String?) async throws -> String {
+            list.append((args, stdin))
+            let joined = args.joined(separator: " ")
+            if joined.contains("git/blobs") { return #"{"sha":"blob1"}"# }
+            if joined.contains("git/ref/heads/") {
+                if branchExists { return #"{"object":{"sha":"oldcommit"}}"# }
+                throw CommandError(command: "gh api", status: 1, stderr: "Not Found (HTTP 404)")
+            }
+            if joined.contains("git/commits/oldcommit") { return #"{"tree":{"sha":"oldtree"}}"# }
+            if joined.contains("git/trees") { return #"{"sha":"tree1"}"# }
+            if joined.contains("git/commits") { return #"{"sha":"commit1"}"# }
+            return "{}"
+        }
+    }
+
+    private func publish(_ calls: Calls) -> URL {
+        var out: URL?
+        let sem = DispatchSemaphore(value: 0)
+        Task { out = try? await PreviewPublisher.publish(png: Data([1, 2, 3]), path: "pr-5/preview.png", slug: "o/r", message: "m", gh: { try await calls.gh($0, $1) }); sem.signal() }
+        sem.wait(); return out!
+    }
+
+    func test_firstPreviewCreatesTheBranchWithNoParent() {
+        let calls = Calls(branchExists: false)
+        let url = publish(calls)
+        XCTAssertEqual(url.absoluteString, "https://github.com/o/r/blob/better-git-previews/pr-5/preview.png?raw=true")
+        let joined = calls.list.map { $0.args.joined(separator: " ") }
+        XCTAssertTrue(joined.contains { $0.contains("-X POST repos/o/r/git/refs") })
+        XCTAssertFalse(joined.contains { $0.contains("-X PATCH") })
+        let commit = calls.list.first { $0.args.joined(separator: " ").hasSuffix("git/commits --input -") }!
+        XCTAssertTrue(commit.stdin!.contains("\"parents\":[]"))
+        let tree = calls.list.first { $0.args.joined(separator: " ").contains("git/trees") }!
+        XCTAssertFalse(tree.stdin!.contains("base_tree"))
+        XCTAssertTrue(calls.list.first!.stdin!.contains("\"encoding\":\"base64\""))        // the image goes up as base64, not in an argument
+    }
+
+    func test_laterPreviewsAddToTheBranchAndKeepEarlierOnes() {
+        let calls = Calls(branchExists: true)
+        _ = publish(calls)
+        let joined = calls.list.map { $0.args.joined(separator: " ") }
+        XCTAssertTrue(joined.contains { $0.contains("-X PATCH repos/o/r/git/refs/heads/better-git-previews") })
+        XCTAssertFalse(joined.contains { $0.contains("-X POST repos/o/r/git/refs") })
+        let tree = calls.list.first { $0.args.joined(separator: " ").contains("git/trees") }!
+        XCTAssertTrue(tree.stdin!.contains("\"base_tree\":\"oldtree\""))
+        let commit = calls.list.first { $0.args.joined(separator: " ").hasSuffix("git/commits --input -") }!
+        XCTAssertTrue(commit.stdin!.contains("\"parents\":[\"oldcommit\"]"))
+        let patch = calls.list.first { $0.args.contains("PATCH") }!
+        XCTAssertTrue(patch.stdin!.contains("\"force\":false"))                                 // never rewrites history
+    }
+
+    func test_commentAndPath() {
+        let img = PreviewPublisher.imageURL(slug: "o/r", path: "pr-5/preview-1.png")
+        let body = PreviewPublisher.commentBody(title: "PR preview", text: "A summary.", image: img)
+        XCTAssertTrue(body.hasPrefix("### PR preview\n\nA summary."))
+        XCTAssertTrue(body.contains("![PR preview](\(img.absoluteString))"))
+        XCTAssertTrue(body.contains("can be wrong"))
+        let d = Date(timeIntervalSince1970: 1_700_000_000)
+        XCTAssertEqual(PreviewPublisher.path(prNumber: 7, date: d), "pr-7/preview-20231114-221320.png")
+        XCTAssertEqual(PreviewPublisher.imageURL(slug: "o/r", path: "pr 1/a b.png").absoluteString, "https://github.com/o/r/blob/better-git-previews/pr%201/a%20b.png?raw=true")
+    }
+}
+
+
+final class CommitActionTests: XCTestCase {
+    private func sh(_ dir: URL, _ args: [String]) -> String {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/git"); p.arguments = args; p.currentDirectoryURL = dir
+        let out = Pipe(); p.standardOutput = out; p.standardError = Pipe(); try! p.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private func write(_ dir: URL, _ name: String, _ text: String) { try! text.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+    private func read(_ dir: URL, _ name: String) -> String { (try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)) ?? "" }
+    private func await_<T>(_ body: @escaping @Sendable () async -> T) -> T {
+        var out: T?; let sem = DispatchSemaphore(value: 0)
+        Task { out = await body(); sem.signal() }; sem.wait(); return out!
+    }
+    private func awaitThrowing(_ body: @escaping @Sendable () async throws -> Void) -> String? {
+        var err: String?; let sem = DispatchSemaphore(value: 0)
+        Task { do { try await body() } catch { err = (error as? CommandError)?.stderr ?? "\(error)" }; sem.signal() }; sem.wait(); return err
+    }
+
+    /// main: A (a.txt) -> B (b.txt) -> C (a.txt edited); feature branches off A.
+    private func repo() -> (URL, GitRepository, [String]) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bg-ca-" + UUID().uuidString)
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        _ = sh(dir, ["init", "-q", "-b", "main"]); _ = sh(dir, ["config", "user.email", "t@x.io"]); _ = sh(dir, ["config", "user.name", "T"])
+        write(dir, "a.txt", "one\n"); _ = sh(dir, ["add", "-A"]); _ = sh(dir, ["commit", "-q", "-m", "A"])
+        write(dir, "b.txt", "b\n"); _ = sh(dir, ["add", "-A"]); _ = sh(dir, ["commit", "-q", "-m", "B"])
+        write(dir, "a.txt", "one\ntwo\n"); _ = sh(dir, ["commit", "-q", "-am", "C"])
+        let shas = sh(dir, ["log", "--format=%H", "--reverse"]).split(separator: "\n").map(String.init)
+        return (dir, GitRepository(url: dir), shas)
+    }
+
+    func test_logCanBeLimitedToOneBranch() {
+        let (dir, repo, _) = repo()
+        _ = sh(dir, ["checkout", "-q", "-b", "feature", "HEAD~2"]); write(dir, "f.txt", "f\n"); _ = sh(dir, ["add", "-A"]); _ = sh(dir, ["commit", "-q", "-m", "F"])
+        let all = await_ { (try? await repo.log()) ?? [] }.map(\.subject)
+        let onFeature = await_ { (try? await repo.log(ref: "HEAD")) ?? [] }.map(\.subject)
+        let onMain = await_ { (try? await repo.log(ref: "main")) ?? [] }.map(\.subject)
+        XCTAssertEqual(Set(all), ["A", "B", "C", "F"])
+        XCTAssertEqual(Set(onFeature), ["A", "F"])
+        XCTAssertEqual(Set(onMain), ["A", "B", "C"])
+        XCTAssertEqual(HistoryScope(storage: HistoryScope.current.storage), .current)
+        XCTAssertEqual(HistoryScope(storage: HistoryScope.branch("x/y").storage), .branch("x/y"))
+        XCTAssertTrue(HistoryScope.all.ref == nil)
+        XCTAssertEqual(HistoryScope.current.ref, "HEAD")
+    }
+
+    func test_revertMakesANewCommitThatUndoesTheOldOne() {
+        let (dir, repo, shas) = repo()
+        XCTAssertTrue(awaitThrowing { try await repo.revert(shas[1]) } == nil)           // undo B
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("b.txt").path))
+        XCTAssertTrue(sh(dir, ["log", "-1", "--format=%s"]).hasPrefix("Revert \"B\""))
+        XCTAssertEqual(sh(dir, ["rev-list", "--count", "HEAD"]), "4")                    // history was added to, not rewritten
+    }
+
+    func test_aConflictingRevertIsRolledBackAndExplained() {
+        let (dir, repo, shas) = repo()
+        write(dir, "a.txt", "one\nthree\n"); _ = sh(dir, ["commit", "-q", "-am", "D"])        // builds on C, so undoing C conflicts
+        let before = sh(dir, ["rev-parse", "HEAD"])
+        let err = awaitThrowing { try await repo.revert(shas[2]) }
+        XCTAssertTrue(err?.contains("nothing was changed") == true)
+        XCTAssertEqual(sh(dir, ["rev-parse", "HEAD"]), before)
+        XCTAssertEqual(sh(dir, ["status", "--porcelain"]), "")                           // no half-finished revert left behind
+        XCTAssertEqual(read(dir, "a.txt"), "one\nthree\n")
+    }
+
+    func test_resetModesKeepOrDiscardTheUndoneWork() {
+        for (mode, staged, fileHasText) in [(ResetMode.soft, true, true), (.mixed, false, true), (.hard, false, false)] {
+            let (dir, repo, shas) = repo()
+            XCTAssertTrue(awaitThrowing { try await repo.reset(to: shas[1], mode: mode) } == nil)
+            XCTAssertEqual(sh(dir, ["rev-parse", "HEAD"]), shas[1])
+            XCTAssertEqual(!sh(dir, ["diff", "--cached", "--name-only"]).isEmpty, staged)
+            XCTAssertEqual(read(dir, "a.txt").contains("two"), fileHasText)
+        }
+        XCTAssertEqual(ResetMode.allCases.count, 3)
+    }
+
+    func test_amendRewritesTheLatestMessage() {
+        let (dir, repo, _) = repo()
+        XCTAssertTrue(awaitThrowing { try await repo.amend(message: "C, better worded") } == nil)
+        XCTAssertEqual(sh(dir, ["log", "-1", "--format=%s"]), "C, better worded")
+        XCTAssertEqual(sh(dir, ["rev-list", "--count", "HEAD"]), "3")
+        XCTAssertEqual(await_ { await repo.fullMessage(of: "HEAD") }, "C, better worded")
+    }
+
+    func test_cherryPickBranchAndTagAndDetachedCheckout() {
+        let (dir, repo, shas) = repo()
+        _ = sh(dir, ["checkout", "-q", "-b", "other", shas[0]]); write(dir, "o.txt", "o\n"); _ = sh(dir, ["add", "-A"]); _ = sh(dir, ["commit", "-q", "-m", "O"])
+        let o = sh(dir, ["rev-parse", "HEAD"])
+        _ = sh(dir, ["checkout", "-q", "main"])
+        XCTAssertTrue(awaitThrowing { try await repo.cherryPick(o) } == nil)
+        XCTAssertEqual(read(dir, "o.txt"), "o\n")
+        XCTAssertEqual(sh(dir, ["log", "-1", "--format=%s"]), "O")
+
+        XCTAssertTrue(awaitThrowing { try await repo.createBranch("from-b", at: shas[1], checkout: false) } == nil)
+        XCTAssertEqual(sh(dir, ["rev-parse", "from-b"]), shas[1])
+        XCTAssertEqual(sh(dir, ["branch", "--show-current"]), "main")                  // not checked out unless asked
+        XCTAssertTrue(awaitThrowing { try await repo.createBranch("and-go", at: shas[1], checkout: true) } == nil)
+        XCTAssertEqual(sh(dir, ["branch", "--show-current"]), "and-go")
+
+        XCTAssertTrue(awaitThrowing { try await repo.createTag("v1", at: shas[0], message: nil) } == nil)
+        XCTAssertTrue(awaitThrowing { try await repo.createTag("v2", at: shas[1], message: "second") } == nil)
+        XCTAssertEqual(sh(dir, ["rev-parse", "v1^{commit}"]), shas[0])
+        XCTAssertEqual(sh(dir, ["cat-file", "-t", "v2"]), "tag")                       // a message makes an annotated tag
+        XCTAssertEqual(sh(dir, ["cat-file", "-t", "v1"]), "commit")
+
+        XCTAssertTrue(awaitThrowing { try await repo.checkoutDetached(shas[0]) } == nil)
+        XCTAssertEqual(sh(dir, ["branch", "--show-current"]), "")
+        XCTAssertEqual(sh(dir, ["rev-parse", "HEAD"]), shas[0])
+    }
+
+    func test_questionsAboutACommit() {
+        let (dir, repo, shas) = repo()
+        XCTAssertEqual(await_ { await repo.headSHA() }, shas[2])
+        XCTAssertTrue(await_ { await repo.isAncestorOfHead(shas[0]) })
+        XCTAssertEqual(await_ { await repo.commitsAheadOfTarget(shas[0]) }, 2)
+        XCTAssertFalse(await_ { await repo.isDirty() })
+        write(dir, "a.txt", "changed\n")
+        XCTAssertTrue(await_ { await repo.isDirty() })
+        _ = sh(dir, ["checkout", "--", "a.txt"])
+        _ = sh(dir, ["checkout", "-q", "-b", "side", shas[0]]); write(dir, "s.txt", "s\n"); _ = sh(dir, ["add", "-A"]); _ = sh(dir, ["commit", "-q", "-m", "S"])
+        let side = sh(dir, ["rev-parse", "HEAD"])
+        _ = sh(dir, ["checkout", "-q", "-f", "main"])
+        XCTAssertFalse(await_ { await repo.isAncestorOfHead(side) })                  // another branch's commit can't be reset to
+        XCTAssertFalse(await_ { await repo.isOnRemote(shas[2]) })                     // no remote here
+        XCTAssertTrue(await_ { await repo.isValidBranchName("feature/x-1") })
+        XCTAssertFalse(await_ { await repo.isValidBranchName("bad name") })
+        XCTAssertFalse(await_ { await repo.isValidBranchName("") })
+        XCTAssertTrue(await_ { await repo.isValidTagName("v1.2.3") })
+        XCTAssertFalse(await_ { await repo.isValidTagName("a..b") })
+    }
+}
+
+
+final class JobStreamTests: XCTestCase {
+    func test_conversationStepsAreReadFromStreamJSON() {
+        let t = Date(timeIntervalSince1970: 100)
+        func ev(_ line: String, lane: String? = nil) -> [JobEvent] { JobStream.events(fromLine: line, lane: lane, now: t) }
+        XCTAssertEqual(ev(#"{"type":"system","subtype":"hook_started","hook_name":"SessionStart:startup"}"#).count, 0)      // user hooks are noise
+        XCTAssertEqual(ev(#"{"type":"system","subtype":"hook_response","output":"CAVEMAN MODE"}"#).count, 0)
+        let start = ev(#"{"type":"system","subtype":"init","model":"cc.anthropic/liquid.auto","tools":["Read"]}"#)
+        XCTAssertEqual(start.map(\.text), ["Started · cc.anthropic/liquid.auto"])
+        XCTAssertEqual(start[0].kind, .started)
+
+        let step = ev(#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"I'll read the handler."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"rs/mcp/mod.rs"}},{"type":"tool_use","id":"t2","name":"Grep","input":{"pattern":"TenantContext","path":"rs/"}}]}}"#, lane: "Standards")
+        XCTAssertEqual(step.map(\.kind), [.said, .tool, .tool])                                                                // thinking is skipped
+        XCTAssertEqual(step.map(\.text), ["I'll read the handler.", "rs/mcp/mod.rs", "\"TenantContext\" in rs/"])
+        XCTAssertEqual(step[1].title, "Read")
+        XCTAssertEqual(step[0].lane, "Standards")
+        XCTAssertEqual(step[0].at, t)
+
+        let res = ev(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"fn main() {}\n","is_error":false},{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"3 matches"}],"is_error":true}]}}"#)
+        XCTAssertEqual(res.map(\.text), ["fn main() {}", "3 matches"])
+        XCTAssertEqual(res.map(\.isError), [false, true])
+
+        let long = String(repeating: "x", count: 5000)
+        let big = ev("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"\(long)\"}]}}")
+        XCTAssertEqual(big[0].text.count, JobStream.maxText)
+        XCTAssertEqual(big[0].characters, 5000)                                                                                 // the real length is kept
+        XCTAssertEqual(ev("not json").count, 0)
+        XCTAssertEqual(ev(#"{"type":"stream_event"}"#).count, 0)
+        XCTAssertEqual(ev(#"{"type":"assistant","message":{"content":[{"type":"text","text":"   "}]}}"#).count, 0)
+    }
+
+    func test_theFinalAnswerAndToolSummaries() {
+        let f = JobStream.final(fromLine: #"{"type":"result","subtype":"success","is_error":false,"result":"All done.","total_cost_usd":0.31,"modelUsage":{"cc.anthropic/liquid.auto":{}}}"#)
+        XCTAssertEqual(f?.text, "All done.")
+        XCTAssertEqual(f?.cost, 0.31)
+        XCTAssertEqual(f?.model, "cc.anthropic/liquid.auto")
+        XCTAssertEqual(f?.isError, false)
+        XCTAssertEqual(JobStream.final(fromLine: #"{"type":"result","is_error":true,"result":"Failed to authenticate"}"#)?.isError, true)
+        XCTAssertTrue(JobStream.final(fromLine: #"{"type":"assistant"}"#) == nil)
+        XCTAssertEqual(JobStream.summarize(tool: "Bash", input: ["command": "git log --oneline\n -5"]), "git log --oneline  -5")
+        XCTAssertEqual(JobStream.summarize(tool: "Glob", input: ["pattern": "**/*.rs"]), "**/*.rs")
+        XCTAssertEqual(JobStream.summarize(tool: "Grep", input: ["pattern": "x", "glob": "*.rs"]), "\"x\" (*.rs)")
+        XCTAssertEqual(JobStream.summarize(tool: "WebFetch", input: ["url": "https://x"]), "https://x")
+    }
+
+    func test_olderSavedRunsStillLoad() throws {
+        let old = #"[{"id":"1","kind":"visualizePR","prNumber":3,"title":"t","startedAt":"2026-11-19T10:00:00Z","status":"done","output":"x"}]"#
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let runs = try dec.decode([JobRun].self, from: Data(old.utf8))
+        XCTAssertEqual(runs.count, 1)
+        XCTAssertEqual(runs[0].events.count, 0)
+        XCTAssertEqual(runs[0].posts.count, 0)
+        var r = JobRun(kind: .reviewPR, prNumber: 1, title: "t")
+        r.events = [JobEvent(kind: .tool, lane: "Spec", title: "Read", text: "a.rs")]
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let back = try dec.decode(JobRun.self, from: try enc.encode(r))
+        XCTAssertEqual(back.events.first?.lane, "Spec")
+        XCTAssertEqual(back.events.first?.text, "a.rs")
+        XCTAssertTrue(runs[0].pr == nil)                                                                    // an older run has no PR saved with it
+        var withPR = JobRun(kind: .visualizePR, prNumber: 3499, title: "Visualize PR · #3499")
+        withPR.pr = PRSummary(PullRequest(number: 3499, title: "refactor(router): feed", head: "loc/feed", base: "main", author: "ababkin", url: URL(string: "https://github.com/o/r/pull/3499"), additions: 506, deletions: 163))
+        let again = try dec.decode(JobRun.self, from: try enc.encode(withPR))
+        XCTAssertEqual(again.pr?.title, "refactor(router): feed")
+        XCTAssertEqual(again.pr?.head, "loc/feed")
+        XCTAssertEqual(again.pr?.additions, 506)
+        XCTAssertEqual(again.pr?.url, "https://github.com/o/r/pull/3499")
+    }
+}
+
+
+final class ReportTests: XCTestCase {
+    func test_treemapTilesFillTheBoxInProportionWithoutOverlap() {
+        let items = [("a", 60.0), ("b", 25.0), ("c", 10.0), ("d", 5.0)].map { ReportKit.Item(id: $0.0, value: $0.1) }
+        let box = ReportKit.Box(x: 0, y: 0, w: 400, h: 200)
+        let tiles = ReportKit.squarify(items, in: box)
+        XCTAssertEqual(tiles.count, 4)
+        let total = tiles.values.reduce(0) { $0 + $1.w * $1.h }
+        XCTAssertEqual(total, 400 * 200, accuracy: 0.5)                                                  // the tiles use all of the space
+        for (id, v) in [("a", 60.0), ("b", 25.0), ("c", 10.0), ("d", 5.0)] { XCTAssertEqual(tiles[id]!.w * tiles[id]!.h, v / 100 * 80_000, accuracy: 0.5) }
+        let list = Array(tiles.values)
+        for i in 0..<list.count { for j in (i + 1)..<list.count {
+            let a = list[i], b = list[j]
+            let overlap = min(a.x + a.w, b.x + b.w) - max(a.x, b.x) > 0.01 && min(a.y + a.h, b.y + b.h) - max(a.y, b.y) > 0.01
+            XCTAssertFalse(overlap)
+        } }
+        for t in list { XCTAssertTrue(t.x >= -0.01 && t.y >= -0.01 && t.x + t.w <= 400.01 && t.y + t.h <= 200.01) }
+        XCTAssertEqual(ReportKit.squarify([], in: box).count, 0)
+        XCTAssertEqual(ReportKit.squarify([ReportKit.Item(id: "z", value: 0)], in: box).count, 0)
+    }
+
+    func test_flowLayersFollowTheDirectionOfTheArrows() {
+        func n(_ id: String) -> ReportKit.GraphNode { ReportKit.GraphNode(id: id, label: id, kind: .existing) }
+        let g = ReportKit.Graph(nodes: ["a", "b", "c", "d"].map(n), links: [.init(from: "a", to: "b"), .init(from: "b", to: "c"), .init(from: "a", to: "c"), .init(from: "c", to: "d")])
+        let l = ReportKit.layers(g)
+        XCTAssertEqual([l["a"], l["b"], l["c"], l["d"]], [0, 1, 2, 3])                                    // c sits after b, not beside it
+        let cyc = ReportKit.Graph(nodes: ["x", "y"].map(n), links: [.init(from: "x", to: "y"), .init(from: "y", to: "x")])
+        XCTAssertEqual(ReportKit.layers(cyc).values.max(), 1)                                              // a cycle doesn't loop forever
+        let svg = ReportKit.graphSVG(g)
+        XCTAssertTrue(svg.hasPrefix("<svg") && svg.contains("marker-end") && svg.hasSuffix("</svg>"))
+        XCTAssertEqual(svg.components(separatedBy: "<rect").count - 1, 4)
+        XCTAssertEqual(ReportKit.graphSVG(ReportKit.Graph(nodes: [], links: [])), "")
+    }
+
+    func test_textHelpers() {
+        XCTAssertEqual(ReportKit.esc("<b>\"a\" & b</b>"), "&lt;b&gt;&quot;a&quot; &amp; b&lt;/b&gt;")
+        XCTAssertTrue(ReportKit.shorten("rs/router-gateway/src/mcp/mod.rs", 14).hasPrefix("…") && ReportKit.shorten("rs/router-gateway/src/mcp/mod.rs", 14).hasSuffix("mod.rs"))
+        XCTAssertEqual(ReportKit.shorten("short", 20), "short")
+        XCTAssertEqual(ReportKit.wrap("one two three four five six", 9, maxLines: 2), ["one two", "three…"])
+        XCTAssertEqual(ReportKit.compact(1234), "1.2k")
+        XCTAssertTrue(ReportKit.squares(add: 90, del: 10).components(separatedBy: "#0E7C66").count - 1 >= 4)
+    }
+
+    private func facts() -> PRReportFacts {
+        var f = PRReportFacts(number: 7, title: "Add <cap> & more", author: "tin", base: "main", head: "tin/cap", additions: 300, deletions: 20, commits: 3)
+        f.files = [.init(path: "rs/order/src/a.rs", additions: 200, deletions: 10, category: .core, score: 60), .init(path: "rs/order/tests/a.rs", additions: 80, deletions: 0, category: .tests, score: 30),
+                   .init(path: "Cargo.lock", additions: 20, deletions: 10, category: .generated, score: 4), .init(path: "db/migrations/1.sql", additions: 5, deletions: 0, category: .migration, score: 95)]
+        f.checks = "Passing"; f.review = "Review required"
+        f.risk = PRRiskScorer.score(.init(files: f.files.map { PRFileStat(path: $0.path, additions: $0.additions, deletions: $0.deletions) }, history: FileHistory(), checks: .passing))
+        return f
+    }
+
+    func test_insightsAreCheckedAgainstWhatThePRReallyChanges() throws {
+        let json = #"{"headline":"It caps spend.","flow":{"nodes":[{"id":"a","label":"Handler","kind":"changed"},{"id":"b","label":"Cap","kind":"new"},{"id":"a","label":"dup"}],"edges":[{"from":"a","to":"b"},{"from":"a","to":"ghost"},{"from":"b","to":"b"}]},"beforeAfter":[{"aspect":"x","before":"","after":""},{"aspect":"Spend","before":"Unbounded","after":"Capped"}],"mergeDanger":{"door":"Two-Way door","why":"y","blastRadius":"router"},"watchFor":[{"title":"Check it","detail":"d","file":"order/src/a.rs","severity":"HIGH"},{"title":"Odd","detail":"","file":"does/not/exist.rs","severity":"weird"}],"readingOrder":[{"file":"rs/order/src/a.rs","why":"start"},{"file":"nope.rs","why":"x"}]}"#
+        let i = try PRInsights.parse("Sure!\n```json\n" + json + "\n```", facts: facts())
+        XCTAssertEqual(i.flow?.nodes.count, 2)                                                              // the duplicate id is dropped
+        XCTAssertEqual(i.flow?.links.count, 1)                                                              // the edge to a missing node and the self loop are dropped
+        XCTAssertEqual(i.rows.count, 1)                                                                     // an empty row is dropped
+        XCTAssertEqual(i.door, "Two-way")
+        XCTAssertEqual(i.watch[0].file, "rs/order/src/a.rs")                                                // a partial path resolves to the real one
+        XCTAssertEqual(i.watch[0].severity, "high")
+        XCTAssertTrue(i.watch[1].file == nil)                                                               // a file the PR doesn't change is never shown as one
+        XCTAssertEqual(i.watch[1].severity, "low")
+        XCTAssertEqual(i.order.map(\.file), ["rs/order/src/a.rs"])
+        var threw = false
+        do { _ = try PRInsights.parse("no json at all", facts: facts()) } catch { threw = true }
+        XCTAssertTrue(threw)
+        threw = false
+        do { _ = try PRInsights.parse("{}", facts: facts()) } catch { threw = true }
+        XCTAssertTrue(threw)
+    }
+
+    func test_thePageIsSelfContainedAndEscaped() throws {
+        let f = facts()
+        let ins = try PRInsights.parse(#"{"headline":"Caps <b>spend</b>.","beforeAfter":[{"aspect":"Spend","before":"a","after":"b"}],"watchFor":[{"title":"T","detail":"d","file":"rs/order/src/a.rs","severity":"high"}],"readingOrder":[{"file":"rs/order/src/a.rs","why":"w"}],"mergeDanger":{"door":"one-way","why":"y","blastRadius":"r"}}"#, facts: f)
+        let html = PRReportRenderer.html(facts: f, insights: ins)
+        XCTAssertTrue(html.hasPrefix("<!doctype html>"))
+        XCTAssertFalse(html.contains("<script"))                                                            // nothing to load or run
+        XCTAssertFalse(html.contains("http://") || html.contains("https://cdn"))
+        XCTAssertTrue(html.contains("Add &lt;cap&gt; &amp; more"))                                          // the title is escaped
+        XCTAssertTrue(html.contains("Caps &lt;b&gt;spend&lt;/b&gt;."))                                      // so is what the agent wrote
+        for part in ["Where the change lives", "Before and after", "What to check", "Read in this order", "One-way door", "<svg"] { XCTAssertTrue(html.contains(part)) }
+        XCTAssertTrue(html.contains("class=\"steps\""))
+        XCTAssertTrue(html.contains("A rule raises it"))                                                    // a migration holds the tier above the score
+        XCTAssertFalse(html.contains("How the change fits together"))                                       // no flow given, no empty diagram
+        let bare = PRReportRenderer.html(facts: f, insights: nil)
+        XCTAssertTrue(bare.contains("Where the change lives") && !bare.contains("What to check"))           // the facts alone still make a page
+        XCTAssertTrue(f.findings.contains { $0.contains("% of the change is in") })
+        XCTAssertTrue(f.findings.contains("80 of 295 changed lines are tests."))
+        XCTAssertTrue(f.findings.contains { $0.contains("1 generated file is shown muted") })
+    }
+
+    func test_architectureReport() throws {
+        let json = #"{"summary":"Order intake is spread thin.","candidates":[{"title":"Collapse the intake pipeline","strength":"Strong","category":"in-process","files":["rs/a.rs"],"problem":"Six modules.","solution":"One.","wins":["Tests hit one interface"],"before":{"nodes":[{"id":"a","label":"Handler"},{"id":"b","label":"Validator"}],"edges":[{"from":"a","to":"b"}]},"after":{"nodes":[{"id":"x","label":"Intake","kind":"new"},{"id":"y","label":"Repo"}],"edges":[{"from":"x","to":"y"}]}},{"title":"","strength":"x"}],"top":{"title":"Collapse the intake pipeline","why":"Most churn."}}"#
+        let i = try ArchitectureInsights.parse("```json\n" + json + "\n```")
+        XCTAssertEqual(i.candidates.count, 1)                                                               // a candidate with no title is dropped
+        XCTAssertEqual(i.candidates[0].strength, "strong")
+        let html = ArchitectureReportRenderer.html(repo: "inferx", insights: i, model: "cc.anthropic/sonnet-5-5", date: Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(html.contains("Where inferx can get deeper") && html.contains("Collapse the intake pipeline") && html.contains("Today") && html.contains("Where to start"))
+        XCTAssertFalse(html.contains("<script"))
+        XCTAssertEqual(html.components(separatedBy: "<svg").count - 1, 2)
+        var threw = false
+        do { _ = try ArchitectureInsights.parse(#"{"candidates":[]}"#) } catch { threw = true }
+        XCTAssertTrue(threw)
+    }
+}

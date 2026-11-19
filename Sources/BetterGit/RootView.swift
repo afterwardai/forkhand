@@ -60,6 +60,7 @@ struct RootView: View {
             case .owners: OwnersView()
             case .agents: AgentsView()
             case .activity: ActivityView()
+            case .jobs: JobsView()
             case .settings: SettingsView()
             }
         }

@@ -2,8 +2,17 @@ import SwiftUI
 import AppKit
 import BetterGitCore
 
+/// The commit-menu actions that need a form before they run.
+enum CommitSheet: Identifiable {
+    case amend(String), reset(String), branch(String), tag(String)
+    var id: String {
+        switch self { case .amend(let s): "amend-\(s)"; case .reset(let s): "reset-\(s)"; case .branch(let s): "branch-\(s)"; case .tag(let s): "tag-\(s)" }
+    }
+    var sha: String { switch self { case .amend(let s), .reset(let s), .branch(let s), .tag(let s): s } }
+}
+
 enum Section: String, CaseIterable, Identifiable {
-    case inbox = "Inbox", history = "History", changes = "Changes", stacks = "PR Stacks", owners = "Owners", agents = "Agents", activity = "Activity", settings = "Settings"
+    case inbox = "Inbox", history = "History", changes = "Changes", stacks = "PR Stacks", owners = "Owners", agents = "Agents", activity = "Activity", jobs = "Jobs", settings = "Settings"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -14,6 +23,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .owners: "person.2"
         case .agents: "cpu"
         case .activity: "chart.bar.xaxis"
+        case .jobs: "wand.and.stars"
         case .settings: "gearshape"
         }
     }
@@ -32,6 +42,13 @@ final class AppState {
     var section: Section = .history
 
     var rows: [GraphRow] = []
+    /// What History lists: every branch, the current one, or a chosen one.
+    var historyScope: HistoryScope = HistoryScope(storage: UserDefaults.standard.string(forKey: "historyScope") ?? "") {
+        didSet { UserDefaults.standard.set(historyScope.storage, forKey: "historyScope") }
+    }
+    var headSHA: String?
+    var headAncestors: Set<String> = []
+    var commitSheet: CommitSheet?
     var branches: [Branch] = []
     var changes: [FileChange] = []
     var selectedCommit: String?
@@ -91,6 +108,12 @@ final class AppState {
     var conflicts: [PRConflict] = []
     var conflictChecks: [String: ConflictCheck] = [:]
     var conflictChecking: Set<String> = []
+
+    // Jobs: kinds of work an agent does for you (review a PR, visualize it, improve the architecture). Each run is kept.
+    var jobRuns: [JobRun] = []
+    var selectedJobID: String?
+    var jobPosting: Set<String> = []
+    @ObservationIgnored private var jobsLoaded = false
     var reviewPosting: Set<Int> = []
 
     // The agent scan: a read-only Claude Code run per PR that reads the diff and searches the repo.
@@ -266,7 +289,7 @@ final class AppState {
         loading = true
         defer { loading = false }
         do {
-            async let log = repo.log()
+            async let log = repo.log(ref: historyScope.ref)
             async let br = repo.branches()
             async let st = repo.status()
             async let ab = repo.aheadBehind()
@@ -275,12 +298,19 @@ final class AppState {
             self.ahead = track?.ahead ?? 0
             self.behind = track?.behind ?? 0
             self.rows = GraphLayout.layout(commits)
+            self.headSHA = await repo.headSHA()
+            // Everything reachable from HEAD within the commits shown: the ones a reset can go back to.
+            let parents = Dictionary(commits.map { ($0.hash, $0.parents) }, uniquingKeysWith: { a, _ in a })
+            var seen = Set<String>(); var stack = [self.headSHA].compactMap { $0 }
+            while let h = stack.popLast() { if seen.insert(h).inserted { stack += parents[h] ?? [] } }
+            self.headAncestors = seen
             self.branches = branches
             self.changes = changes
             async let wt = repo.worktrees()
             async let lf = repo.lastFetch()
             self.worktrees = await wt
             self.lastFetch = await lf
+            if githubSlug == nil { githubSlug = await repo.remoteSlug().flatMap(GitHubClient.slug(fromRemote:)) }
         } catch { fail("Couldn't read the repository", error) }
         dataVersion += 1
         await loadPullRequests()
@@ -369,6 +399,146 @@ final class AppState {
             prPatches[number] = DiffParser.parse(try await patch)
             prComments[number] = await comments
         } catch { prDetailError[number] = String(error.localizedDescription.split(separator: "\n").first ?? "Couldn't load this pull request") }
+    }
+
+    // MARK: Jobs
+
+    private var jobsURL: URL? { (worktrees.first?.path ?? repo?.url.path).map { JobStore.fileURL(forRepoRoot: $0) } }
+
+    func loadJobs() {
+        guard !jobsLoaded, !Snapshot.active, let url = jobsURL else { return }
+        jobsLoaded = true
+        jobRuns = JobStore.load(from: url)
+    }
+
+    private func saveJobs() { if let url = jobsURL { JobStore.save(jobRuns, to: url) } }
+
+    private func updateRun(_ id: String, _ change: (inout JobRun) -> Void) {
+        guard let i = jobRuns.firstIndex(where: { $0.id == id }) else { return }
+        change(&jobRuns[i]); saveJobs()
+    }
+
+    /// The PR a run is about: the one saved with it, or, for runs saved before that, the open PR with that number.
+    func prSummary(for run: JobRun) -> PRSummary? {
+        run.pr ?? run.prNumber.flatMap { n in pullRequests.first { $0.number == n }.map(PRSummary.init) }
+    }
+
+    func jobRun(_ id: String?) -> JobRun? { id.flatMap { id in jobRuns.first { $0.id == id } } }
+
+    /// What the app already worked out about a PR, so a job doesn't have to rediscover it.
+    private func riskSummary(_ n: Int) -> String {
+        guard let r = state_prRisk(n) else { return "" }
+        var lines = ["Risk: \(r.tier.title) (file signals \(r.score))."]
+        lines += r.signals.prefix(5).map { "- \($0.points > 0 ? "+" : "")\($0.points) \($0.title): \($0.detail)" }
+        lines += r.floors.prefix(3).map { "- Needs a person: \($0)" }
+        if let a = r.agent { lines.append("A previous scan said: \(a.summary)") }
+        return lines.joined(separator: "\n")
+    }
+    private func state_prRisk(_ n: Int) -> PRRisk? { prRisks[n] }
+
+    private func conflictSummary(_ n: Int) -> String {
+        conflicts.filter { $0.involves(n) && !$0.realFiles.isEmpty && !isVerifiedClean($0) }.prefix(6).map { c in
+            "#\(c.other(than: n)) (\(c.realFiles.prefix(3).map(\.path).joined(separator: ", ")))"
+        }.joined(separator: "; ")
+    }
+
+    /// Starts a job and returns its run id at once; the run fills in when the agent finishes. The result opens in the Jobs tab.
+    @discardableResult
+    func runJob(_ kind: JobKind, pr: PullRequest?) -> String? {
+        guard let repo else { return nil }
+        loadJobs()
+        let title = kind.scope == .pullRequest ? "\(kind.title) · \(Theme.prNumber(pr?.number ?? 0))" : "\(kind.title) · \(repoDisplayName)"
+        var run = JobRun(kind: kind, prNumber: pr?.number, title: title)
+        if kind.scope == .pullRequest { run.pr = pr.map(PRSummary.init) }
+        jobRuns.insert(run, at: 0); selectedJobID = run.id; saveJobs()
+        let provider = scanProvider, budget = max(agentScanBudget * 2, 1.0), name = repoDisplayName
+        Task {
+            do {
+                var ctx = JobContext()
+                if let pr, kind.scope == .pullRequest {
+                    ctx = try await GitHubClient(repoURL: repo.url).jobContext(number: pr.number)
+                    ctx.riskSummary = riskSummary(pr.number); ctx.conflictSummary = conflictSummary(pr.number)
+                    if kind == .visualizePR { ctx.report = await reportFacts(for: pr, context: ctx, repoURL: repo.url) }
+                }
+                ctx.repoName = name
+                let id = run.id
+                let result = try await JobRunner.execute(kind, context: ctx, repoName: name, repo: repo.url, provider: provider, budgetUSD: budget) { event in
+                    Task { @MainActor in self.appendJobEvent(id, event) }
+                }
+                updateRun(run.id) { $0.status = .done; $0.output = result.output; $0.model = result.model; $0.costUSD = result.cost; $0.finishedAt = .now }
+                agentSpend += result.cost
+            } catch {
+                let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
+                updateRun(run.id) { $0.status = .failed; $0.error = String(msg.split(separator: "\n").first ?? "The job failed."); $0.finishedAt = .now }
+            }
+        }
+        return run.id
+    }
+
+    /// Adds a step to a run's conversation as it happens. Not saved until the run ends, so a long run doesn't rewrite the file on every step.
+    func appendJobEvent(_ id: String, _ event: JobEvent) {
+        guard let i = jobRuns.firstIndex(where: { $0.id == id }), jobRuns[i].events.count < JobStream.maxEvents else { return }
+        jobRuns[i].events.append(event)
+    }
+
+    /// The numbers behind a PR visual: what the app already knows, plus the file list if it hasn't been read yet.
+    private func reportFacts(for pr: PullRequest, context ctx: JobContext, repoURL: URL) async -> PRReportFacts {
+        let detail: PRDetail? = prDetails[pr.number] != nil ? prDetails[pr.number] : try? await GitHubClient(repoURL: repoURL).detail(number: pr.number)
+        var f = PRReportFacts(number: pr.number, title: pr.title, author: pr.author, base: pr.base, head: pr.head,
+                              additions: pr.additions, deletions: pr.deletions, commits: ctx.commits.count)
+        f.files = (detail?.risk ?? []).map { PRReportFacts.File(path: $0.path, additions: $0.additions, deletions: $0.deletions, category: $0.category, score: $0.score) }
+        f.checks = switch pr.checks { case .passing: "Passing"; case .failing: "Failing"; case .pending: "Running"; case .none: "None reported" }
+        f.review = switch pr.review { case .approved: "Approved"; case .changesRequested: "Changes requested"; case .required: "Review required"; case .none: "No review yet" }
+        f.isDraft = pr.isDraft
+        f.risk = prRisks[pr.number]
+        f.clashes = conflicts.filter { $0.involves(pr.number) && !$0.realFiles.isEmpty && !isVerifiedClean($0) }.prefix(6).map { c in
+            PRReportFacts.Clash(number: c.other(than: pr.number), title: pullRequests.first { $0.number == c.other(than: pr.number) }?.title ?? "", files: c.realFiles.map(\.path))
+        }
+        return f
+    }
+
+    func deleteRun(_ id: String) {
+        jobRuns.removeAll { $0.id == id }
+        if selectedJobID == id { selectedJobID = nil }
+        saveJobs()
+    }
+
+    private func record(_ id: String, _ post: JobRun.Post) { updateRun(id) { $0.posts.append(post) } }
+
+    /// Posts markdown to the PR as a comment.
+    func postJobComment(_ run: JobRun, body: String) async -> String? {
+        guard let repo, let n = run.prNumber, !jobPosting.contains(run.id) else { return nil }
+        jobPosting.insert(run.id); defer { jobPosting.remove(run.id) }
+        do {
+            try await GitHubClient(repoURL: repo.url).comment(number: n, body: Redactor.redact(body))
+            record(run.id, .init(kind: "comment", url: prURL(n)?.absoluteString)); return nil
+        } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the comment.") }
+    }
+
+    /// Replaces the PR's description.
+    func applyJobDescription(_ run: JobRun, body: String) async -> String? {
+        guard let repo, let n = run.prNumber, !jobPosting.contains(run.id) else { return nil }
+        jobPosting.insert(run.id); defer { jobPosting.remove(run.id) }
+        do {
+            try await GitHubClient(repoURL: repo.url).setBody(number: n, body: Redactor.redact(body))
+            record(run.id, .init(kind: "description", url: prURL(n)?.absoluteString)); return nil
+        } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the change.") }
+    }
+
+    /// Publishes the captured image to the repo's preview branch and comments on the PR with it.
+    func postPreview(_ run: JobRun, png: Data, text: String) async -> String? {
+        guard let repo, let n = run.prNumber, !jobPosting.contains(run.id) else { return nil }
+        jobPosting.insert(run.id); defer { jobPosting.remove(run.id) }
+        // The owner/name is normally read when the repository opens; if it wasn't, read it now rather than fail.
+        if githubSlug == nil { githubSlug = await repo.remoteSlug().flatMap(GitHubClient.slug(fromRemote:)) }
+        guard let slug = githubSlug else { return "This repository has no GitHub remote, so there is nowhere to post the preview." }
+        let gh = GitHubClient(repoURL: repo.url)
+        do {
+            let url = try await PreviewPublisher.publish(png: png, path: PreviewPublisher.path(prNumber: n), slug: slug,
+                                                         message: "Preview of #\(n)", gh: gh.gh)
+            try await gh.comment(number: n, body: PreviewPublisher.commentBody(title: "PR preview", text: text, image: url))
+            record(run.id, .init(kind: "preview", url: url.absoluteString)); return nil
+        } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the preview.") }
     }
 
     // MARK: Risk
@@ -755,6 +925,35 @@ final class AppState {
         defer { fetching = false }
         await mutate("Fetch failed") { try await $0.fetch() }
     }
+
+    // MARK: Commit actions (History context menu)
+
+    func setHistoryScope(_ scope: HistoryScope) async {
+        historyScope = scope
+        selectedCommit = nil; files = []
+        await reload()
+    }
+
+    func revertCommit(_ sha: String) async { await mutate("Couldn't revert that commit") { try await $0.revert(sha) } }
+    func cherryPickCommit(_ sha: String) async { await mutate("Couldn't cherry-pick that commit") { try await $0.cherryPick(sha) } }
+    func checkoutCommit(_ sha: String) async { await mutate("Couldn't check out that commit") { try await $0.checkoutDetached(sha) } }
+    func amendCommit(message: String) async { await mutate("Couldn't amend the commit") { try await $0.amend(message: message) } }
+    func resetBranch(to sha: String, mode: ResetMode) async { await mutate("Couldn't reset the branch") { try await $0.reset(to: sha, mode: mode) } }
+    func createBranch(_ name: String, at sha: String, checkout: Bool) async { await mutate("Couldn't create the branch") { try await $0.createBranch(name, at: sha, checkout: checkout) } }
+    func createTag(_ name: String, at sha: String, message: String?) async { await mutate("Couldn't create the tag") { try await $0.createTag(name, at: sha, message: message) } }
+
+    func copyToPasteboard(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
+    func commitURL(_ sha: String) -> URL? { githubSlug.flatMap { URL(string: "https://github.com/\($0)/commit/\(sha)") } }
+
+    /// What a sheet needs to warn about before it rewrites or discards anything.
+    struct CommitFacts { var message = ""; var onRemote = false; var commitsUndone = 0; var dirty = false }
+    func commitFacts(_ sha: String) async -> CommitFacts {
+        guard let repo else { return CommitFacts() }
+        async let m = repo.fullMessage(of: sha), r = repo.isOnRemote(sha), n = repo.commitsAheadOfTarget(sha), d = repo.isDirty()
+        return await CommitFacts(message: m, onRemote: r, commitsUndone: n, dirty: d)
+    }
+    func isValidBranchName(_ n: String) async -> Bool { await repo?.isValidBranchName(n) ?? false }
+    func isValidTagName(_ n: String) async -> Bool { await repo?.isValidTagName(n) ?? false }
 
     func checkout(_ b: Branch) async {
         // A remote branch `origin/x` is checked out as `x`, which git sets up to track it.

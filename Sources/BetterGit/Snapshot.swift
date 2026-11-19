@@ -58,6 +58,7 @@ enum Snapshot {
         case "intentfx": intentFixture()
         case "riskfx": riskFixture()
         case "postfx": postFixture()
+        case "jobsfx", "jobsfx-new", "jobsfx-live": jobsFixture(state, selected: view == "jobsfx", live: view == "jobsfx-live")
         case "settingsfx": settingsFixture(state)
         case "inboxfx": inboxFixture(state)
         case "wtreal": wtRealView(state)
@@ -322,4 +323,64 @@ private func postFixture() -> AnyView {
     v.model = "cc.anthropic/sonnet-5-5"
     let risk = PRRiskScorer.score(.init(files: [f("rs/router-gateway/src/mcp/mod.rs", 300, 10), f("db/clickhouse/1.sql", 20)], history: FileHistory(), checks: .passing))!.withAgent(v)
     return AnyView(PostReviewSheet(number: 3243, risk: risk, verdict: v).environment(AppState()).background(Theme.panel))
+}
+
+
+@MainActor
+private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) -> AnyView {
+    var review = JobRun(kind: .reviewPR, prNumber: 3243, title: "Review PR · #3243")
+    review.status = .done; review.costUSD = 0.62; review.model = "sonnet-5-5"; review.finishedAt = .now
+    review.posts = [.init(kind: "comment", url: nil, at: .now.addingTimeInterval(-300))]
+    review.output = """
+    ## Standards
+
+    **Hard breaches**
+    - `rs/router-gateway/src/mcp/mod.rs`: handler reads `Extension<TenantContext>` but CONTRIBUTING.md requires an explicit `authorize` layer (rule: "every MCP route is layered").
+
+    **Judgement calls**
+    - Possible *Shotgun Surgery*: the new table touches `db/clickhouse/1.sql`, `usage.rs` and `batch_queue.rs` for one concept.
+    - Possible *Primitive Obsession*: the user agent is a bare `String` with a length rule applied at the call site.
+
+    ## Spec
+
+    - **Missing:** the issue asks for a 30-day retention default; the diff sets 180 days.
+    - **Scope creep:** a new `BatchQueue` failure counter nobody asked for.
+    - **Looks wrong:** job id capture uses a task-local set; a call that spawns work outside the scope records no job id.
+    """
+    review.pr = PRSummary(number: 3243, title: "feat(mcp): record each MCP request in analytics.mcp_requests", author: "alex-babkin-architect", head: "ababkin/mcp-requests", base: "main", additions: 420, deletions: 13, url: "https://github.com/o/r/pull/3243")
+    var viz = JobRun(kind: .visualizePR, prNumber: 3243, title: "Visualize PR · #3243")
+    viz.pr = review.pr; viz.status = .done; viz.costUSD = 0.88; viz.startedAt = .now.addingTimeInterval(-3600)
+    var arch = JobRun(kind: .improveArchitecture, prNumber: nil, title: "Improve codebase architecture · inferx"); arch.status = .running; arch.startedAt = .now.addingTimeInterval(-90)
+    var bad = JobRun(kind: .writeDescription, prNumber: 3244, title: "Write PR description · #3244")
+    bad.pr = PRSummary(number: 3244, title: "feat(analytics): report the buyers that left after a refusal and that came back", author: "alex-babkin-architect", head: "ababkin/buyer-reports", base: "main", additions: 707, deletions: 0, url: nil); bad.status = .failed; bad.error = "The scanner couldn't authenticate."; bad.startedAt = .now.addingTimeInterval(-7200)
+    if live {
+        func e(_ k: JobEvent.Kind, _ lane: String?, _ title: String, _ text: String, err: Bool = false, chars: Int = 0, ago: Double) -> JobEvent {
+            JobEvent(kind: k, lane: lane, title: title, text: text, isError: err, characters: chars, at: .now.addingTimeInterval(-ago))
+        }
+        var running = JobRun(kind: .reviewPR, prNumber: 3473, title: "Review PR · #3473"); running.startedAt = .now.addingTimeInterval(-84)
+        running.events = [
+            e(.started, "Standards", "Agent", "Started · cc.anthropic/sonnet-5-5", ago: 83), e(.started, "Spec", "Agent", "Started · cc.anthropic/sonnet-5-5", ago: 83),
+            e(.said, "Standards", "Agent", "I'll look for the repository's documented standards first, then check the diff against them.", ago: 80),
+            e(.tool, "Standards", "Glob", "**/{CONTRIBUTING,CLAUDE,AGENTS,CODING_STANDARDS}.md", ago: 79),
+            e(.toolResult, "Standards", "Result", "CLAUDE.md\nAGENTS.md\ndocs/CONTRIBUTING.md", chars: 0, ago: 78),
+            e(.tool, "Spec", "Read", "docs/plans/book-protocol/README.md", ago: 70),
+            e(.toolResult, "Spec", "Result", "# Book protocol\n\nThe book defines a version byte and a mirror of every order…", ago: 69),
+            e(.tool, "Standards", "Read", "CLAUDE.md", ago: 60),
+            e(.toolResult, "Standards", "Result", "Every route is layered with `authorize`.\nNever edit generated files.", ago: 59),
+            e(.tool, "Standards", "Grep", "\"Extension<TenantContext>\" in rs/", ago: 40),
+            e(.toolResult, "Standards", "Result", "rs/router-gateway/src/mcp/mod.rs:114:    Extension(who): Extension<TenantContext>,", ago: 39),
+            e(.said, "Spec", "Agent", "The issue asks for a 30-day default. The diff sets `retention_days: 180`, so that requirement looks **wrong**. Checking the migration next.", ago: 30),
+            e(.tool, "Spec", "Bash", "git diff main...HEAD -- db/clickhouse/1.sql", ago: 20),
+            e(.toolResult, "Spec", "Result", "grep: unrecognised option\npermission denied: Bash(git diff:*) is allowed, this command is not", err: true, ago: 19),
+            e(.tool, "Standards", "Grep", "\"hot path\" in docs/", ago: 8),
+        ]
+        state.jobRuns = [running, arch, review, viz, bad]
+        state.selectedJobID = running.id
+        state.scanKind = .claude
+        return AnyView(JobsView().environment(state).frame(width: 1250, height: 760))
+    }
+    state.jobRuns = [arch, review, viz, bad]
+    state.selectedJobID = selected ? review.id : nil
+    state.scanKind = .claude
+    return AnyView(JobsView().environment(state).frame(width: 1250, height: 760))
 }

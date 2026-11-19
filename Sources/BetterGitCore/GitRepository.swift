@@ -16,9 +16,10 @@ public struct GitRepository: Sendable {
 
     // MARK: History
 
-    public func log(limit: Int = 1000) async throws -> [Commit] {
+    /// `ref` nil is every branch; otherwise only the commits reachable from that ref ("HEAD" for the current branch).
+    public func log(limit: Int = 1000, ref: String? = nil) async throws -> [Commit] {
         let fmt = "%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b%x1e"   // body last: it can contain newlines
-        let out = try await git(["log", "--all", "--date-order", "--decorate=full",
+        let out = try await git(["log", ref ?? "--all", "--date-order", "--decorate=full",
                                  "-n", String(limit), "--format=\(fmt)"])
         return Self.parseLog(out)
     }

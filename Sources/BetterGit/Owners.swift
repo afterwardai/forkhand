@@ -355,6 +355,9 @@ struct OwnerDetail: View {
         .contextMenu {
             if let u = pr.url { Button("Open on GitHub") { NSWorkspace.shared.open(u) } }
             Button("Preview") { previewing = pr }
+            Menu("Run job") {
+                ForEach(JobKind.allCases.filter { $0.scope == .pullRequest }) { k in Button(k.title) { state.runJob(k, pr: pr); state.section = .jobs } }
+            }
             Button(state.hasFreshVerdict(pr) ? "Rescan with agent" : "Scan with agent") { Task { await state.scanWithAgent(pr.number) } }
             Divider()
             Button("Copy branch name") { copy(pr.head) }
@@ -428,7 +431,7 @@ struct PRPreviewSheet: View {
                     .keyboardShortcut(.cancelAction).help("Close (Esc)")
             }.padding(.horizontal, 16).frame(height: 40)
             Rectangle().fill(Theme.line).frame(height: 1)
-            PRDetailPane(pr: pr).id(pr.number)
+            PRDetailPane(pr: pr, onJobStarted: { dismiss() }).id(pr.number)
         }
         .frame(width: 940, height: 720).background(Theme.bg)
     }

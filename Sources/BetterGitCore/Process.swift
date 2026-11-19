@@ -87,4 +87,55 @@ public enum Shell {
             }
         }
     }
+
+    /// Like `capture`, but hands each line of stdout to `onLine` as it arrives, so a long run can be followed while it happens.
+    /// The returned output still holds everything that was printed.
+    public static func stream(_ exe: String, _ args: [String], cwd: URL, stdin: String? = nil, timeout: TimeInterval = 300,
+                              env extra: [String: String] = [:], onLine: @escaping @Sendable (String) -> Void) async -> Output {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .utility).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                p.arguments = [exe] + args
+                p.currentDirectoryURL = cwd
+                var env = ProcessInfo.processInfo.environment
+                let home = NSHomeDirectory()
+                env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin:\(home)/.local/bin:\(home)/.claude/local"
+                env["GIT_OPTIONAL_LOCKS"] = "0"
+                for (k, v) in extra { env[k] = v }
+                p.environment = env
+                let inp = Pipe(), out = Pipe(), err = Pipe()
+                p.standardInput = inp; p.standardOutput = out; p.standardError = err
+                do { try p.run() } catch { cont.resume(returning: Output(status: 127, stdout: "", stderr: "\(error.localizedDescription)", timedOut: false)); return }
+                var timedOut = false
+                let killer = DispatchWorkItem { timedOut = true; p.terminate() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+                let group = DispatchGroup()
+                var errData = Data()
+                group.enter(); DispatchQueue.global().async { errData = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+                var all = Data(), pending = Data()
+                group.enter()
+                DispatchQueue.global().async {
+                    let handle = out.fileHandleForReading
+                    while true {
+                        let chunk = handle.availableData
+                        if chunk.isEmpty { break }
+                        all.append(chunk); pending.append(chunk)
+                        while let nl = pending.firstIndex(of: 10) {
+                            let line = pending[pending.startIndex..<nl]
+                            pending.removeSubrange(pending.startIndex...nl)
+                            if !line.isEmpty { onLine(String(decoding: line, as: UTF8.self)) }
+                        }
+                    }
+                    if !pending.isEmpty { onLine(String(decoding: pending, as: UTF8.self)) }
+                    group.leave()
+                }
+                if let stdin { try? inp.fileHandleForWriting.write(contentsOf: Data(stdin.utf8)) }
+                try? inp.fileHandleForWriting.close()
+                group.wait(); p.waitUntilExit(); killer.cancel()
+                cont.resume(returning: Output(status: p.terminationStatus, stdout: String(decoding: all, as: UTF8.self),
+                                              stderr: String(decoding: errData, as: UTF8.self), timedOut: timedOut))
+            }
+        }
+    }
 }
