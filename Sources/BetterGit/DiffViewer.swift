@@ -1,0 +1,299 @@
+import SwiftUI
+import AppKit
+import BetterGitCore
+
+// MARK: Palette (GitHub dark diff + syntax colours)
+
+enum DiffPalette {
+    static let addRow = Color(hex: 0x2EA043, opacity: 0.13)
+    static let addGutter = Color(hex: 0x3FB950, opacity: 0.26)
+    static let addWord = Color(hex: 0x3FB950, opacity: 0.40)
+    static let delRow = Color(hex: 0xF85149, opacity: 0.13)
+    static let delGutter = Color(hex: 0xF85149, opacity: 0.26)
+    static let delWord = Color(hex: 0xF85149, opacity: 0.40)
+    static let hunk = Color(hex: 0x388BFD, opacity: 0.10)
+    static let gutterText = Color(hex: 0x6E7681)
+
+    static func syntax(_ k: SyntaxKind) -> Color {
+        switch k {
+        case .keyword: Color(hex: 0xFF7B72)
+        case .string: Color(hex: 0xA5D6FF)
+        case .number: Color(hex: 0x79C0FF)
+        case .comment: Color(hex: 0x8B949E)
+        case .key: Color(hex: 0x79C0FF)
+        case .type: Color(hex: 0xFFA657)
+        case .function: Color(hex: 0xD2A8FF)
+        case .heading: Color(hex: 0x79C0FF)
+        }
+    }
+}
+
+enum DiffMetrics {
+    static let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+    static let charWidth: CGFloat = ("0" as NSString).size(withAttributes: [.font: font]).width
+    static let gutter: CGFloat = 46
+    static let marker: CGFloat = 20
+    static let rowHeight: CGFloat = 20
+}
+
+// MARK: Rendered document (built off the main thread, once per file)
+
+struct DiffRow: Identifiable, Sendable {
+    enum Kind: Sendable { case hunk, add, delete, context, note }
+    let id: Int
+    let kind: Kind
+    let old: String
+    let new: String
+    let marker: String
+    let text: AttributedString
+    var context: String = ""          // hunk rows: the enclosing function
+}
+
+struct DiffDocument: Sendable {
+    var rows: [DiffRow] = []
+    var maxChars = 0
+    var truncated = 0
+
+    /// Height of every row stacked, for views that should fit a short diff instead of filling a fixed box.
+    var contentHeight: CGFloat {
+        rows.reduce(0) { $0 + ($1.kind == .hunk ? 28 : DiffMetrics.rowHeight) } + (truncated > 0 ? 44 : 0)
+    }
+
+    static func build(_ file: FileDiff, maxLines: Int = 6000) -> DiffDocument {
+        let lang = SyntaxHighlighter.language(forPath: file.path)
+        var doc = DiffDocument()
+        var shown = 0, id = 0
+        for hunk in file.hunks {
+            // Tabs are expanded before diffing so highlight offsets match what is drawn.
+            let lines = hunk.lines.map { DiffLine(kind: $0.kind, oldNumber: $0.oldNumber, newNumber: $0.newNumber,
+                                                  text: $0.text.replacingOccurrences(of: "\t", with: "    ")) }
+            doc.rows.append(DiffRow(id: id, kind: .hunk, old: "", new: "", marker: "",
+                                    text: AttributedString(hunkRange(hunk.header)), context: hunk.context)); id += 1
+            let words = IntralineDiff.annotate(lines)
+            for (i, l) in lines.enumerated() {
+                guard shown < maxLines else { doc.truncated += 1; continue }
+                shown += 1
+                doc.maxChars = max(doc.maxChars, l.text.count)
+                let kind: DiffRow.Kind = l.kind == .add ? .add : l.kind == .delete ? .delete : l.kind == .noNewline ? .note : .context
+                doc.rows.append(DiffRow(
+                    id: id, kind: kind,
+                    old: l.oldNumber.map(String.init) ?? "", new: l.newNumber.map(String.init) ?? "",
+                    marker: l.kind == .add ? "+" : l.kind == .delete ? "−" : "",
+                    text: l.kind == .noNewline ? AttributedString(l.text)
+                                                : render(l.text, lang: lang, changed: words[i], kind: l.kind)))
+                id += 1
+            }
+        }
+        return doc
+    }
+
+    /// "@@ -189,7 +189,6 @@ mod tests {" → "-189,7 +189,6"
+    static func hunkRange(_ header: String) -> String {
+        let parts = header.split(separator: " ")
+        guard parts.count >= 3 else { return header }
+        return "\(parts[1]) \(parts[2])"
+    }
+
+    static func render(_ text: String, lang: SyntaxLanguage, changed: [Range<Int>], kind: DiffLine.Kind) -> AttributedString {
+        var a = AttributedString(text.isEmpty ? " " : text)
+        let n = a.characters.count
+        func paint(_ r: Range<Int>, fg: Color? = nil, bg: Color? = nil) {
+            let lo = min(r.lowerBound, n), hi = min(r.upperBound, n)
+            guard lo < hi else { return }
+            let s = a.index(a.startIndex, offsetByCharacters: lo), e = a.index(a.startIndex, offsetByCharacters: hi)
+            if let fg { a[s..<e].foregroundColor = fg }
+            if let bg { a[s..<e].backgroundColor = bg }
+        }
+        if n <= 600 {                                   // very long (minified) lines stay plain: cheap and readable
+            for t in SyntaxHighlighter.tokenize(text, lang) { paint(t.range, fg: DiffPalette.syntax(t.kind)) }
+            for r in changed { paint(r, bg: kind == .add ? DiffPalette.addWord : DiffPalette.delWord) }
+        }
+        return a
+    }
+}
+
+// MARK: Viewer
+
+struct StatusBadge: View {
+    let status: FileDiff.Status
+    var body: some View {
+        let (letter, color): (String, Color) = switch status {
+        case .added: ("A", Theme.good)
+        case .deleted: ("D", Theme.bad)
+        case .renamed: ("R", Theme.accent)
+        case .modified: ("M", Theme.warn)
+        }
+        Text(letter).font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundStyle(color).frame(width: 18, height: 18)
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color.opacity(0.45)))
+    }
+}
+
+/// One file's changes, drawn like a code editor: line-number gutters, hunk headers, syntax colours,
+/// word-level highlights, and horizontal scrolling (or wrapping, if you prefer).
+struct DiffViewer: View {
+    let file: FileDiff
+    /// When set, the viewer is only as tall as its content, up to this height (used where it sits inside a scrolling page).
+    var fitUpTo: CGFloat? = nil
+    @AppStorage("diffWrap") private var wrap = false
+    @State private var built: DiffDocument?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Rectangle().fill(Theme.line).frame(height: 1)
+            content
+        }
+        .frame(height: fitHeight)
+        .background(Theme.bg)
+        .task(id: "\(file.id)|\(file.text.utf8.count)") {
+            guard !Snapshot.active else { return }
+            built = nil
+            let f = file
+            built = await Task.detached(priority: .userInitiated) { DiffDocument.build(f) }.value
+        }
+    }
+
+    private var doc: DiffDocument? { Snapshot.active ? DiffDocument.build(file) : built }
+
+    /// 38pt header + 1pt rule + the rows, capped; nil means "fill whatever space the parent gives".
+    private var fitHeight: CGFloat? {
+        guard let cap = fitUpTo else { return nil }
+        guard let doc else { return min(cap, 140) }
+        let rows = doc.rows.isEmpty ? 120 : doc.contentHeight + 14      // + room for the horizontal scroll bar
+        return min(cap, 39 + max(rows, 80))
+    }
+
+    // MARK: header
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            StatusBadge(status: file.status)
+            (Text(verbatim: file.directory.isEmpty ? "" : file.directory + "/").foregroundStyle(Theme.dim)
+             + Text(verbatim: file.name).foregroundStyle(Theme.text).fontWeight(.semibold))
+                .font(.system(size: 13)).lineLimit(1).truncationMode(.head)
+            Spacer(minLength: 8)
+            Text(verbatim: "+\(file.additions)").foregroundStyle(Theme.good)
+            Text(verbatim: "−\(file.deletions)").foregroundStyle(Theme.bad)
+            iconButton(wrap ? "text.alignleft" : "arrow.left.and.right", help: wrap ? "Stop wrapping long lines" : "Wrap long lines") { wrap.toggle() }
+            iconButton("doc.on.doc", help: "Copy file path") {
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(file.path, forType: .string)
+            }
+        }
+        .font(.system(size: 12).monospacedDigit())
+        .padding(.horizontal, 12).frame(height: 38)
+        .background(Theme.panel)
+    }
+
+    private func iconButton(_ icon: String, help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(help)
+    }
+
+    // MARK: content
+
+    @ViewBuilder private var content: some View {
+        if file.isBinary {
+            note("Binary file", "This file can't be shown as text.", icon: "doc.zipper")
+        } else if let doc {
+            if doc.rows.isEmpty { note("No textual changes", "The file was created empty, or only its mode changed.", icon: "doc") }
+            else { GeometryReader { geo in viewport(doc, width: geo.size.width) } }
+        } else {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func note(_ title: String, _ detail: String, icon: String) -> some View {
+        ContentUnavailableView(title, systemImage: icon, description: Text(detail)).frame(maxHeight: .infinity)
+    }
+
+    private func viewport(_ doc: DiffDocument, width: CGFloat) -> some View {
+        let codeW = CGFloat(doc.maxChars) * DiffMetrics.charWidth + 40
+        let rowW = max(width, DiffMetrics.gutter * 2 + DiffMetrics.marker + codeW)
+        let rows = ForEach(doc.rows) { DiffRowView(row: $0, wrap: wrap, minWidth: wrap ? width : rowW) }
+        return Group {
+            if Snapshot.active {
+                VStack(alignment: .leading, spacing: 0) { rows; footer(doc) }.frame(maxHeight: .infinity, alignment: .top).clipped()
+            } else if wrap {
+                ScrollView(.vertical) { LazyVStack(alignment: .leading, spacing: 0) { rows; footer(doc) } }
+                    .defaultScrollAnchor(.topLeading)
+            } else {
+                // A two-axis ScrollView centres content that is smaller than the viewport, which left a blank band
+                // above short diffs. Anchor to the top-left, and align the content frame the same way.
+                ScrollView([.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 0) { rows; footer(doc) }
+                        .frame(minWidth: rowW, alignment: .topLeading)
+                }
+                .defaultScrollAnchor(.topLeading)
+            }
+        }
+    }
+
+    @ViewBuilder private func footer(_ doc: DiffDocument) -> some View {
+        if doc.truncated > 0 {
+            Text(verbatim: "\(doc.truncated) more changed lines not shown. Open the file in your editor to see everything.")
+                .font(.system(size: 12)).foregroundStyle(Theme.dim).padding(12)
+        }
+    }
+}
+
+private struct DiffRowView: View {
+    let row: DiffRow
+    let wrap: Bool
+    let minWidth: CGFloat
+
+    var body: some View {
+        switch row.kind {
+        case .hunk:
+            HStack(spacing: 10) {
+                Text(verbatim: String(row.text.characters)).foregroundStyle(Theme.accent)
+                if !row.context.isEmpty { Text(verbatim: row.context).foregroundStyle(Theme.dim).lineLimit(1) }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: 12, design: .monospaced))
+            .padding(.leading, DiffMetrics.gutter * 2 + 8).frame(minWidth: minWidth, minHeight: 28, alignment: .leading)
+            .background(DiffPalette.hunk)
+        case .note:
+            Text(verbatim: String(row.text.characters)).font(.system(size: 11, design: .monospaced).italic())
+                .foregroundStyle(Theme.faint)
+                .padding(.leading, DiffMetrics.gutter * 2 + DiffMetrics.marker + 4)
+                .frame(minWidth: minWidth, minHeight: DiffMetrics.rowHeight, alignment: .leading)
+        default:
+            let add = row.kind == .add, del = row.kind == .delete
+            let tint: Color = add ? DiffPalette.addGutter : del ? DiffPalette.delGutter : .clear
+            HStack(alignment: .top, spacing: 0) {
+                gutter(row.old, changed: add || del)
+                gutter(row.new, changed: add || del)
+                Text(verbatim: row.marker).foregroundStyle(add ? Theme.good : Theme.bad)
+                    .frame(width: DiffMetrics.marker, height: DiffMetrics.rowHeight)
+                if wrap {
+                    Text(row.text).foregroundStyle(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 2).padding(.trailing, 12)
+                } else {
+                    Text(row.text).foregroundStyle(Theme.text).fixedSize(horizontal: true, vertical: false)
+                        .frame(height: DiffMetrics.rowHeight)
+                    Spacer(minLength: 24)
+                }
+            }
+            .font(.system(size: 12, design: .monospaced))
+            .frame(minWidth: minWidth, minHeight: DiffMetrics.rowHeight, alignment: .leading)
+            // Gutter tint is a background so it follows the row's height (wrapped rows grow) without forcing it.
+            .background(alignment: .leading) {
+                HStack(spacing: 0) {
+                    Rectangle().fill(tint).frame(width: DiffMetrics.gutter)
+                    Rectangle().fill(tint).frame(width: DiffMetrics.gutter)
+                }
+            }
+            .background(add ? DiffPalette.addRow : del ? DiffPalette.delRow : .clear)
+        }
+    }
+
+    private func gutter(_ n: String, changed: Bool) -> some View {
+        Text(verbatim: n).foregroundStyle(changed ? Theme.text.opacity(0.75) : DiffPalette.gutterText)
+            .monospacedDigit().padding(.trailing, 8)
+            .frame(width: DiffMetrics.gutter, height: DiffMetrics.rowHeight, alignment: .trailing)
+    }
+}

@@ -1,0 +1,90 @@
+import Foundation
+
+public struct CommandError: Error, LocalizedError {
+    public let command: String
+    public let status: Int32
+    public let stderr: String
+    public var errorDescription: String? {
+        "\(command) failed (\(status)): \(stderr.trimmingCharacters(in: .whitespacesAndNewlines))"
+    }
+}
+
+public enum Shell {
+    /// Runs an executable found on PATH. GUI apps get a minimal PATH, so common
+    /// Homebrew locations are appended.
+    public static func run(_ exe: String, _ args: [String], cwd: URL) async throws -> String {
+        try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                p.arguments = [exe] + args
+                p.currentDirectoryURL = cwd
+                var env = ProcessInfo.processInfo.environment
+                env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin"
+                env["GIT_TERMINAL_PROMPT"] = "0"
+                // Never take git's optional locks (e.g. the index refresh `git status` does). This app inspects
+                // repositories that agents are actively writing to, and must not make their git commands fail.
+                env["GIT_OPTIONAL_LOCKS"] = "0"
+                env["LC_ALL"] = "C.UTF-8"
+                p.environment = env
+                let out = Pipe(), err = Pipe()
+                p.standardOutput = out
+                p.standardError = err
+                do { try p.run() } catch { cont.resume(throwing: error); return }
+                // Drain stderr concurrently to avoid pipe-buffer deadlock.
+                var errData = Data()
+                let errQueue = DispatchQueue(label: "stderr")
+                let group = DispatchGroup()
+                group.enter()
+                errQueue.async { errData = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+                let outData = out.fileHandleForReading.readDataToEndOfFile()
+                group.wait()
+                p.waitUntilExit()
+                if p.terminationStatus == 0 {
+                    cont.resume(returning: String(decoding: outData, as: UTF8.self))
+                } else {
+                    cont.resume(throwing: CommandError(
+                        command: ([exe] + args).prefix(3).joined(separator: " "),
+                        status: p.terminationStatus,
+                        stderr: String(decoding: errData, as: UTF8.self)))
+                }
+            }
+        }
+    }
+
+    public struct Output: Sendable { public let status: Int32; public let stdout: String; public let stderr: String; public let timedOut: Bool }
+
+    /// Runs a command with optional stdin and a time limit, and returns whatever it printed even when it fails.
+    /// `claude` reports errors as JSON on stdout with a non-zero exit, so a thrown error would lose the reason.
+    public static func capture(_ exe: String, _ args: [String], cwd: URL, stdin: String? = nil, timeout: TimeInterval = 300, env extra: [String: String] = [:]) async -> Output {
+        await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .utility).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                p.arguments = [exe] + args
+                p.currentDirectoryURL = cwd
+                var env = ProcessInfo.processInfo.environment
+                let home = NSHomeDirectory()
+                env["PATH"] = (env["PATH"] ?? "/usr/bin:/bin") + ":/opt/homebrew/bin:/usr/local/bin:\(home)/.local/bin:\(home)/.claude/local"
+                env["GIT_OPTIONAL_LOCKS"] = "0"
+                for (k, v) in extra { env[k] = v }
+                p.environment = env
+                let inp = Pipe(), out = Pipe(), err = Pipe()
+                p.standardInput = inp; p.standardOutput = out; p.standardError = err
+                do { try p.run() } catch { cont.resume(returning: Output(status: 127, stdout: "", stderr: "\(error.localizedDescription)", timedOut: false)); return }
+                var timedOut = false
+                let killer = DispatchWorkItem { timedOut = true; p.terminate() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+                let group = DispatchGroup()
+                var outData = Data(), errData = Data()
+                group.enter(); DispatchQueue.global().async { outData = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+                group.enter(); DispatchQueue.global().async { errData = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+                if let stdin { try? inp.fileHandleForWriting.write(contentsOf: Data(stdin.utf8)) }
+                try? inp.fileHandleForWriting.close()
+                group.wait(); p.waitUntilExit(); killer.cancel()
+                cont.resume(returning: Output(status: p.terminationStatus, stdout: String(decoding: outData, as: UTF8.self),
+                                              stderr: String(decoding: errData, as: UTF8.self), timedOut: timedOut))
+            }
+        }
+    }
+}

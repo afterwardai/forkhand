@@ -1,0 +1,82 @@
+import SwiftUI
+import AppKit
+
+struct BetterGitApp: App {
+    @State private var state = AppState()
+    @AppStorage("useGravatar") private var useGravatar = false
+    @AppStorage("sidebarVisible") private var sidebarVisible = true
+
+    init() {
+        // Running from `swift run` has no bundle; make the process a regular GUI app.
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    var body: some Scene {
+        WindowGroup("Better Git") {
+            RootView()
+                .environment(state)
+                .frame(minWidth: 820, minHeight: 540)
+                .preferredColorScheme(.dark)
+                .task {
+                    let args = CommandLine.arguments
+                    if let arg = args.dropFirst().first, !arg.hasPrefix("-") {
+                        await state.open(URL(fileURLWithPath: arg))
+                    } else {
+                        await state.restoreLast()
+                    }
+                }
+        }
+        .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open Repository…") { state.pickRepository() }.keyboardShortcut("o")
+                Menu("Open Recent") {
+                    ForEach(state.recents, id: \.self) { path in
+                        Button(URL(fileURLWithPath: path).lastPathComponent + " — " + path) {
+                            Task { await state.open(URL(fileURLWithPath: path)) }
+                        }
+                    }
+                }.disabled(state.recents.isEmpty)
+                Button("New Branch…") { state.newBranchName = ""; state.showNewBranch = true }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("Refresh") { Task { await state.reload() } }.keyboardShortcut("r")
+            }
+            CommandGroup(after: .toolbar) {
+                Button("Toggle Sidebar") { withAnimation(.snappy(duration: 0.2)) { sidebarVisible.toggle() } }
+                    .keyboardShortcut("s", modifiers: [.command, .control])
+                Toggle("Use Gravatar for Commit Authors", isOn: $useGravatar)
+            }
+            CommandMenu("Go") {
+                ForEach(Array(Section.allCases.enumerated()), id: \.element) { i, sec in
+                    Button(sec.rawValue) { state.section = sec }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                }
+                Divider()
+                Button("Next Commit") { state.section = .history; Task { await state.moveSelection(1) } }
+                    .keyboardShortcut(.downArrow, modifiers: .command)
+                Button("Previous Commit") { state.section = .history; Task { await state.moveSelection(-1) } }
+                    .keyboardShortcut(.upArrow, modifiers: .command)
+            }
+        }
+    }
+}
+
+@main
+enum Entry {
+    static func main() {
+        let args = CommandLine.arguments
+        // Offscreen render mode: no window server connection needed.
+        if let i = args.firstIndex(of: "--snapshot"), args.count > i + 4 {
+            _ = NSApplication.shared
+            Task { @MainActor in
+                await Snapshot.run(repo: URL(fileURLWithPath: args[i + 1]), out: args[i + 2],
+                                   width: CGFloat(Double(args[i + 3]) ?? 1000),
+                                   height: CGFloat(Double(args[i + 4]) ?? 700),
+                                   view: args.count > i + 5 ? args[i + 5] : "history")
+            }
+            RunLoop.main.run()
+        } else {
+            BetterGitApp.main()
+        }
+    }
+}

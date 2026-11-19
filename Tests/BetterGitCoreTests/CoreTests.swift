@@ -1,0 +1,1384 @@
+import XCTest
+import Foundation
+@testable import BetterGitCore
+
+private func pr(_ n: Int, head: String, base: String, author: String = "a",
+                reviewers: [String] = []) -> PullRequest {
+    PullRequest(number: n, title: "PR \(n)", head: head, base: base, author: author, reviewers: reviewers)
+}
+
+final class StackTests: XCTestCase {
+    func test_chainsStackedPRs() {
+        let s = StackDetector.stacks(from: [
+            pr(3, head: "c", base: "b"), pr(1, head: "a", base: "main"), pr(2, head: "b", base: "a"),
+            pr(9, head: "solo", base: "main"),
+        ])
+        XCTAssertEqual(s.count, 2)
+        XCTAssertEqual(s[0].entries.map(\.pr.number), [1, 2, 3])
+        XCTAssertEqual(s[0].entries.map(\.depth), [0, 1, 2])
+        XCTAssertEqual(s[0].trunk, "main")
+        XCTAssertEqual(s[1].isStacked, false)
+    }
+
+    func test_branchingStackStaysTogether() {
+        let s = StackDetector.stacks(from: [
+            pr(1, head: "a", base: "main"), pr(2, head: "b", base: "a"), pr(3, head: "c", base: "a"),
+        ])
+        XCTAssertEqual(s.count, 1)
+        XCTAssertEqual(s[0].entries.map(\.pr.number), [1, 2, 3])
+    }
+
+    func test_cycleDoesNotHang() {
+        let s = StackDetector.stacks(from: [pr(1, head: "a", base: "b"), pr(2, head: "b", base: "a")])
+        XCTAssertTrue(s.flatMap { $0.entries }.count == 2)
+    }
+
+    func test_selfBaseIsStandalone() {
+        let s = StackDetector.stacks(from: [pr(1, head: "a", base: "a")])
+        XCTAssertEqual(s.count, 1)
+    }
+
+    func test_groupsByAuthorKeepingDepth() {
+        let g = OwnerGrouping.byAuthor([
+            pr(1, head: "a", base: "main", author: "ann"),
+            pr(2, head: "b", base: "a", author: "bob"),
+            pr(3, head: "c", base: "main", author: "ann"),
+        ])
+        let ann = g.first { $0.owner == "ann" }!
+        XCTAssertEqual(ann.prCount, 2)
+        let bob = g.first { $0.owner == "bob" }!
+        XCTAssertEqual(bob.stacks[0].entries[0].depth, 1)
+    }
+
+    func test_groupsByReviewer() {
+        let g = OwnerGrouping.byReviewer([
+            pr(1, head: "a", base: "main", reviewers: ["zed"]),
+            pr(2, head: "b", base: "main", reviewers: ["zed", "amy"]),
+        ])
+        XCTAssertTrue(g.first { $0.owner == "zed" }!.prCount == 2)
+        XCTAssertTrue(g.first { $0.owner == "amy" }!.prCount == 1)
+    }
+}
+
+final class GraphTests: XCTestCase {
+    private func c(_ h: String, _ parents: [String]) -> Commit {
+        Commit(hash: h, parents: parents, author: "x", email: "x", date: .now, subject: h, refs: [])
+    }
+
+    func test_linearHistoryUsesOneLane() {
+        let rows = GraphLayout.layout([c("c", ["b"]), c("b", ["a"]), c("a", [])])
+        XCTAssertTrue(rows.allSatisfy { $0.lane == 0 && $0.laneCount == 1 })
+    }
+
+    func test_mergeOpensSecondLaneAndJoins() {
+        // m merges b (feature) into a-line: m -> [a2, b1], a2 -> a1, b1 -> a1
+        let rows = GraphLayout.layout([c("m", ["a2", "b1"]), c("b1", ["a1"]), c("a2", ["a1"]), c("a1", [])])
+        XCTAssertEqual(rows[0].outgoing, [0, 1])
+        XCTAssertEqual(rows[1].lane, 1)
+        XCTAssertEqual(rows[1].passing, [0])
+        XCTAssertEqual(rows[2].outgoing, [1])  // a2 joins the existing lane holding a1
+        XCTAssertEqual(rows[3].incoming, [1])
+    }
+
+    func test_parsesDecoratedLog() {
+        let raw = "abc\u{1f}def\u{1f}Ann\u{1f}a@x\u{1f}1700000000\u{1f}HEAD -> refs/heads/main, refs/remotes/origin/main, tag: refs/tags/v1\u{1f}Hello, world\u{1e}\n"
+        let cs = GitRepository.parseLog(raw)
+        XCTAssertEqual(cs.count, 1)
+        XCTAssertEqual(cs[0].subject, "Hello, world")
+        XCTAssertEqual(cs[0].parents, ["def"])
+        XCTAssertEqual(cs[0].refs.map(\.kind), [.local, .remote, .tag])
+        XCTAssertTrue(cs[0].refs[0].isCurrent)
+    }
+}
+
+final class GitHubDecodeTests: XCTestCase {
+    func test_decodesGhJSON() throws {
+        let json = """
+        [{"number":5,"title":"T","headRefName":"h","baseRefName":"main","author":{"login":"ann"},
+          "isDraft":false,"reviewDecision":"APPROVED","reviewRequests":[{"login":"bob"},{"slug":"core"}],
+          "url":"https://github.com/o/r/pull/5","additions":3,"deletions":1,"updatedAt":"2026-01-01T00:00:00Z",
+          "statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"state":"FAILURE"}]}]
+        """
+        let prs = try GitHubClient.decode(Data(json.utf8))
+        XCTAssertEqual(prs[0].author, "ann")
+        XCTAssertEqual(prs[0].review, .approved)
+        XCTAssertEqual(prs[0].reviewers, ["bob", "core"])
+        XCTAssertEqual(prs[0].checks, .failing)
+    }
+}
+
+final class DiffParserTests: XCTestCase {
+    func test_splitsFilesAndCounts() {
+        let patch = """
+        diff --git a/src/a.swift b/src/a.swift
+        index 1..2 100644
+        --- a/src/a.swift
+        +++ b/src/a.swift
+        @@ -1,2 +1,3 @@
+         keep
+        -old
+        +new
+        +extra
+        diff --git a/b.txt b/b.txt
+        new file mode 100644
+        --- /dev/null
+        +++ b/b.txt
+        @@ -0,0 +1 @@
+        +hello
+        """
+        let f = DiffParser.parse(patch)
+        XCTAssertEqual(f.map(\.path), ["src/a.swift", "b.txt"])
+        XCTAssertEqual(f[0].additions, 2)
+        XCTAssertEqual(f[0].deletions, 1)
+        XCTAssertEqual(f[1].additions, 1)
+        XCTAssertEqual(f[0].name, "a.swift")
+    }
+}
+
+final class PRChecksTests: XCTestCase {
+    func test_withChecksKeepsEverythingElse() {
+        let a = PullRequest(number: 7, title: "T", head: "h", base: "main", author: "ann", reviewers: ["bob"])
+        let b = a.withChecks(.failing)
+        XCTAssertEqual(b.checks, .failing)
+        XCTAssertEqual(b.number, 7)
+        XCTAssertEqual(b.reviewers, ["bob"])
+    }
+}
+
+final class AvatarSourceTests: XCTestCase {
+    func test_noreplyEmailWinsThenName() {
+        let u = AvatarSource.candidates(name: "Tin", email: "123+tinc@users.noreply.github.com", gravatar: false, pixels: 64)
+        XCTAssertEqual(u.map(\.absoluteString), ["https://github.com/tinc.png?size=64", "https://github.com/Tin.png?size=64"])
+    }
+    func test_usernameLikeNameIsUsed_spacesAreNot() {
+        XCTAssertEqual(AvatarSource.candidates(name: "tin-chung-architect", email: "a@b.co", gravatar: false, pixels: 64).count, 1)
+        XCTAssertEqual(AvatarSource.candidates(name: "Ann Lee", email: "a@b.co", gravatar: false, pixels: 64).count, 0)
+    }
+    func test_botSuffixStripped() {
+        XCTAssertEqual(AvatarSource.candidates(name: "dependabot[bot]", email: nil, gravatar: false, pixels: 64).first?.absoluteString,
+                       "https://github.com/dependabot.png?size=64")
+    }
+    func test_gravatarOnlyWhenEnabled() {
+        XCTAssertEqual(AvatarSource.candidates(name: "Ann Lee", email: "a@b.co", gravatar: false, pixels: 64).count, 0)
+        let g = AvatarSource.candidates(name: "Ann Lee", email: " A@B.co ", gravatar: true, pixels: 64)
+        XCTAssertEqual(g.count, 1)
+        XCTAssertTrue(g[0].absoluteString.hasPrefix("https://www.gravatar.com/avatar/"))
+        XCTAssertTrue(g[0].absoluteString.contains("d=404"))
+    }
+}
+
+final class WorktreeTests: XCTestCase {
+    func test_parsesPorcelainList() {
+        let out = """
+        worktree /repo/liquid
+        HEAD aaa111
+        branch refs/heads/main
+
+        worktree /repo/liquid/.claude/worktrees/redesign
+        HEAD bbb222
+        branch refs/heads/claude/redesign
+
+        worktree /tmp/detached
+        HEAD ccc333
+        detached
+        locked
+        """
+        let w = GitRepository.parseWorktrees(out)
+        XCTAssertEqual(w.map(\.name), ["liquid", "redesign", "detached"])
+        XCTAssertEqual(w[0].isMain, true)
+        XCTAssertEqual(w[1].branch, "claude/redesign")
+        XCTAssertEqual(w[2].branch, nil)
+        XCTAssertEqual(w[2].isLocked, true)
+        XCTAssertEqual(w[1].isMain, false)
+    }
+}
+
+final class GitAdviserTests: XCTestCase {
+    func test_refusingToFetchIntoCheckedOutBranch() {
+        let a = GitAdviser.advise("fatal: refusing to fetch into branch 'refs/heads/main' checked out at '/work/liquid'")
+        XCTAssertEqual(a?.worktreePath, "/work/liquid")
+        XCTAssertTrue(a?.summary.contains("main") == true)
+        XCTAssertTrue(a?.summary.contains("“liquid”") == true)
+        XCTAssertEqual(a?.commands.count, 2)
+    }
+    func test_cannotFastForwardWorkingTree_extractsOldCommit() {
+        let msg = """
+        git pull --ff-only failed (128): warning: fetch updated the current branch head.
+        fast-forwarding your working tree from
+        commit 0cd373a5b317cf253356bd1680e43056e085ab1f.
+        fatal: Cannot fast-forward your working tree.
+        After making sure that you saved anything precious from
+        $ git diff 0cd373a5b317cf253356bd1680e43056e085ab1f
+        output, run
+        $ git reset --hard
+        to recover.
+        """
+        let a = GitAdviser.advise(msg)
+        XCTAssertEqual(a?.commands.first, "git diff 0cd373a5b317cf253356bd1680e43056e085ab1f > ~/recover.patch")
+        XCTAssertEqual(a?.commands.count, 3)
+        XCTAssertEqual(a?.worktreePath, nil)
+    }
+    func test_branchAlreadyUsedByWorktree() {
+        let a = GitAdviser.advise("fatal: 'other' is already used by worktree at '/work/liquid-wt'")
+        XCTAssertEqual(a?.worktreePath, "/work/liquid-wt")
+        let b = GitAdviser.advise("fatal: 'main' is already checked out at '/work/liquid'")
+        XCTAssertEqual(b?.worktreePath, "/work/liquid")
+    }
+    func test_divergedAndNoUpstreamAndDirty() {
+        XCTAssertTrue(GitAdviser.advise("fatal: Not possible to fast-forward, aborting.")?.summary.contains("diverged") == true)
+        XCTAssertTrue(GitAdviser.advise("fatal: no upstream configured for branch 'lone'")?.summary.contains("isn't linked") == true)
+        XCTAssertTrue(GitAdviser.advise("error: Your local changes to the following files would be overwritten by merge:")?.summary.contains("stash") == true)
+    }
+    func test_unknownErrorGivesNoAdvice() {
+        XCTAssertEqual(GitAdviser.advise("fatal: unable to access 'https://x': Could not resolve host"), nil)
+    }
+}
+
+final class HealthTests: XCTestCase {
+    private func make(draft: Bool = false, review: PullRequest.Review = .none, checks: PullRequest.Checks = .none) -> PullRequest {
+        PullRequest(number: 1, title: "t", head: "h", base: "main", author: "a", isDraft: draft, review: review, checks: checks)
+    }
+    func test_healthClassification() {
+        XCTAssertEqual(make(draft: true, checks: .failing).health, .draft)
+        XCTAssertEqual(make(checks: .failing).health, .blocked)
+        XCTAssertEqual(make(review: .changesRequested).health, .blocked)
+        XCTAssertEqual(make(review: .approved, checks: .passing).health, .ready)
+        XCTAssertEqual(make(review: .approved, checks: .failing).health, .blocked)
+        XCTAssertEqual(make(review: .required).health, .waiting)
+        XCTAssertEqual(make().health, .none)
+    }
+    func test_healthSortsMostUrgentFirst() {
+        XCTAssertTrue(PullRequest.Health.blocked.rawValue < PullRequest.Health.waiting.rawValue)
+        XCTAssertTrue(PullRequest.Health.ready.rawValue < PullRequest.Health.draft.rawValue)
+    }
+}
+
+final class BotAvatarTests: XCTestCase {
+    func test_appPrefixResolvesKnownAppAndUserBots() {
+        XCTAssertEqual(AvatarSource.candidates(name: "app/github-actions", email: nil, gravatar: false, pixels: 64).first?.absoluteString,
+                       "https://avatars.githubusercontent.com/in/15368?s=64")
+        XCTAssertEqual(AvatarSource.candidates(name: "app/dependabot", email: nil, gravatar: false, pixels: 64).first?.absoluteString,
+                       "https://github.com/dependabot.png?size=64")
+    }
+}
+
+final class ActivityTests: XCTestCase {
+    private var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    private func day(_ d: Int) -> Date { utc.date(from: DateComponents(year: 2026, month: 3, day: d, hour: 12))! }
+    private func stat(_ name: String, _ email: String = "x@x", day d: Int, add: Int, del: Int, kept: (Int, Int)? = nil) -> CommitStat {
+        CommitStat(hash: UUID().uuidString, name: name, email: email, date: day(d), additions: add, deletions: del, files: 1,
+                   keptAdditions: kept?.0 ?? add, keptDeletions: kept?.1 ?? del, keptFiles: 1)
+    }
+
+    func test_parsesNumstatWithRenamesAndBinaries() {
+        let out = "\u{1e}h1\u{1f}Ann Lee\u{1f}ann@x.co\u{1f}1700000000\n\n"
+            + "10\t2\tsrc/a.swift\n"
+            + "-\t-\tlogo.png\n"
+            + "100\t50\tpackage-lock.json\n"
+            + "3\t3\tsrc/{old => new}/b.swift\n"
+            + "\u{1e}h2\u{1f}Bob\u{1f}bob@x.co\u{1f}1700086400\n\n1\t0\tREADME.md\n"
+        let c = ActivityParser.parse(out)
+        XCTAssertEqual(c.count, 2)
+        XCTAssertEqual(c[0].additions, 113)               // binary skipped, lockfile counted in the "all" total
+        XCTAssertEqual(c[0].deletions, 55)
+        XCTAssertEqual(c[0].keptAdditions, 13)            // lockfile excluded from the "kept" total
+        XCTAssertEqual(c[0].keptDeletions, 5)
+        XCTAssertEqual(c[0].files, 3)
+        XCTAssertEqual(c[1].name, "Bob")
+    }
+
+    func test_renamePathNormalization() {
+        XCTAssertEqual(ActivityParser.normalizedPath("src/{old => new}/b.swift"), "src/new/b.swift")
+        XCTAssertEqual(ActivityParser.normalizedPath("a.ts => b.ts"), "b.ts")
+        XCTAssertEqual(ActivityParser.normalizedPath("{ => sub}/f"), "sub/f")
+        XCTAssertEqual(ActivityParser.normalizedPath("plain/path.txt"), "plain/path.txt")
+    }
+
+    func test_generatedFileDetection() {
+        for p in ["package-lock.json", "web/yarn.lock", "Cargo.lock", "app.min.js", "x/node_modules/y/z.js",
+                  "vendor/lib/a.go", "api/foo.pb.go", "dist/main.js", "__snapshots__/a.snap"] {
+            XCTAssertTrue(GeneratedFiles.isGenerated(p))
+        }
+        for p in ["src/main.swift", "README.md", "docs/locks.md", "lib/vendorish.rs"] { XCTAssertFalse(GeneratedFiles.isGenerated(p)) }
+    }
+
+    func test_mergesIdentitiesByNameAndCounts() {
+        let s = ActivityAnalyzer.summarize([
+            stat("Ann Lee", "ann@home", day: 3, add: 10, del: 2),
+            stat("ann lee", "ann@work", day: 4, add: 5, del: 1),
+            stat("Bob", day: 4, add: 1, del: 1),
+        ], since: day(1), until: day(10), calendar: utc)
+        XCTAssertEqual(s.contributors.count, 2)
+        let ann = s.contributors.first { $0.id == "ann lee" }!
+        XCTAssertEqual(ann.commits, 2)
+        XCTAssertEqual(ann.additions, 15)
+        XCTAssertEqual(ann.activeDays, 2)
+        XCTAssertEqual(s.totalCommits, 3)
+        XCTAssertEqual(s.totalAdditions, 16)
+    }
+
+    func test_ignoreGeneratedUsesKeptNumbers() {
+        let commits = [stat("Ann", day: 3, add: 5000, del: 100, kept: (50, 10))]
+        XCTAssertEqual(ActivityAnalyzer.summarize(commits, since: day(1), until: day(10), ignoreGenerated: true, calendar: utc).totalAdditions, 50)
+        XCTAssertEqual(ActivityAnalyzer.summarize(commits, since: day(1), until: day(10), ignoreGenerated: false, calendar: utc).totalAdditions, 5000)
+    }
+
+    func test_bucketsAreZeroFilledAndDailyForShortRanges() {
+        let s = ActivityAnalyzer.summarize([stat("Ann", day: 5, add: 1, del: 0)], since: day(1), until: day(10), calendar: utc)
+        XCTAssertEqual(s.unit, .day)
+        XCTAssertEqual(s.buckets.count, 10)
+        XCTAssertEqual(s.buckets.map(\.commits).reduce(0, +), 1)
+        XCTAssertEqual(s.buckets[4].commits, 1)
+        XCTAssertEqual(s.buckets[0].commits, 0)
+    }
+
+    func test_longRangesUseWeeklyBuckets() {
+        let s = ActivityAnalyzer.summarize([stat("Ann", day: 5, add: 1, del: 0)],
+                                           since: day(1).addingTimeInterval(-86_400 * 120), until: day(10), calendar: utc)
+        XCTAssertEqual(s.unit, .weekOfYear)
+        XCTAssertTrue(s.buckets.count >= 17 && s.buckets.count <= 20)
+        XCTAssertEqual(s.buckets.map(\.commits).reduce(0, +), 1)
+    }
+
+    func test_scoreRanksBusierConsistentContributorFirstAndTopScoresNear100() {
+        var commits: [CommitStat] = []
+        for d in 1...9 { commits.append(stat("Busy", day: d, add: 200, del: 50)) }
+        commits.append(stat("Quiet", day: 2, add: 3, del: 0))
+        let s = ActivityAnalyzer.summarize(commits, since: day(1), until: day(10), calendar: utc)
+        XCTAssertEqual(s.contributors.first?.name, "Busy")
+        XCTAssertEqual(s.contributors.first!.score, 100, accuracy: 0.001)
+        XCTAssertTrue(s.contributors.last!.score < 30)
+    }
+
+    func test_seriesAndWeekdays() {
+        let s = ActivityAnalyzer.summarize([stat("Ann", day: 2, add: 4, del: 1), stat("Ann", day: 2, add: 1, del: 1)],
+                                           since: day(1), until: day(7), calendar: utc)
+        let ann = s.contributors[0]
+        XCTAssertEqual(s.series(for: ann).map(\.commits).reduce(0, +), 2)
+        XCTAssertEqual(s.series(for: ann).count, s.buckets.count)
+        XCTAssertEqual(s.weekdayCommits(for: ann).reduce(0, +), 2)
+        XCTAssertEqual(s.weekdayCommits(for: ann).count, 7)
+    }
+}
+
+
+final class DiffModelTests: XCTestCase {
+    private let patch = """
+    diff --git a/src/a.rs b/src/a.rs
+    index a3ddcf4..982bc6a 100644
+    --- a/src/a.rs
+    +++ b/src/a.rs
+    @@ -189,7 +189,6 @@ mod tests {
+         max_input_tokens: window,
+         max_tokens: 0,
+    -    legacy: vec![],
+    +    modern: vec![1],
+         }
+     }
+    @@ -300,2 +299,3 @@
+     keep
+    +added
+     tail
+    \\ No newline at end of file
+    diff --git a/new.txt b/new.txt
+    new file mode 100644
+    --- /dev/null
+    +++ b/new.txt
+    @@ -0,0 +1 @@
+    +hello
+    diff --git a/old.txt b/old.txt
+    deleted file mode 100644
+    --- a/old.txt
+    +++ /dev/null
+    @@ -1 +0,0 @@
+    -bye
+    diff --git a/img.png b/img.png
+    Binary files a/img.png and b/img.png differ
+    """
+
+    func test_statusDetection() {
+        let f = DiffParser.parse(patch)
+        XCTAssertEqual(f.map(\.path), ["src/a.rs", "new.txt", "old.txt", "img.png"])
+        XCTAssertEqual(f.map(\.status), [.modified, .added, .deleted, .modified])
+        XCTAssertEqual(f[3].isBinary, true)
+        XCTAssertEqual(f[0].isBinary, false)
+    }
+
+    func test_hunksHaveLineNumbers() {
+        let h = DiffParser.parse(patch)[0].hunks
+        XCTAssertEqual(h.count, 2)
+        XCTAssertEqual(h[0].context, "mod tests {")
+        XCTAssertEqual(h[0].lines.count, 6)
+        XCTAssertEqual(h[0].lines[0].oldNumber, 189)
+        XCTAssertEqual(h[0].lines[0].newNumber, 189)
+        XCTAssertEqual(h[0].lines[2].kind, .delete)
+        XCTAssertEqual(h[0].lines[2].oldNumber, 191)
+        XCTAssertEqual(h[0].lines[2].newNumber, nil)
+        XCTAssertEqual(h[0].lines[3].kind, .add)
+        XCTAssertEqual(h[0].lines[3].newNumber, 191)
+        XCTAssertEqual(h[0].lines[4].oldNumber, 192)         // context after a 1:1 replacement stays aligned
+        XCTAssertEqual(h[0].lines[4].newNumber, 192)
+        XCTAssertEqual(h[1].lines[0].oldNumber, 300)
+        XCTAssertEqual(h[1].lines[0].newNumber, 299)
+        XCTAssertEqual(h[1].lines.last?.kind, .noNewline)
+        XCTAssertEqual(h[0].lines[0].text, "    max_input_tokens: window,")     // marker column removed, indentation kept
+    }
+
+    func test_noPhantomLineFromTrailingNewline() {
+        let f = DiffParser.parse("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n")
+        XCTAssertEqual(f[0].hunks[0].lines.count, 2)
+    }
+
+    private func pieces(_ text: String, _ ranges: [Range<Int>]) -> [String] {
+        let c = Array(text)
+        return ranges.map { String(c[$0]) }
+    }
+
+    func test_intralineMarksTheChangedWordsOnly() {
+        let lines = DiffParser.parse(patch)[0].hunks[0].lines
+        let r = IntralineDiff.annotate(lines)
+        XCTAssertEqual(r[0], [])                                          // context line: nothing
+        XCTAssertEqual(pieces(lines[2].text, r[2]), ["legacy"])
+        XCTAssertEqual(pieces(lines[3].text, r[3]), ["modern", "1"])      // two separate changes in one line
+    }
+
+    func test_intralineSkipsCompletelyDifferentLines() {
+        let lines = [DiffLine(kind: .delete, oldNumber: 1, newNumber: nil, text: "aaaaaaaaaaaa"),
+                     DiffLine(kind: .add, oldNumber: nil, newNumber: 1, text: "zzzzzzzzzzzz")]
+        XCTAssertEqual(IntralineDiff.annotate(lines)[0], [])
+    }
+
+    func test_intralinePairsRunsByIndex() {
+        let lines = [DiffLine(kind: .delete, oldNumber: 1, newNumber: nil, text: "let a = 1"),
+                     DiffLine(kind: .delete, oldNumber: 2, newNumber: nil, text: "let b = 2"),
+                     DiffLine(kind: .add, oldNumber: nil, newNumber: 1, text: "let a = 10"),
+                     DiffLine(kind: .add, oldNumber: nil, newNumber: 2, text: "let bb = 2")]
+        let r = IntralineDiff.annotate(lines)
+        XCTAssertEqual(pieces(lines[0].text, r[0]), ["1"])
+        XCTAssertEqual(pieces(lines[2].text, r[2]), ["10"])
+        XCTAssertEqual(pieces(lines[1].text, r[1]), ["b"])
+        XCTAssertEqual(pieces(lines[3].text, r[3]), ["bb"])
+    }
+
+    func test_untrackedFileBecomesAllAdditions() {
+        let f = DiffParser.addition(path: "notes/todo.md", contents: "one\ntwo\n")
+        XCTAssertEqual(f.additions, 2)
+        XCTAssertEqual(f.status, .added)
+        let h = f.hunks
+        XCTAssertEqual(h.count, 1)
+        XCTAssertEqual(h[0].lines.map(\.text), ["one", "two"])
+        XCTAssertEqual(h[0].lines[1].newNumber, 2)
+        XCTAssertEqual(DiffParser.addition(path: "empty", contents: "").hunks.count, 0)
+    }
+}
+
+final class SyntaxTests: XCTestCase {
+    private func kinds(_ line: String, _ path: String) -> [String] {
+        let chars = Array(line)
+        return SyntaxHighlighter.tokenize(line, SyntaxHighlighter.language(forPath: path))
+            .map { "\($0.kind):\(String(chars[$0.range]))" }
+    }
+
+    func test_rust() {
+        XCTAssertEqual(kinds("let x: u32 = 42; // note", "a.rs"),
+                       ["keyword:let", "number:42", "comment:// note"])
+    }
+    func test_rustLifetimeIsNotAString() {
+        XCTAssertEqual(kinds("fn f<'a>(x: &'a str)", "a.rs").filter { $0.hasPrefix("string") }, [])
+    }
+    func test_functionsAndTypes() {
+        XCTAssertEqual(kinds("let v = Vec::new(1)", "a.rs"), ["keyword:let", "type:Vec", "function:new", "number:1"])
+    }
+    func test_jsonKeysAndValues() {
+        XCTAssertEqual(kinds("  \"name\": \"x\", \"n\": 3, \"ok\": true", "a.json"),
+                       ["key:\"name\"", "string:\"x\"", "key:\"n\"", "number:3", "key:\"ok\"", "keyword:true"])
+    }
+    func test_pythonHashComment() {
+        XCTAssertEqual(kinds("def f(): # hi", "a.py"), ["keyword:def", "function:f", "comment:# hi"])
+    }
+    func test_tomlKeyAndTable() {
+        XCTAssertEqual(kinds("name = \"pi\"", "pi.toml"), ["key:name", "string:\"pi\""])
+        XCTAssertEqual(kinds("[tool.x]", "pi.toml"), ["type:[tool.x]"])
+    }
+    func test_markdownHeading() {
+        XCTAssertEqual(kinds("## Title", "a.md"), ["heading:## Title"])
+    }
+    func test_blockCommentContinuation() {
+        XCTAssertEqual(kinds(" * docs here", "a.ts"), ["comment:* docs here"])
+    }
+    func test_unknownExtensionStillColoursStringsAndNumbers() {
+        XCTAssertEqual(kinds("x = \"a\" 12", "file.xyz"), ["string:\"a\"", "number:12"])
+    }
+}
+
+
+final class PullPreviewTests: XCTestCase {
+    func test_parserReadsOptionalSubject() {
+        let out = "\u{1e}abc\u{1f}Ann\u{1f}a@x\u{1f}1700000000\u{1f}Fix the thing, again\n\n3\t1\tsrc/a.rs\n"
+        let c = ActivityParser.parse(out)
+        XCTAssertEqual(c.count, 1)
+        XCTAssertEqual(c[0].subject, "Fix the thing, again")
+        XCTAssertEqual(c[0].additions, 3)
+        XCTAssertEqual(c[0].files, 1)
+        // the 4-field activity format still parses, with no subject
+        XCTAssertEqual(ActivityParser.parse("\u{1e}abc\u{1f}Ann\u{1f}a@x\u{1f}1700000000\n")[0].subject, "")
+    }
+
+    func test_totalsCountBinariesAsFilesWithoutLines() {
+        let t = PullPreviewBuilder.totals(numstat: "10\t2\ta.rs\n-\t-\timg.png\n5\t0\tb.md\n")
+        XCTAssertEqual(t.files, 3)
+        XCTAssertEqual(t.additions, 15)
+        XCTAssertEqual(t.deletions, 2)
+    }
+
+    func test_overlapFindsLocalChangesThatIncomingTouches() {
+        XCTAssertEqual(PullPreviewBuilder.overlap(incoming: ["b.rs", "a.rs", "c.rs"], local: ["a.rs", "z.rs", "c.rs"]), ["a.rs", "c.rs"])
+        XCTAssertEqual(PullPreviewBuilder.overlap(incoming: ["a.rs"], local: []), [])
+    }
+
+    func test_blockedWhenDivergedOrOverlapping() {
+        func make(ahead: Int, conflicts: [String]) -> PullPreview {
+            PullPreview(upstream: "origin/main", commits: [], totalCommits: 3, files: 1, additions: 1, deletions: 0,
+                        ahead: ahead, conflictingFiles: conflicts)
+        }
+        XCTAssertFalse(make(ahead: 0, conflicts: []).isBlocked)
+        XCTAssertTrue(make(ahead: 1, conflicts: []).isBlocked)
+        XCTAssertTrue(make(ahead: 0, conflicts: ["a"]).isBlocked)
+        XCTAssertFalse(make(ahead: 1, conflicts: []).canFastForward)
+    }
+}
+
+
+final class AttributionTests: XCTestCase {
+    // Real shapes from the inferx history.
+    private let claudeBody = """
+    Show the CLI commands in two columns with tabbed code windows
+
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+    """
+
+    func test_claudeCodeCommitIsAssistedWithModel() {
+        let a = AgentDetector.attribution(name: "tin-chung-architect", email: "tin@architect.co", body: claudeBody)
+        XCTAssertEqual(a.role, .assisted)
+        XCTAssertEqual(a.agent, .claude)
+        XCTAssertEqual(a.model, "Claude Opus 5.5")
+        XCTAssertTrue(a.isAgentInvolved)
+    }
+
+    func test_trailerAloneAndMarkerAlone() {
+        let t = AgentDetector.attribution(name: "A", email: "a@x", body: "Fix\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>")
+        XCTAssertEqual(t.role, .assisted)
+        XCTAssertEqual(t.model, "Claude Sonnet 5.5")
+        let m = AgentDetector.attribution(name: "A", email: "a@x", body: "Fix\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)")
+        XCTAssertEqual(m.role, .assisted)
+        XCTAssertEqual(m.model, nil)
+    }
+
+    func test_humanCoAuthorAndMereMentionsAreNotAgents() {
+        XCTAssertEqual(AgentDetector.attribution(name: "A", email: "a@x", body: "Pair\n\nCo-authored-by: Loc Nguyen <loc@architect.co>").role, .human)
+        XCTAssertEqual(AgentDetector.attribution(name: "A", email: "a@x", body: "Claude Code relies on this. A reasoning model can").role, .human)
+        XCTAssertEqual(AgentDetector.attribution(name: "A", email: "a@x", body: "").role, .human)
+    }
+
+    func test_agentAndBotIdentities() {
+        XCTAssertEqual(AgentDetector.attribution(name: "Claude", email: "noreply@anthropic.com", body: "x").role, .agent)
+        let cop = AgentDetector.attribution(name: "copilot-swe-agent[bot]", email: "198982749+Copilot@users.noreply.github.com", body: "")
+        XCTAssertEqual(cop.role, .agent)
+        XCTAssertEqual(cop.agent, .copilot)
+        XCTAssertEqual(AgentDetector.attribution(name: "dependabot[bot]", email: "49699333+dependabot[bot]@users.noreply.github.com", body: "").role, .bot)
+        XCTAssertEqual(AgentDetector.attribution(name: "github-actions[bot]", email: "x@users.noreply.github.com", body: "").role, .bot)
+        XCTAssertEqual(AgentDetector.attribution(name: "dependabot[bot]", email: "d@x", body: "").agent, nil)
+    }
+
+    func test_otherAgentMarkers() {
+        XCTAssertEqual(AgentDetector.attribution(name: "A", email: "a@x", body: "x\n\nCo-authored-by: Cursor Agent <cursoragent@cursor.com>").agent, .cursor)
+        XCTAssertEqual(AgentDetector.attribution(name: "A", email: "a@x", body: "x\n\nGenerated by Codex").agent, .codex)
+    }
+
+    func test_branchAndPathDetection() {
+        XCTAssertEqual(AgentDetector.agent(forBranch: "claude/architect-mcp-cli-redesign-c97d62"), .claude)
+        XCTAssertEqual(AgentDetector.agent(forBranch: "codex/fix"), .codex)
+        XCTAssertEqual(AgentDetector.agent(forBranch: "tin/book-events"), nil)
+        XCTAssertEqual(AgentDetector.agent(forBranch: "claude"), nil)
+        XCTAssertEqual(AgentDetector.agent(forPath: "/Users/t/Developer/inferx/.claude/worktrees/brave-williams-b8bc2e"), .claude)
+        XCTAssertEqual(AgentDetector.agent(forPath: "/Users/t/Developer/inferx"), nil)
+    }
+
+    func test_pullRequestAgent() {
+        func pr(_ head: String, _ author: String) -> PullRequest { PullRequest(number: 1, title: "t", head: head, base: "main", author: author) }
+        XCTAssertEqual(pr("claude/x", "tin").agent, .claude)
+        XCTAssertEqual(pr("fix", "app/copilot-swe-agent").agent, .copilot)
+        XCTAssertEqual(pr("tin/x", "tin").agent, nil)
+    }
+
+    func test_logParserCarriesAttributionFromMultilineBody() {
+        let rec = "abc\u{1f}def\u{1f}Tin\u{1f}t@x\u{1f}1700000000\u{1f}HEAD -> refs/heads/main\u{1f}Subject\u{1f}Body\n\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>\n\u{1e}"
+        let c = GitRepository.parseLog(rec)
+        XCTAssertEqual(c.count, 1)
+        XCTAssertEqual(c[0].attribution.model, "Claude Fable 5.2")
+        XCTAssertEqual(c[0].subject, "Subject")
+    }
+
+    func test_activityParserHandlesBodyAndEndMarker() {
+        let out = "\u{1e}h1\u{1f}Ann\u{1f}a@x\u{1f}1700000000\u{1f}Subj\u{1f}Line one\n\nCo-authored-by: Claude Opus 5.5 <noreply@anthropic.com>\n\u{1d}\n\n10\t2\tsrc/a.rs\n"
+        let c = ActivityParser.parse(out)
+        XCTAssertEqual(c.count, 1)
+        XCTAssertEqual(c[0].additions, 10)
+        XCTAssertEqual(c[0].files, 1)
+        XCTAssertEqual(c[0].attribution.role, .assisted)
+        XCTAssertEqual(c[0].subject, "Subj")
+    }
+
+    func test_filterAndSharesIgnoreTheFilterForCounts() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let d = cal.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 12))!
+        func stat(_ name: String, _ attr: Attribution) -> CommitStat {
+            CommitStat(hash: UUID().uuidString, name: name, email: "x", date: d, additions: 5, deletions: 1, files: 1,
+                       keptAdditions: 5, keptDeletions: 1, keptFiles: 1, attribution: attr)
+        }
+        let opus = Attribution(role: .assisted, agent: .claude, model: "Claude Opus 5.5")
+        let sonnet = Attribution(role: .assisted, agent: .claude, model: "Claude Sonnet 5.5")
+        let commits = [stat("Ann", opus), stat("Ann", opus), stat("Ann", sonnet), stat("Bob", .human),
+                       stat("dependabot[bot]", Attribution(role: .bot, agent: nil, model: nil))]
+        let since = cal.date(from: DateComponents(year: 2026, month: 3, day: 1))!
+        let until = cal.date(from: DateComponents(year: 2026, month: 3, day: 10))!
+
+        let all = ActivityAnalyzer.summarize(commits, since: since, until: until, calendar: cal)
+        XCTAssertEqual(all.totalCommits, 5)
+        XCTAssertEqual(all.agentInvolvedCommits, 3)
+        XCTAssertEqual(all.agentShare, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(all.models.map(\.model), ["Claude Opus 5.5", "Claude Sonnet 5.5"])
+        XCTAssertEqual(all.models.first?.commits, 2)
+        XCTAssertEqual(all.contributors.first { $0.name == "Ann" }?.agentCommits, 3)
+
+        let humans = ActivityAnalyzer.summarize(commits, since: since, until: until, filter: .humans, calendar: cal)
+        XCTAssertEqual(humans.totalCommits, 1)
+        XCTAssertEqual(humans.contributors.map(\.name), ["Bob"])
+        XCTAssertEqual(humans.allCommits, 5)                    // share still computed over everything
+        XCTAssertEqual(humans.agentShare, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(ActivityAnalyzer.summarize(commits, since: since, until: until, filter: .agents, calendar: cal).totalCommits, 3)
+        XCTAssertEqual(ActivityAnalyzer.summarize(commits, since: since, until: until, filter: .bots, calendar: cal).totalCommits, 1)
+    }
+}
+
+
+final class IdentityAndModelTests: XCTestCase {
+    func test_modelNamesAreNormalized() {
+        let a = { (body: String) in AgentDetector.attribution(name: "A", email: "a@x", body: body).model }
+        XCTAssertEqual(a("x\n\nCo-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>"), "Claude Opus 5.5")
+        XCTAssertEqual(a("x\n\nCo-authored-by: Claude Code <noreply@anthropic.com>"), nil)
+        XCTAssertEqual(a("x\n\nCo-authored-by: Claude <noreply@anthropic.com>"), nil)
+        XCTAssertEqual(a("x\n\nCo-authored-by: Claude Fable 5.2 <noreply@anthropic.com>"), "Claude Fable 5.2")
+    }
+
+    func test_sameEmailMergesDifferentNames() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let d = cal.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 12))!
+        func stat(_ n: String, _ e: String) -> CommitStat {
+            CommitStat(hash: UUID().uuidString, name: n, email: e, date: d, additions: 1, deletions: 0, files: 1,
+                       keptAdditions: 1, keptDeletions: 0, keptFiles: 1)
+        }
+        let s = ActivityAnalyzer.summarize([stat("Kevin Jasieniecki", "kevin@a.co"), stat("kevin-jasieniecki-architect", "kevin@a.co"),
+                                            stat("Alex", "alex@a.co")],
+                                           since: cal.date(from: DateComponents(year: 2026, month: 3, day: 1)),
+                                           until: cal.date(from: DateComponents(year: 2026, month: 3, day: 10))!, calendar: cal)
+        XCTAssertEqual(s.contributors.count, 2)
+        XCTAssertEqual(s.contributors.first { $0.commits == 2 } != nil, true)
+    }
+
+    func test_sharedOrPlaceholderEmailsDoNotMergeStrangers() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let d = cal.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 12))!
+        func stat(_ n: String, _ e: String) -> CommitStat {
+            CommitStat(hash: UUID().uuidString, name: n, email: e, date: d, additions: 1, deletions: 0, files: 1,
+                       keptAdditions: 1, keptDeletions: 0, keptFiles: 1)
+        }
+        for shared in ["git@company.com", "dev@company.com", "x@x", "unknown@localhost"] {
+            let s = ActivityAnalyzer.summarize([stat("Ann", shared), stat("Bob", shared)],
+                                               since: cal.date(from: DateComponents(year: 2026, month: 3, day: 1)),
+                                               until: cal.date(from: DateComponents(year: 2026, month: 3, day: 10))!, calendar: cal)
+            XCTAssertEqual(s.contributors.count, 2)
+        }
+    }
+
+    func test_noreplyEmailsDoNotMergeStrangers() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let d = cal.date(from: DateComponents(year: 2026, month: 3, day: 5, hour: 12))!
+        func stat(_ n: String) -> CommitStat {
+            CommitStat(hash: UUID().uuidString, name: n, email: "noreply@github.com", date: d, additions: 1, deletions: 0, files: 1,
+                       keptAdditions: 1, keptDeletions: 0, keptFiles: 1)
+        }
+        let s = ActivityAnalyzer.summarize([stat("Ann"), stat("Bob")], since: cal.date(from: DateComponents(year: 2026, month: 3, day: 1)),
+                                           until: cal.date(from: DateComponents(year: 2026, month: 3, day: 10))!, calendar: cal)
+        XCTAssertEqual(s.contributors.count, 2)
+    }
+}
+
+final class FleetTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func entry(name: String = "wt", dirty: [String] = [], ahead: Int = 0, behind: Int = 0,
+                       unpushed: Int? = nil, gone: Bool = false, landed: Int? = nil, merged: Bool = false,
+                       activityAgo: TimeInterval? = 3600, main: Bool = false, locked: Bool = false,
+                       changed: [String] = []) -> FleetEntry {
+        FleetEntry(path: "/r/\(name)", name: name, branch: "claude/\(name)", head: "abc", isMain: main, isLocked: locked, isPrunable: false,
+                   dirtyFiles: dirty, ahead: ahead, behind: behind, isMerged: merged, prLanded: landed, lastCommit: nil, lastSubject: "",
+                   lastActivity: activityAgo.map { now.addingTimeInterval(-$0) }, changedFiles: changed, agent: .claude,
+                   assistedBy: nil, model: nil, unpushed: unpushed ?? ahead, upstreamGone: gone)
+    }
+    private func status(_ e: FleetEntry, running: Bool = false, pr: Bool = false, trustGone: Bool = false) -> FleetStatus {
+        Fleet.status(e, running: running, hasOpenPR: pr, trustRemoteGone: trustGone, now: now)
+    }
+
+    func test_statusPriority() {
+        XCTAssertEqual(status(entry(merged: true), running: true), .running)
+        XCTAssertEqual(status(entry(activityAgo: 60)), .active)
+        XCTAssertEqual(status(entry(dirty: ["a.rs"], activityAgo: 3 * 3600)), .dirty)
+        XCTAssertEqual(status(entry(ahead: 2), pr: true), .inReview)
+        XCTAssertEqual(status(entry(merged: true)), .merged)
+        XCTAssertEqual(status(entry(ahead: 2, unpushed: 2)), .unpushed)
+        XCTAssertEqual(status(entry(ahead: 2, unpushed: 0)), .pushed)                       // on the remote, no PR yet
+        XCTAssertEqual(status(entry(ahead: 2, unpushed: 0, activityAgo: 20 * 86_400)), .stale)
+        XCTAssertEqual(status(entry(ahead: 2, unpushed: 2, activityAgo: 20 * 86_400)), .unpushed)   // old but at risk: still flagged
+        XCTAssertEqual(status(entry(activityAgo: 3600)), .clean)
+    }
+
+    func test_squashMergedWorkIsRecognisedFromTheMergedPR() {
+        XCTAssertEqual(status(entry(ahead: 3, unpushed: 0, landed: 412)), .merged)           // not a git ancestor, but its PR merged
+        XCTAssertEqual(status(entry(ahead: 3, unpushed: 3, landed: 412)), .merged)           // remote branch deleted after the merge
+    }
+
+    func test_landedByCopiesEverythingElse() {
+        let e = entry(name: "x", dirty: ["a"], ahead: 3, unpushed: 3, gone: true)
+        XCTAssertTrue(e.needsPRLookup == false || e.dirtyFiles.count == 1)                 // dirty entries still copy through intact
+        let l = e.landed(by: 99)
+        XCTAssertEqual(l.prLanded, 99)
+        XCTAssertEqual(l.dirtyFiles, ["a"])
+        XCTAssertEqual(l.unpushed, 3)
+        XCTAssertEqual(l.name, "x")
+        XCTAssertFalse(l.needsPRLookup)
+    }
+
+    func test_onlyDeletedUnconfirmedBranchesNeedALookup() {
+        XCTAssertTrue(entry(ahead: 2, unpushed: 2, gone: true).needsPRLookup)
+        XCTAssertFalse(entry(ahead: 2, unpushed: 2, gone: true, landed: 5).needsPRLookup)       // already confirmed
+        XCTAssertFalse(entry(ahead: 2, unpushed: 2).needsPRLookup)                               // remote still exists
+        XCTAssertFalse(entry(ahead: 0, gone: true).needsPRLookup)                                // nothing unique to protect
+        XCTAssertFalse(entry(ahead: 2, unpushed: 2, gone: true, main: true).needsPRLookup)
+    }
+
+    func test_deletedRemoteAloneIsNotProofUnlessPRDataIsMissing() {
+        let gone = entry(ahead: 3, unpushed: 3, gone: true)          // could be new commits made after the branch was deleted
+        XCTAssertEqual(status(gone), .unpushed)
+        XCTAssertEqual(status(gone, trustGone: true), .merged)       // gh unavailable: best available evidence
+    }
+
+    func test_dirtyMergedWorktreeIsNeverMergedOrRemovable() {
+        let e = entry(dirty: ["a.rs"], merged: true, activityAgo: 3 * 3600)
+        XCTAssertEqual(status(e), .dirty)
+        XCTAssertFalse(Fleet.isRemovable(e, status: status(e)))
+    }
+
+    func test_removableOnlyWhenNothingCanBeLost() {
+        let merged = entry(merged: true)
+        XCTAssertTrue(Fleet.isRemovable(merged, status: status(merged)))
+        XCTAssertFalse(Fleet.isRemovable(entry(merged: true, main: true), status: .merged))
+        XCTAssertFalse(Fleet.isRemovable(entry(merged: true, locked: true), status: .merged))
+        XCTAssertFalse(Fleet.isRemovable(entry(ahead: 3), status: .unpushed))
+    }
+
+    func test_overlapIsScopedToLiveWorktreesAndHotFirst() {
+        let list = [
+            entry(name: "run", dirty: ["src/lib.rs"], changed: ["src/lib.rs", "docs/x.md", "package-lock.json"]),
+            entry(name: "rev", ahead: 1, unpushed: 0, changed: ["src/lib.rs", "docs/x.md"]),
+            entry(name: "old", ahead: 1, unpushed: 0, activityAgo: 30 * 86_400, changed: ["src/lib.rs", "docs/x.md"]),     // stale: ignored
+            entry(name: "landed", merged: true, changed: ["src/lib.rs"]),                                                     // merged: ignored
+            entry(name: "main", main: true, changed: ["src/lib.rs"]),
+            entry(name: "p1", ahead: 1, unpushed: 1, activityAgo: 5 * 86_400, changed: ["api.rs"]),
+            entry(name: "p2", ahead: 1, unpushed: 1, activityAgo: 5 * 86_400, changed: ["api.rs"]),
+        ]
+        let o = FleetOverlap.find(list) { Fleet.status($0, running: false, hasOpenPR: $0.name == "rev", now: now) }
+        XCTAssertEqual(o.map(\.file), ["docs/x.md", "src/lib.rs", "api.rs"])               // hot first, then widest, then by name; lockfile and stale ignored
+        XCTAssertEqual(o[0].worktrees, ["rev", "run"])
+        XCTAssertTrue(o[0].isHot)
+        XCTAssertFalse(o[2].isHot)                                                           // p1/p2 are unpushed but idle
+    }
+
+    func test_parsesLsofAndFindsAgentsByProcess() {
+        let lsof = "p100\nclaude\nn/Users/t/inferx/.claude/worktrees/brave\n"
+            .replacingOccurrences(of: "claude\n", with: "cclaude\n")
+            + "p200\ncnode\nn/Users/t/inferx/.claude/worktrees/quick/gui\n"
+            + "p300\ncSafari\nn/Users/t\n"
+            + "p400\ncClaude\nn/Applications/Claude.app\n"
+        let ps = "  100 /Users/t/Library/claude-code/claude --output\n  200 /usr/local/bin/node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js\n  300 /Applications/Safari\n"
+        let r = AgentProcesses.parse(lsof: lsof, ps: ps)
+        XCTAssertEqual(r.map(\.kind), [.claude, .claude])
+        XCTAssertEqual(r.map(\.pid), [100, 200])
+        XCTAssertEqual(AgentProcesses.match(r, worktree: "/Users/t/inferx/.claude/worktrees/quick")?.pid, 200)   // cwd is a subfolder
+        XCTAssertEqual(AgentProcesses.match(r, worktree: "/Users/t/inferx/.claude/worktrees/brave")?.pid, 100)
+        XCTAssertEqual(AgentProcesses.match(r, worktree: "/Users/t/inferx/.claude/worktrees/brav"), nil)         // prefix of a name is not a match
+    }
+}
+
+
+final class SlugTests: XCTestCase {
+    func test_slugFromRemoteURLs() {
+        XCTAssertEqual(GitHubClient.slug(fromRemote: "https://github.com/architect-xyz/liquid.git\n"), "architect-xyz/liquid")
+        XCTAssertEqual(GitHubClient.slug(fromRemote: "git@github.com:architect-xyz/liquid.git"), "architect-xyz/liquid")
+        XCTAssertEqual(GitHubClient.slug(fromRemote: "ssh://git@github.com/o/r"), "o/r")
+        XCTAssertEqual(GitHubClient.slug(fromRemote: "https://gitlab.com/o/r.git"), nil)
+        XCTAssertEqual(GitHubClient.slug(fromRemote: "https://github.com/onlyowner"), nil)
+    }
+}
+
+
+final class InboxTests: XCTestCase {
+    private let ctx = InboxBuilder.Context(me: "tin", mergedHeads: ["parent-branch"], defaultBase: "origin/main")
+    private func pr(_ n: Int, author: String = "tin", base: String = "main", draft: Bool = false, review: PullRequest.Review = .none,
+                    checks: PullRequest.Checks = .none, reviewers: [String] = [], merge: PullRequest.Mergeable = .unknown,
+                    updated: TimeInterval = 100) -> PullRequest {
+        PullRequest(number: n, title: "PR \(n)", head: "h\(n)", base: base, author: author, isDraft: draft, review: review, checks: checks,
+                    reviewers: reviewers, updatedAt: Date(timeIntervalSince1970: updated), mergeable: merge)
+    }
+    private func build(_ prs: [PullRequest]) -> [InboxItem] { InboxBuilder.build(prs: prs, worktrees: [], context: ctx) }
+
+    func test_reviewRequestedOnlyForOthersNonDraftPRs() {
+        XCTAssertEqual(build([pr(1, author: "ann", reviewers: ["tin"])]).map(\.kind), [.reviewRequested])
+        XCTAssertEqual(build([pr(2, author: "ann", draft: true, reviewers: ["tin"])]).count, 0)
+        XCTAssertEqual(build([pr(3, author: "ann", reviewers: ["bob"])]).count, 0)
+        XCTAssertEqual(build([pr(4, author: "tin", reviewers: ["tin"])]).count, 0)          // your own PR is never "review requested"
+    }
+
+    func test_myPRsSurfaceTheirMostUrgentProblemAndListTheRest() {
+        let i = build([pr(1, review: .changesRequested, checks: .failing, merge: .conflicting)])
+        XCTAssertEqual(i.count, 1)
+        XCTAssertEqual(i[0].kind, .conflicts)
+        XCTAssertTrue(i[0].detail.contains("requested changes"))
+        XCTAssertTrue(i[0].detail.contains("Checks are failing"))
+    }
+
+    func test_otherPeoplesPRsNeverAppearAsProblems() {
+        XCTAssertEqual(build([pr(1, author: "ann", review: .changesRequested, checks: .failing)]).count, 0)
+    }
+
+    func test_draftsDoNotNagAboutCI() {
+        XCTAssertEqual(build([pr(1, draft: true, checks: .failing)]).count, 0)
+        XCTAssertEqual(build([pr(2, checks: .failing)]).map(\.kind), [.ciFailing])
+    }
+
+    func test_stackWhoseParentMergedNeedsRestack() {
+        XCTAssertEqual(build([pr(1, base: "parent-branch")]).map(\.kind), [.needsRestack])
+        XCTAssertEqual(build([pr(2, base: "still-open-parent")]).count, 0)
+    }
+
+    func test_readyToMergeNeedsApprovalAndNoProblems() {
+        XCTAssertEqual(build([pr(1, review: .approved, checks: .passing)]).map(\.kind), [.readyToMerge])
+        XCTAssertEqual(build([pr(2, review: .approved, checks: .failing)]).map(\.kind), [.ciFailing])
+        XCTAssertEqual(build([pr(3, draft: true, review: .approved, checks: .passing)]).count, 0)
+    }
+
+    func test_sortedByUrgencyThenRecency() {
+        let i = build([pr(1, review: .approved, checks: .passing, updated: 900), pr(2, checks: .failing, updated: 100),
+                       pr(3, author: "ann", reviewers: ["tin"], updated: 50), pr(4, checks: .failing, updated: 500)])
+        XCTAssertEqual(i.map(\.id), ["pr:3", "pr:4", "pr:2", "pr:1"])
+    }
+
+    func test_agentWorktreesOnlyWhenAtRiskAndAgentOwned() {
+        func wt(_ name: String, agent: AgentKind?, unpushed: Int, dirty: [String], main: Bool = false) -> FleetEntry {
+            FleetEntry(path: "/r/\(name)", name: name, branch: "claude/\(name)", head: "a", isMain: main, isLocked: false, isPrunable: false,
+                       dirtyFiles: dirty, ahead: unpushed, behind: 0, isMerged: false, prLanded: nil, lastCommit: nil, lastSubject: "",
+                       lastActivity: nil, changedFiles: [], agent: agent, assistedBy: nil, model: nil, unpushed: unpushed, upstreamGone: false)
+        }
+        let items = InboxBuilder.build(prs: [], worktrees: [
+            (wt("a", agent: .claude, unpushed: 3, dirty: []), .unpushed),
+            (wt("b", agent: .claude, unpushed: 0, dirty: ["x", "y"]), .dirty),
+            (wt("c", agent: nil, unpushed: 2, dirty: []), .unpushed),                   // not an agent worktree
+            (wt("main", agent: .claude, unpushed: 0, dirty: ["z"], main: true), .dirty),  // never the main checkout
+            (wt("d", agent: .claude, unpushed: 0, dirty: []), .running),
+        ], context: ctx)
+        XCTAssertEqual(items.map(\.id), ["wt:/r/a", "wt:/r/b"])
+        XCTAssertEqual(items.map(\.kind), [.unpushedWork, .idleChanges])
+        XCTAssertTrue(items[0].detail.contains("3 commits"))
+    }
+
+    func test_unpushedCommitsOutrankUncommittedEdits() {
+        func wt(unpushed: Int, dirty: [String], landed: Int? = nil) -> FleetEntry {
+            FleetEntry(path: "/r/x", name: "x", branch: "claude/x", head: "a", isMain: false, isLocked: false, isPrunable: false,
+                       dirtyFiles: dirty, ahead: unpushed, behind: 0, isMerged: false, prLanded: landed, lastCommit: nil, lastSubject: "",
+                       lastActivity: nil, changedFiles: [], agent: .claude, assistedBy: nil, model: nil, unpushed: unpushed, upstreamGone: false)
+        }
+        // Status says "dirty" (it outranks unpushed), but 44 commits exist nowhere else: lead with that.
+        let both = InboxBuilder.build(prs: [], worktrees: [(wt(unpushed: 44, dirty: ["a", "b"]), .dirty)], context: ctx)
+        XCTAssertEqual(both.map(\.kind), [.unpushedWork])
+        XCTAssertTrue(both[0].detail.contains("44 commits exist only on this machine"))
+        XCTAssertTrue(both[0].detail.contains("plus 2 uncommitted files"))
+        // Only uncommitted edits: the lesser item.
+        XCTAssertEqual(InboxBuilder.build(prs: [], worktrees: [(wt(unpushed: 0, dirty: ["a"]), .dirty)], context: ctx).map(\.kind), [.idleChanges])
+        // Its work landed through a merged PR: the local commits aren't at risk, so only the edits matter.
+        XCTAssertEqual(InboxBuilder.build(prs: [], worktrees: [(wt(unpushed: 5, dirty: ["a"], landed: 9), .dirty)], context: ctx).map(\.kind), [.idleChanges])
+    }
+
+    func test_dismissedItemsReturnOnlyWhenTheyChange() {
+        let items = build([pr(1, checks: .failing, updated: 100), pr(2, checks: .failing, updated: 300)])
+        let hidden = InboxBuilder.visible(items, dismissed: ["pr:1": Date(timeIntervalSince1970: 200), "pr:2": Date(timeIntervalSince1970: 200)])
+        XCTAssertEqual(hidden.map(\.id), ["pr:2"])                       // pr:2 changed after it was dismissed
+        XCTAssertEqual(InboxBuilder.visible(items, dismissed: [:]).count, 2)
+    }
+}
+
+final class RiskTests: XCTestCase {
+    private func rank(_ f: [(String, Int, Int)]) -> [RiskFile] { RiskRanker.rank(f.map { (path: $0.0, additions: $0.1, deletions: $0.2) }) }
+
+    func test_readingOrderPutsRiskFirstAndNoiseLast() {
+        let r = rank([("docs/guide.md", 40, 2), ("package-lock.json", 3000, 2900), ("src/service/handler.rs", 60, 20),
+                      ("db/migrations/0042_add_index.sql", 12, 0), ("src/auth/token.rs", 8, 3), ("web/app.test.ts", 30, 0)])
+        XCTAssertEqual(r.map(\.path), ["db/migrations/0042_add_index.sql", "src/auth/token.rs", "src/service/handler.rs",
+                                      "web/app.test.ts", "docs/guide.md", "package-lock.json"])
+        XCTAssertEqual(r.first?.category, .migration)
+        XCTAssertEqual(r.last?.category, .generated)
+    }
+
+    func test_removedTestsAreFlaggedAndOutrankCode() {
+        let r = rank([("src/core.rs", 20, 5), ("tests/it/orders.rs", 2, 90)])
+        XCTAssertEqual(r[0].path, "tests/it/orders.rs")
+        XCTAssertTrue(r[0].reasons.contains("Tests removed or weakened"))
+        XCTAssertEqual(rank([("tests/it/orders.rs", 40, 5)])[0].category, .tests)
+        XCTAssertEqual(rank([("tests/it/orders.rs", 40, 5)])[0].reasons, [])
+    }
+
+    func test_infraApiAndDependenciesAreRecognised() {
+        XCTAssertEqual(rank([(".github/workflows/ci.yml", 3, 1)])[0].category, .infra)
+        XCTAssertEqual(rank([("docs/openapi.json", 3, 1)])[0].category, .api)
+        XCTAssertEqual(rank([("rs/sdk/src/lib.rs", 3, 1)])[0].category, .api)
+        XCTAssertEqual(rank([("web/package.json", 3, 1)])[0].category, .dependency)
+        XCTAssertEqual(rank([("Cargo.toml", 3, 1)])[0].category, .dependency)
+    }
+
+    // Found on real data: these were misread by substring matching.
+    func test_wholeWordsNotSubstrings() {
+        XCTAssertEqual(rank([("rs/sdk-internal/db/tests/it/buyer_reports.rs", 152, 0)])[0].category, .tests)       // a test in a `db` crate
+        XCTAssertEqual(rank([("rs/sdk-internal/db/src/access/workspaces.rs", 24, 0)])[0].category, .core)         // `db` is not a migration
+        XCTAssertEqual(rank([("rs/sdk-internal/clickhouse/Cargo.toml", 1, 0)])[0].category, .dependency)          // manifest wins over a path word
+        XCTAssertEqual(rank([("rs/sdk-internal/clickhouse/src/lib.rs", 1, 0)])[0].category, .core)                // `sdk-internal` is not `sdk`
+        XCTAssertEqual(rank([("docs/authors.md", 5, 0)])[0].category, .docs)                                       // `authors` is not `auth`
+        XCTAssertEqual(rank([("rs/api-gateway/src/routes/admin.rs", 10, 0)])[0].category, .core)
+        XCTAssertEqual(rank([("rs/sdk/src/lib.rs", 3, 1)])[0].category, .api)                                      // a real `sdk` directory still counts
+        XCTAssertEqual(rank([("src/auth/session.rs", 3, 1)])[0].category, .security)
+        XCTAssertEqual(rank([("db/migrations/0042_add_index.sql", 3, 1)])[0].category, .migration)
+        XCTAssertEqual(rank([("sql/report.sql", 3, 1)])[0].category, .migration)
+    }
+
+    func test_largeChangesAreCalledOut() {
+        XCTAssertTrue(rank([("src/engine.rs", 500, 120)])[0].reasons.contains("Large change"))
+        XCTAssertFalse(rank([("src/engine.rs", 5, 1)])[0].reasons.contains("Large change"))
+    }
+
+    func test_scoreStaysInRange() {
+        for r in rank([("db/migrations/1.sql", 100_000, 100_000), ("a.md", 0, 0)]) { XCTAssertTrue(r.score >= 0 && r.score <= 100) }
+    }
+}
+
+final class PRDetailTests: XCTestCase {
+    private let json = """
+    {"number":3471,"title":"Send the cap","body":"Body text","headRefName":"tin/dispatch-request-cap","baseRefName":"main",
+     "url":"https://github.com/o/r/pull/3471",
+     "files":[{"path":"rs/a.rs","additions":10,"deletions":2},{"path":"docs/openapi.json","additions":4,"deletions":0}],
+     "statusCheckRollup":[
+       {"__typename":"CheckRun","name":"rust-tests","conclusion":"FAILURE","status":"COMPLETED","detailsUrl":"https://github.com/o/r/runs/1"},
+       {"__typename":"CheckRun","name":"lint","conclusion":"SUCCESS","status":"COMPLETED","detailsUrl":"https://github.com/o/r/runs/2"},
+       {"__typename":"StatusContext","context":"ci/deploy","state":"ERROR","targetUrl":"https://ci.example/9"}],
+     "reviews":[
+       {"author":{"login":"ann"},"state":"COMMENTED","body":"first pass"},
+       {"author":{"login":"ann"},"state":"CHANGES_REQUESTED","body":"Please add a test.\\nAnd rename x."},
+       {"author":{"login":"bob"},"state":"APPROVED","body":""}]}
+    """
+
+    func test_decodesFilesFailingChecksAndLatestReviews() throws {
+        let d = try GitHubClient.decodeDetail(Data(json.utf8))
+        XCTAssertEqual(d.number, 3471)
+        XCTAssertEqual(d.files.count, 2)
+        XCTAssertEqual(d.failing.map(\.name), ["rust-tests", "ci/deploy"])                  // CheckRun and StatusContext both understood
+        XCTAssertEqual(d.failing[0].url?.absoluteString, "https://github.com/o/r/runs/1")
+        XCTAssertEqual(d.changesRequested.map(\.author), ["ann"])                           // ann's latest review replaced her first
+        XCTAssertTrue(d.changesRequested[0].body.contains("add a test"))
+        XCTAssertEqual(d.reviews.map(\.author), ["ann"])                                    // bob's empty approval carries no content
+        XCTAssertEqual(d.risk.first?.path, "docs/openapi.json")
+    }
+
+    func test_decodesInlineCommentsSkippingReplies() throws {
+        let c = """
+        [{"user":{"login":"ann"},"path":"rs/a.rs","line":42,"body":"Why not a match?","in_reply_to_id":null},
+         {"user":{"login":"tin"},"path":"rs/a.rs","line":42,"body":"Fixed","in_reply_to_id":123},
+         {"user":{"login":"ann"},"path":"rs/b.rs","line":null,"original_line":7,"body":"Stale line","in_reply_to_id":null}]
+        """
+        let r = try GitHubClient.decodeInlineComments(Data(c.utf8))
+        XCTAssertEqual(r.map(\.path), ["rs/a.rs", "rs/b.rs"])
+        XCTAssertEqual(r.map(\.line), [42, 7])
+    }
+}
+
+final class AgentPromptTests: XCTestCase {
+    private func prompt(_ kind: InboxKind, comments: [InlineComment] = []) throws -> String {
+        let json = """
+        {"number":7,"title":"T","body":"","headRefName":"claude/x","baseRefName":"main","files":[{"path":"db/migrations/1.sql","additions":5,"deletions":0},{"path":"package-lock.json","additions":900,"deletions":800}],
+         "statusCheckRollup":[{"name":"rust-tests","conclusion":"FAILURE","detailsUrl":"https://x/1"}],
+         "reviews":[{"author":{"login":"ann"},"state":"CHANGES_REQUESTED","body":"Add a test"}]}
+        """
+        let d = try GitHubClient.decodeDetail(Data(json.utf8))
+        let pr = PullRequest(number: 7, title: "T", head: "claude/x", base: "main", author: "tin")
+        return AgentPrompt.forPullRequest(pr, kind: kind, detail: d, comments: comments, base: "origin/main")
+    }
+
+    func test_changesRequestedPromptCarriesFeedbackAndRiskOrder() throws {
+        let p = try prompt(.changesRequested, comments: [InlineComment(author: "ann", path: "rs/a.rs", line: 42, body: "Why not a match?")])
+        XCTAssertTrue(p.contains("pull request #7"))
+        XCTAssertTrue(p.contains("Goal: address the review feedback"))
+        XCTAssertTrue(p.contains("rust-tests (https://x/1)"))
+        XCTAssertTrue(p.contains("@ann (changes requested): Add a test"))
+        XCTAssertTrue(p.contains("rs/a.rs:42 @ann: Why not a match?"))
+        XCTAssertTrue(p.contains("db/migrations/1.sql"))
+        XCTAssertFalse(p.contains("package-lock.json"))                                  // generated files aren't worth reading
+        XCTAssertTrue(p.contains("Don't force-push"))
+    }
+
+    func test_reviewPromptIsReadOnly() throws {
+        let p = try prompt(.reviewRequested)
+        XCTAssertTrue(p.contains("Goal: review this PR"))
+        XCTAssertTrue(p.contains("read-only"))
+        XCTAssertFalse(p.contains("Don't force-push"))
+    }
+
+    func test_worktreePromptListsUnpushedAndDirty() {
+        let p = AgentPrompt.forWorktree(name: "brave-x", branch: "claude/brave-x", unpushed: 3, dirty: ["a.rs", "b.rs"], base: "origin/main")
+        XCTAssertTrue(p.contains("`brave-x`"))
+        XCTAssertTrue(p.contains("3 commits that exist only on this machine"))
+        XCTAssertTrue(p.contains("- a.rs"))
+        XCTAssertTrue(p.contains("pull request into `origin/main`"))
+    }
+}
+
+
+final class SessionTests: XCTestCase {
+    // Lines shaped like the real transcripts: compact JSON, one event per line, many event types we must skip.
+    private func lines() -> [String] {
+        [
+            #"{"type":"custom-title","customTitle":"Send the cap in the dispatch body","sessionId":"s1"}"#,
+            #"{"type":"api-request","sessionId":"s1","blob":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}"#,
+            #"{"type":"user","sessionId":"s1","isSidechain":false,"cwd":"/r/wt","gitBranch":"claude/x","timestamp":"2026-11-19T04:00:00.000Z","message":{"role":"user","content":"<system-reminder>ignore me</system-reminder>"}}"#,
+            #"{"type":"user","sessionId":"s1","isSidechain":false,"cwd":"/r/wt","gitBranch":"claude/x","entrypoint":"claude-desktop","timestamp":"2026-11-19T04:01:00.000Z","message":{"role":"user","content":"Add the cap to the dispatch body. password=hunter2hunter2 please"}}"#,
+            #"{"type":"assistant","sessionId":"s1","cwd":"/r/wt","gitBranch":"claude/x","timestamp":"2026-11-19T04:02:00.000Z","message":{"role":"assistant","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":100,"cache_creation_input_tokens":5},"content":[{"type":"text","text":"I'll add it now."},{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/r/wt/rs/a.rs"}},{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cargo test -p order"}}]}}"#,
+            #"{"type":"user","sessionId":"s1","cwd":"/r/wt","gitBranch":"claude/x","timestamp":"2026-11-19T04:03:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"running 4 tests\ntest result: FAILED. 3 passed; 1 failed; 0 ignored"}]},"toolUseResult":{"stdout":"","stderr":"","interrupted":false}}"#,
+            #"{"type":"assistant","sessionId":"s1","cwd":"/r/wt","gitBranch":"claude/x","timestamp":"2026-11-19T04:04:00.000Z","message":{"role":"assistant","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":2},"content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"cargo test -p order"}},{"type":"tool_use","id":"t4","name":"Bash","input":{"command":"gh pr create --title x"}}]}}"#,
+            #"{"type":"user","sessionId":"s1","cwd":"/r/wt","gitBranch":"claude/x","timestamp":"2026-11-19T04:05:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t3","content":"test result: ok. 4 passed; 0 failed"}]},"toolUseResult":{"stdout":"","interrupted":false}}"#,
+            #"{"type":"user","sessionId":"s1","cwd":"/r/wt","gitBranch":"claude/x","timestamp":"2026-11-19T04:06:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t4","content":"https://github.com/o/r/pull/3471"}]},"toolUseResult":{"stdout":"","gitOperation":{"pr":{"action":"created","number":3471,"url":"https://github.com/o/r/pull/3471"},"push":{"branch":"claude/x"}}}}"#,
+            #"{"type":"assistant","sessionId":"s1","cwd":"/r/wt","gitBranch":"claude/x","timestamp":"2026-11-19T04:07:00.000Z","message":{"role":"assistant","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":1},"content":[{"type":"text","text":"Done. The cap is sent and the tests pass."}]}}"#,
+        ]
+    }
+
+    private func write(_ ls: [String], to url: URL, trailingNewline: Bool = true) {
+        try! (ls.joined(separator: "\n") + (trailingNewline ? "\n" : "")).write(to: url, atomically: true, encoding: .utf8)
+    }
+    private func tmp() -> URL {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("bg-" + UUID().uuidString, isDirectory: true)
+        try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    func test_scanExtractsWhatAReviewerNeeds() throws {
+        let f = tmp().appendingPathComponent("s1.jsonl")
+        write(lines(), to: f)
+        let s = try SessionScanner.scan(url: f)!
+        XCTAssertEqual(s.id, "s1")
+        XCTAssertEqual(s.title, "Send the cap in the dispatch body")
+        XCTAssertEqual(s.goal, "Add the cap to the dispatch body. password=[redacted] please")      // credential-shaped value removed
+        XCTAssertEqual(s.userTurns, 1)                                                              // the system-reminder-only message isn't a prompt
+        XCTAssertEqual(s.assistantTurns, 3)
+        XCTAssertEqual(s.cwd, "/r/wt")
+        XCTAssertEqual(s.branches, ["claude/x"])
+        XCTAssertEqual(s.models, ["claude-opus-5-5"])
+        XCTAssertEqual(s.entrypoint, "claude-desktop")
+        XCTAssertEqual(s.filesEdited, ["rs/a.rs"])                                                  // relative to the session's directory
+        XCTAssertEqual(s.toolCounts["Bash"], 3)
+        XCTAssertEqual(s.tests.runs, 2)
+        XCTAssertEqual(s.tests.failedRuns, 1)
+        XCTAssertEqual(s.tests.lastResult, .passed)                                                 // the later run passed
+        XCTAssertEqual(s.prs, [3471])
+        XCTAssertEqual(s.pushed, ["claude/x"])
+        XCTAssertEqual(s.outcome, "Done. The cap is sent and the tests pass.")
+        XCTAssertEqual(s.tokens.input, 12)
+        XCTAssertEqual(s.tokens.cacheRead, 100)
+        XCTAssertEqual(s.tokens.cacheWrite, 5)
+        XCTAssertEqual(s.duration, 7 * 60, accuracy: 1)
+    }
+
+    func test_growingFileIsResumedWithoutDoubleCounting() throws {
+        let f = tmp().appendingPathComponent("s1.jsonl")
+        let all = lines()
+        // The last line is half-written, as it can be while an agent is working.
+        let partial = String(all.last!.prefix(40))
+        write(Array(all.dropLast()) + [partial], to: f, trailingNewline: false)
+        let first = try SessionScanner.scan(url: f)!
+        XCTAssertEqual(first.assistantTurns, 2)
+        XCTAssertEqual(first.outcome, "I'll add it now.")
+        write(all, to: f)                                                                           // now complete
+        let second = try SessionScanner.scan(url: f, continuing: first)!
+        XCTAssertEqual(second.assistantTurns, 3)
+        XCTAssertEqual(second.userTurns, 1)
+        XCTAssertEqual(second.tests.runs, 2)
+        XCTAssertEqual(second.outcome, "Done. The cap is sent and the tests pass.")
+        XCTAssertEqual(second.prs, [3471])
+    }
+
+    func test_testOutputClassification() {
+        XCTAssertEqual(TestRunner.result(output: "test result: ok. 12 passed; 0 failed"), .passed)
+        XCTAssertEqual(TestRunner.result(output: "test result: ok. 12 passed; 0 failed\ntest result: FAILED. 1 passed; 2 failed"), .failed)
+        XCTAssertEqual(TestRunner.result(output: "error[E0308]: mismatched types"), .failed)
+        XCTAssertEqual(TestRunner.result(output: "==== 2 failed, 40 passed in 3.2s ===="), .failed)
+        XCTAssertEqual(TestRunner.result(output: "==== 40 passed in 3.2s ===="), .passed)
+        XCTAssertEqual(TestRunner.result(output: "Tests:       1 failed, 5 passed, 6 total"), .failed)
+        XCTAssertEqual(TestRunner.result(output: "--- FAIL: TestX (0.00s)\nFAIL"), .failed)
+        XCTAssertEqual(TestRunner.result(output: "ok  \tpkg/x\t0.012s"), .passed)
+        XCTAssertEqual(TestRunner.result(output: "Executed 12 tests, with 0 failures (0 unexpected)"), .passed)
+        XCTAssertEqual(TestRunner.result(output: "Executed 12 tests, with 2 failures"), .failed)
+        XCTAssertEqual(TestRunner.result(output: "compiling…"), .unknown)
+        XCTAssertTrue(TestRunner.isTestCommand("cd x && cargo test -p order --lib"))
+        XCTAssertTrue(TestRunner.isTestCommand("pnpm run test"))
+        XCTAssertTrue(TestRunner.isTestCommand("RUST_LOG=debug cargo nextest run && echo done"))
+        XCTAssertTrue(TestRunner.isTestCommand("cd web && npx vitest run"))
+        XCTAssertFalse(TestRunner.isTestCommand("gh pr create --body \"ran cargo test and pytest\""))
+        XCTAssertFalse(TestRunner.isTestCommand("grep -n vitest package.json"))
+        XCTAssertFalse(TestRunner.isTestCommand("cargo build"))
+        XCTAssertFalse(TestRunner.isTestCommand("git commit -m 'add tests'"))
+    }
+
+    func test_redactorRemovesCredentialsButNotProse() {
+        let secrets = ["sk-ant-api03-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "AKIAABCDEFGHIJKLMNOP",
+                       "Bearer abcdefghijklmnopqrstuvwxyz012345", "xoxb-1234567890-abcdef", "api_key = 'zzzzzzzzzzzz'"]
+        for s in secrets { XCTAssertFalse(Redactor.redact("use " + s + " now").contains(String(s.suffix(10)))) }
+        XCTAssertEqual(Redactor.redact("postgres://app:s3cretpw@db.internal/x"), "postgres://app:[redacted]@db.internal/x")
+        XCTAssertTrue(Redactor.redact("-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----").contains("[redacted private key]"))
+        let prose = "Rename the token bucket to leaky bucket and fix the password field label."
+        XCTAssertEqual(Redactor.redact(prose), prose)
+    }
+
+    func test_promptCleaning() {
+        XCTAssertEqual(PromptCleaner.clean("<system-reminder>x</system-reminder>"), nil)
+        XCTAssertEqual(PromptCleaner.clean("Caveat: The messages below were generated by the user while running local commands"), nil)
+        XCTAssertEqual(PromptCleaner.clean("[Request interrupted by user]"), nil)
+        XCTAssertEqual(PromptCleaner.clean("<pasted_content id=\"1\">Fix the tests</pasted_content>"), "Fix the tests")
+        XCTAssertEqual(PromptCleaner.clean("hi"), nil)
+        XCTAssertTrue(PromptCleaner.clean(String(repeating: "word ", count: 400))!.hasSuffix("…"))
+    }
+
+    func test_linkingByPRBranchWorktreeAndTime() {
+        func s(_ id: String, prs: [Int] = [], branches: [String] = [], cwd: String? = nil, start: TimeInterval, end: TimeInterval) -> AgentSession {
+            var a = AgentSession(id: id, path: "/t/\(id).jsonl", start: Date(timeIntervalSince1970: start), end: Date(timeIntervalSince1970: end))
+            a.prs = prs; a.branches = branches; a.cwd = cwd; return a
+        }
+        let all = [s("a", prs: [7], branches: ["claude/x"], cwd: "/r/wt-a", start: 0, end: 100),
+                   s("b", branches: ["claude/x"], cwd: "/r/wt-a/sub", start: 200, end: 300),
+                   s("c", prs: [9], branches: ["other"], cwd: "/r/wt-c", start: 1000, end: 1100)]
+        XCTAssertEqual(SessionLinker.sessions(in: all, forPR: 7, branch: "claude/x").map(\.id), ["b", "a"])      // newest first; b matches by branch
+        XCTAssertEqual(SessionLinker.sessions(in: all, forPR: 9, branch: nil).map(\.id), ["c"])
+        XCTAssertEqual(SessionLinker.sessions(in: all, forWorktree: "/r/wt-a", branch: nil).map(\.id), ["b", "a"])  // a subfolder counts
+        XCTAssertEqual(SessionLinker.sessions(in: all, forWorktree: "/r/wt", branch: nil).map(\.id), [])            // a name prefix is not a match
+        XCTAssertEqual(SessionLinker.sessions(in: all, forCommitAt: Date(timeIntervalSince1970: 50), slack: 10).map(\.id), ["a"])
+        XCTAssertEqual(SessionLinker.sessions(in: all, forCommitAt: Date(timeIntervalSince1970: 150), slack: 100).map(\.id), ["b", "a"])   // inside the slack of both
+        XCTAssertEqual(SessionLinker.sessions(in: all, forCommitAt: Date(timeIntervalSince1970: 150), branches: ["claude/x"]).map(\.id), ["b", "a"])
+        XCTAssertEqual(SessionLinker.sessions(in: all, forCommitAt: Date(timeIntervalSince1970: 5000), slack: 10).map(\.id), [])
+        XCTAssertTrue(SessionLinker.samePath("rs/a.rs", "/r/wt/rs/a.rs"))
+        XCTAssertFalse(SessionLinker.samePath("rs/a.rs", "/r/wt/xrs/a.rs"))
+    }
+
+    func test_evidenceFromSessionsAndPRFiles() {
+        var s = AgentSession(id: "s", path: "/t/s.jsonl", start: Date(timeIntervalSince1970: 0), end: Date(timeIntervalSince1970: 3600))
+        s.filesEdited = ["rs/a.rs", "rs/extra.rs", "/r/wt/.claude/notes.md"]
+        s.tests = TestSummary(runs: 3, failedRuns: 1, lastResult: .failed, lastCommand: "cargo test", lastAt: Date(timeIntervalSince1970: 3000))
+        let e = IntentEvidence.build(sessions: [s], prFiles: ["rs/a.rs", "rs/hand_edit.rs", "Cargo.lock"], now: Date(timeIntervalSince1970: 100_000))
+        XCTAssertEqual(e.map(\.title), ["The last test run failed", "Edited files that aren't in this PR", "Changes the agent didn't make"])
+        XCTAssertTrue(e[1].detail.contains("rs/extra.rs"))
+        XCTAssertFalse(e[1].detail.contains(".claude"))                  // harness files aren't scope creep
+        XCTAssertTrue(e[2].detail.contains("rs/hand_edit.rs"))
+        XCTAssertFalse(e[2].detail.contains("Cargo.lock"))                // generated files are never "hand edits"
+        XCTAssertEqual(e[0].level, .warn)
+
+        var passing = s; passing.tests = TestSummary(runs: 2, failedRuns: 0, lastResult: .passed, lastCommand: nil, lastAt: Date(timeIntervalSince1970: 3000))
+        XCTAssertEqual(IntentEvidence.build(sessions: [passing], prFiles: [], now: Date(timeIntervalSince1970: 100_000)).first?.level, .good)
+        var none = s; none.tests = TestSummary()
+        XCTAssertEqual(IntentEvidence.build(sessions: [none], prFiles: [], now: Date(timeIntervalSince1970: 100_000)).first?.title, "No tests were run")
+        XCTAssertEqual(IntentEvidence.build(sessions: [], prFiles: ["a"]).first?.title, "No agent session found")
+        XCTAssertTrue(IntentEvidence.build(sessions: [s], prFiles: [], now: Date(timeIntervalSince1970: 3700)).contains { $0.title == "The agent may still be working" })
+    }
+
+    func test_discoveryAndCacheReuse() throws {
+        let base = tmp()
+        let root = "/Users/me/Developer/inferx"
+        for name in [SessionIndexer.encode(root), SessionIndexer.encode(root + "/.claude/worktrees/brave-x"), "-Users-me-Developer-other"] {
+            let d = base.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            write(lines(), to: d.appendingPathComponent("\(name.suffix(6)).jsonl"))
+        }
+        XCTAssertEqual(SessionIndexer.encode("/Users/tinarchitect.co/Developer/inferx"), "-Users-tinarchitect-co-Developer-inferx")
+        XCTAssertEqual(SessionIndexer.encode(root + "/.claude/worktrees/brave-x"), "-Users-me-Developer-inferx--claude-worktrees-brave-x")
+        let dirs = SessionIndexer.transcriptDirs(forRepoRoot: root, in: base)
+        XCTAssertEqual(dirs.count, 2)                                                               // the unrelated project is left alone
+
+        let first = SessionIndexer.refreshBlocking(dirs: dirs, cache: [:])
+        XCTAssertEqual(first.sessions.count, 2)
+        XCTAssertEqual(first.scanned, 2)
+        let second = SessionIndexer.refreshBlocking(dirs: dirs, cache: first.cache)
+        XCTAssertEqual(second.reused, 2)                                                            // nothing re-read
+        XCTAssertEqual(second.scanned, 0)
+
+        // Persisted cache round-trips.
+        let cacheFile = base.appendingPathComponent("cache.json")
+        SessionIndexer.saveCache(first.cache, to: cacheFile)
+        XCTAssertEqual(SessionIndexer.loadCache(from: cacheFile).count, 2)
+    }
+}
+
+
+final class PRRiskTests: XCTestCase {
+    private func f(_ p: String, _ a: Int, _ d: Int = 0) -> PRFileStat { PRFileStat(path: p, additions: a, deletions: d) }
+
+    func test_noFilesMeansNoScore() { XCTAssertTrue(PRRiskScorer.score(.init(files: [])) == nil) }
+
+    func test_docsAndGeneratedOnlyIsLow() {
+        let r = PRRiskScorer.score(.init(files: [f("docs/a.md", 40), f("Cargo.lock", 300, 200)]))!
+        XCTAssertEqual(r.tier, .low)
+        XCTAssertEqual(r.score, 4)
+    }
+
+    func test_smallChangeWithTestsAndGreenCIIsLow() {
+        let r = PRRiskScorer.score(.init(files: [f("rs/order/src/a.rs", 20, 5), f("rs/order/tests/a.rs", 15)], history: FileHistory(), checks: .passing))!
+        XCTAssertEqual(r.tier, .low)
+        XCTAssertEqual(r.score, 12)
+        XCTAssertTrue(r.signals.contains { $0.title == "Tests changed too" && $0.points == -6 })
+        XCTAssertTrue(r.unknown.isEmpty)
+    }
+
+    func test_bigUntestedChangeWithFailingCIIsHigh() {
+        let files = (0..<8).map { f("rs/svc\($0)/src/lib.rs", 120, 30) }
+        let r = PRRiskScorer.score(.init(files: files, history: FileHistory(), checks: .failing))!
+        XCTAssertEqual(r.tier, .high)
+        let titles = r.signals.map(\.title)
+        XCTAssertTrue(titles.contains("Checks failing"))
+        XCTAssertTrue(titles.contains("No tests changed"))
+        XCTAssertTrue(titles.contains("Spread"))
+        XCTAssertEqual(r.score, min(100, r.signals.reduce(0) { $0 + $1.points }))      // the number is exactly the listed signals
+    }
+
+    func test_migrationAndAuthForceAPersonWhateverTheScore() {
+        let m = PRRiskScorer.score(.init(files: [f("db/migrations/0042_add.sql", 3)], history: FileHistory(), checks: .passing))!
+        XCTAssertEqual(m.tier, .high)
+        XCTAssertFalse(m.floors.isEmpty)
+        let ci = PRRiskScorer.score(.init(files: [f(".github/workflows/ci.yml", 2, 1)], history: FileHistory(), checks: .passing))!
+        XCTAssertTrue(ci.tier >= .medium)
+        let agent = PRRiskScorer.score(.init(files: [f("CLAUDE.md", 5), f("rs/a/src/x.rs", 3)], history: FileHistory(), checks: .passing))!
+        XCTAssertTrue(agent.floors.contains { $0.hasPrefix("Agent instructions") })
+    }
+
+    func test_removedTestsAlone() {
+        let r = PRRiskScorer.score(.init(files: [f("rs/a/tests/x.rs", 2, 60)]))!
+        XCTAssertEqual(r.tier, .medium)
+        XCTAssertEqual(r.score, 40)
+    }
+
+    func test_unknownsAreListedNotTreatedAsSafe() {
+        let r = PRRiskScorer.score(.init(files: [f("rs/a/src/x.rs", 10)], history: nil, checks: .none, isAgentAuthored: true))!
+        XCTAssertEqual(Set(r.unknown), ["File fix history", "CI status", "Agent session (none found on this Mac)"])
+    }
+
+    func test_fixHistoryAndAgentFlagsRaiseTheScore() {
+        let log = "@@fix: crash in order router\nrs/a/src/x.rs\nrs/a/src/y.rs\n@@Revert \"add cache\"\nrs/a/src/x.rs\n@@fix: bug in x\nrs/a/src/x.rs\n@@feat: new thing\nrs/a/src/x.rs\n"
+        let h = FileHistory.parse(log)
+        XCTAssertEqual(h.fixes["rs/a/src/x.rs"], 3)
+        XCTAssertEqual(h.commits["rs/a/src/x.rs"], 4)
+        XCTAssertEqual(h.fixes["rs/a/src/y.rs"], 1)
+        let base = PRRiskScorer.score(.init(files: [f("rs/a/src/x.rs", 10, 5)], history: FileHistory(), checks: .passing))!
+        let hot = PRRiskScorer.score(.init(files: [f("rs/a/src/x.rs", 10, 5)], history: h, checks: .passing))!
+        XCTAssertEqual(hot.score - base.score, 10)
+        XCTAssertTrue(hot.signals.contains { $0.title == "Often fixed" })
+        let warn = [EvidenceItem(level: .warn, title: "The last test run failed", detail: "")]
+        let flagged = PRRiskScorer.score(.init(files: [f("rs/a/src/x.rs", 10, 5)], history: FileHistory(), checks: .passing, evidence: warn))!
+        XCTAssertEqual(flagged.score - base.score, 6)
+    }
+}
+
+
+final class AgentScanTests: XCTestCase {
+    let verdictJSON = #"{"tier":"high","summary":"Adds a spend cap to dispatch.","behaviour_change":true,"findings":[{"title":"Cap not enforced on retry","detail":"retry path skips the check","file":"rs/a/src/x.rs","severity":"high"}],"affected":["rs/node/src/limits.rs"]}"#
+
+    func test_parsesStructuredOutput() throws {
+        let out = #"{"type":"result","is_error":false,"result":"done","structured_output":"# + verdictJSON + #","total_cost_usd":0.21,"modelUsage":{"claude-sonnet-5-5":{}}}"#
+        let v = try AgentScanner.parse(out)
+        XCTAssertEqual(v.riskTier, .high)
+        XCTAssertEqual(v.findings.first?.file, "rs/a/src/x.rs")
+        XCTAssertEqual(v.findings.first?.level, .high)
+        XCTAssertEqual(v.costUSD, 0.21)
+        XCTAssertEqual(v.model, "claude-sonnet-5-5")
+        XCTAssertTrue(v.behaviourChange)
+    }
+
+    func test_parsesJSONInsideResultTextEvenWithFences() throws {
+        let inner = verdictJSON.replacingOccurrences(of: "\"", with: "\\\"")
+        let out = "{\"is_error\":false,\"result\":\"```json\\n" + inner + "\\n```\"}"
+        let v = try AgentScanner.parse(out)
+        XCTAssertEqual(v.tier, "high")
+        XCTAssertEqual(v.affected, ["rs/node/src/limits.rs"])
+    }
+
+    func test_errorsAreNamed() {
+        func err(_ s: String) -> AgentScanError? { do { _ = try AgentScanner.parse(s); return nil } catch let e as AgentScanError { return e } catch { return nil } }
+        if case .notSignedIn? = err(#"{"is_error":true,"result":"Failed to authenticate: OAuth session expired"}"#) {} else { XCTFail("auth") }
+        if case .failed? = err(#"{"is_error":true,"result":"budget exceeded"}"#) {} else { XCTFail("failed") }
+        if case .badOutput? = err("not json") {} else { XCTFail("bad") }
+        if case .badOutput? = err(#"{"is_error":false,"result":"I could not parse this"}"#) {} else { XCTFail("prose") }
+    }
+
+    func test_diffIsRedactedAndCapped() {
+        let d = AgentScanner.prepareDiff("+ let key = \"sk-ant-api03-abcdefghijklmnopqrstuvwx\"\n")
+        XCTAssertFalse(d.text.contains("abcdefghijklmnopqrstuvwx"))
+        XCTAssertFalse(d.truncated)
+        let big = AgentScanner.prepareDiff(String(repeating: "+ x\n", count: 100_000))
+        XCTAssertTrue(big.truncated)
+        XCTAssertTrue(big.text.contains("diff truncated"))
+    }
+
+    func test_providerEnvironmentTargetsTheRouterWithoutLeakingTheKey() {
+        let p = ScanProvider(kind: .liquid, origin: "https://router.example", model: "architect.auto", apiKey: "lq_secret")
+        let e = p.environment
+        XCTAssertEqual(e["ANTHROPIC_BASE_URL"], "https://router.example")
+        XCTAssertEqual(e["ANTHROPIC_AUTH_TOKEN"], "lq_secret")
+        XCTAssertEqual(e["ANTHROPIC_MODEL"], "cc.anthropic/architect.auto")
+        XCTAssertEqual(e["ANTHROPIC_API_KEY"], "")
+        XCTAssertEqual(p.modelFlag, "cc.anthropic/architect.auto")
+        XCTAssertTrue(p.ready)
+        XCTAssertFalse(ScanProvider(kind: .liquid, apiKey: "").ready)
+        XCTAssertEqual(ScanProvider(kind: .liquid, model: "cc.anthropic/x", apiKey: "k").modelFlag, "cc.anthropic/x")
+        let c = ScanProvider(kind: .claude)
+        XCTAssertTrue(c.environment.isEmpty)
+        XCTAssertTrue(c.ready)
+        XCTAssertEqual(c.modelFlag, "sonnet")
+    }
+
+    private func verdict(_ tier: String) -> AgentVerdict {
+        AgentVerdict(tier: tier, summary: "s", behaviourChange: false, findings: [], affected: [])
+    }
+
+    func test_agentCanLowerByOneStepButNotPastRules() {
+        func f(_ p: String, _ a: Int, _ d: Int = 0) -> PRFileStat { PRFileStat(path: p, additions: a, deletions: d) }
+        let files = (0..<8).map { f("rs/svc\($0)/src/lib.rs", 120, 30) }
+        let base = PRRiskScorer.score(.init(files: files, history: FileHistory(), checks: .failing))!
+        XCTAssertEqual(base.tier, .high)
+        XCTAssertEqual(base.withAgent(verdict("low")).tier, .medium)           // one step down at most
+        XCTAssertEqual(base.withAgent(verdict("medium")).tier, .medium)
+        XCTAssertEqual(base.withAgent(nil).tier, .high)
+        XCTAssertEqual(base.withAgent(verdict("high")).agent?.tier, "high")
+        let mig = PRRiskScorer.score(.init(files: [f("db/migrations/0042.sql", 3)], history: FileHistory(), checks: .passing))!
+        XCTAssertEqual(mig.withAgent(verdict("low")).tier, .high)               // a rule beats the agent
+        let docs = PRRiskScorer.score(.init(files: [f("docs/a.md", 10)], history: FileHistory(), checks: .passing))!
+        XCTAssertEqual(docs.withAgent(verdict("high")).tier, .high)             // the agent can raise freely
+    }
+}
