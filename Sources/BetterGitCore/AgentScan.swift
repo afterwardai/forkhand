@@ -29,11 +29,13 @@ public struct AgentVerdict: Codable, Sendable, Hashable {
     /// Identifies the version of the PR that was read, so a push invalidates it.
     public var key: String = ""
     public var truncated = false
+    /// When this verdict was posted to the PR as a review, so it isn't posted twice by accident.
+    public var postedAt: Date?
 
     public var riskTier: RiskTier { RiskTier.parse(tier) }
 
     enum CodingKeys: String, CodingKey {
-        case tier, summary, behaviourChange = "behaviour_change", findings, affected, model, costUSD, scannedAt, key, truncated
+        case tier, summary, behaviourChange = "behaviour_change", findings, affected, model, costUSD, scannedAt, key, truncated, postedAt
     }
 
     public init(tier: String, summary: String, behaviourChange: Bool, findings: [Finding], affected: [String]) {
@@ -53,6 +55,7 @@ public struct AgentVerdict: Codable, Sendable, Hashable {
         scannedAt = (try? c.decodeIfPresent(Date.self, forKey: .scannedAt)) ?? .now
         key = (try? c.decodeIfPresent(String.self, forKey: .key)) ?? ""
         truncated = (try? c.decodeIfPresent(Bool.self, forKey: .truncated)) ?? false
+        postedAt = try? c.decodeIfPresent(Date.self, forKey: .postedAt)
     }
 }
 

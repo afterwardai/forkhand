@@ -57,6 +57,7 @@ enum Snapshot {
         case "wtpane": wtPaneView(state)
         case "intentfx": intentFixture()
         case "riskfx": riskFixture()
+        case "postfx": postFixture()
         case "settingsfx": settingsFixture(state)
         case "inboxfx": inboxFixture(state)
         case "wtreal": wtRealView(state)
@@ -308,4 +309,17 @@ private func stacksFixture(_ state: AppState) -> AnyView {
     let verified = state.conflicts.first { $0.involves(3471) && $0.involves(3454) }
     if let v = verified { state.conflictChecks[v.id] = ConflictCheck(outcome: .conflicts(["rs/router/src/quote.rs"])) }
     return AnyView(StacksView().environment(state))
+}
+
+
+@MainActor
+private func postFixture() -> AnyView {
+    func f(_ p: String, _ a: Int, _ d: Int = 0) -> PRFileStat { PRFileStat(path: p, additions: a, deletions: d) }
+    var v = AgentVerdict(tier: "high", summary: "Adds a ClickHouse table and records one row per MCP request through a batched queue in the router.", behaviourChange: true,
+                         findings: [.init(title: "Boot now needs the analytics table", detail: "McpUsage::spawn runs when the persistence state is built; the table is added in db/clickhouse/1.sql.", file: "db/clickhouse/1.sql", severity: "medium"),
+                                    .init(title: "User agent stored for 180 days", detail: "Client-controlled free text; retention is a privacy decision for a person.", file: "rs/router-gateway/src/mcp/usage.rs", severity: "low")],
+                         affected: ["rs/router-gateway/src/mcp/mod.rs", "db/clickhouse/1.sql"])
+    v.model = "cc.anthropic/sonnet-5-5"
+    let risk = PRRiskScorer.score(.init(files: [f("rs/router-gateway/src/mcp/mod.rs", 300, 10), f("db/clickhouse/1.sql", 20)], history: FileHistory(), checks: .passing))!.withAgent(v)
+    return AnyView(PostReviewSheet(number: 3243, risk: risk, verdict: v).environment(AppState()).background(Theme.panel))
 }

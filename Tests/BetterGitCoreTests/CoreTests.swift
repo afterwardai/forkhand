@@ -1574,3 +1574,39 @@ final class ConflictRadarTests: XCTestCase {
         if case .couldNotCheck = check("top", "no-such-branch") {} else { XCTFail("unknown ref") }
     }
 }
+
+
+final class ReviewComposerTests: XCTestCase {
+    func test_bodyListsFindingsFilesAndAffectedWithoutSecrets() {
+        var v = AgentVerdict(tier: "high", summary: "Adds a spend cap.", behaviourChange: true,
+                             findings: [.init(title: "Cap skipped on retry", detail: "retry path\nbuilds no cap. token=abcdef123456789", file: "rs/a/src/x.rs", severity: "high"),
+                                        .init(title: "Minor", detail: "", severity: "low")],
+                             affected: ["rs/node/src/limits.rs"])
+        v.model = "cc.anthropic/sonnet-5-5"
+        let risk = PRRiskScorer.score(.init(files: [PRFileStat(path: "db/migrations/0042.sql", additions: 3, deletions: 0)], history: FileHistory(), checks: .passing))!.withAgent(v)
+        let body = ReviewComposer.body(risk: risk, verdict: v)
+        XCTAssertTrue(body.hasPrefix("### Risk scan: High"))
+        XCTAssertTrue(body.contains("Adds a spend cap."))
+        XCTAssertTrue(body.contains("**Changes behaviour**"))
+        XCTAssertTrue(body.contains("- 🔴 **Cap skipped on retry** (`rs/a/src/x.rs`)"))
+        XCTAssertTrue(body.contains("  retry path builds no cap."))               // newlines folded so the list stays a list
+        XCTAssertFalse(body.contains("abcdef123456789"))                           // credential-shaped text removed
+        XCTAssertTrue(body.contains("- 🟢 **Minor**") && !body.contains("**Minor** ("))
+        XCTAssertTrue(body.contains("**Needs a person:**") && body.contains("Database schema or migration"))
+        XCTAssertTrue(body.contains("- `rs/node/src/limits.rs`"))
+        XCTAssertTrue(body.contains("by cc.anthropic/sonnet-5-5"))
+        XCTAssertFalse(ReviewComposer.body(risk: risk, verdict: v, floors: false).contains("Needs a person"))
+        XCTAssertEqual(ReviewComposer.Event.allCases.map(\.title), ["Comment", "Request changes"])
+    }
+
+    func test_postedAtSurvivesTheCache() throws {
+        var v = AgentVerdict(tier: "low", summary: "s", behaviourChange: false, findings: [], affected: [])
+        v.postedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let back = try dec.decode(AgentVerdict.self, from: try enc.encode(v))
+        XCTAssertEqual(back.postedAt, v.postedAt)
+        let old = try dec.decode(AgentVerdict.self, from: Data(#"{"tier":"low","summary":"s","behaviour_change":false,"findings":[],"affected":[]}"#.utf8))
+        XCTAssertTrue(old.postedAt == nil)                                         // verdicts cached before this existed still load
+    }
+}

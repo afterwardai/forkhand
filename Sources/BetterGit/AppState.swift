@@ -91,6 +91,7 @@ final class AppState {
     var conflicts: [PRConflict] = []
     var conflictChecks: [String: ConflictCheck] = [:]
     var conflictChecking: Set<String> = []
+    var reviewPosting: Set<Int> = []
 
     // The agent scan: a read-only Claude Code run per PR that reads the diff and searches the repo.
     var agentVerdicts: [Int: AgentVerdict] = [:]
@@ -447,6 +448,19 @@ final class AppState {
         for t in active { await t.value }
     }
 
+    /// Scans the given PRs, two at a time, whether or not automatic scanning is on. Used by "Scan visible" in the PR tables.
+    func scanPRs(_ numbers: [Int]) async {
+        loadAgentCache()
+        agentScanError = nil
+        var active: [Task<Void, Never>] = []
+        for n in numbers {
+            if agentScanError != nil { break }
+            if active.count >= 2 { await active.removeFirst().value }
+            active.append(Task { await self.scanWithAgent(n) })
+        }
+        for t in active { await t.value }
+    }
+
     /// Scans one pull request now (also used by the Rescan button).
     func scanWithAgent(_ number: Int) async {
         guard let repo, let pr = pullRequests.first(where: { $0.number == number }), !agentScanning.contains(number) else { return }
@@ -471,6 +485,20 @@ final class AppState {
         } catch { lastAgentFailure[number] = error.localizedDescription }
     }
     var lastAgentFailure: [Int: String] = [:]
+
+    /// Posts the agent's scan to the PR as a review, as the signed-in `gh` user. Remembers that it was posted.
+    func postReview(number: Int, body: String, event: ReviewComposer.Event) async -> String? {
+        guard let repo, !reviewPosting.contains(number) else { return nil }
+        reviewPosting.insert(number)
+        defer { reviewPosting.remove(number) }
+        do {
+            try await GitHubClient(repoURL: repo.url).postReview(number: number, body: body, event: event)
+            agentVerdicts[number]?.postedAt = .now
+            saveAgentCache()
+            recomputeRisk(number)
+            return nil
+        } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the review.") }
+    }
 
     func recomputeConflicts() {
         conflicts = ConflictRadar.compute(prs: pullRequests, files: prDetails.mapValues(\.files))

@@ -177,11 +177,13 @@ struct InboxView: View {
 
 // MARK: Pull request
 
-private struct PRDetailPane: View {
+/// A pull request read in full: header, risk, intent, feedback, reading order and diff. In the Inbox it also says why the PR is
+/// there and can be dismissed; opened from elsewhere (`item` nil) it is just the PR.
+struct PRDetailPane: View {
     @Environment(AppState.self) private var state
-    let item: InboxItem
+    var item: InboxItem? = nil
     let pr: PullRequest
-    let onDismiss: () -> Void
+    var onDismiss: (() -> Void)? = nil
     @State private var chosenPath: String?
     @State private var copied = false
 
@@ -196,7 +198,7 @@ private struct PRDetailPane: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 16) {
                 header(detail)
-                why
+                if item != nil { why }
                 RiskCard(number: pr.number)
                 IntentCard(sessions: SessionLinker.sessions(in: state.sessions, forPR: pr.number, branch: pr.head),
                            loading: state.sessionsLoading || !state.sessionsLoaded, prFiles: detail?.files.map(\.path))
@@ -237,16 +239,18 @@ private struct PRDetailPane: View {
         }
     }
 
-    private var why: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: item.kind.icon).foregroundStyle(item.kind.color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.kind.title).font(.system(size: 13, weight: .semibold))
-                Text(verbatim: item.detail).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var why: some View {
+        if let item {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: item.kind.icon).foregroundStyle(item.kind.color)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.kind.title).font(.system(size: 13, weight: .semibold))
+                    Text(verbatim: item.detail).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                }
             }
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(item.kind.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(item.kind.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func actions(_ d: PRDetail?, _ comments: [InlineComment]) -> some View {
@@ -259,12 +263,12 @@ private struct PRDetailPane: View {
 
     @ViewBuilder private func actionButtons(_ d: PRDetail?, _ comments: [InlineComment], _ worktree: FleetEntry?) -> some View {
         Button {
-            let text = AgentPrompt.forPullRequest(pr, kind: item.kind, detail: d, comments: comments, base: state.fleetBase.isEmpty ? "origin/main" : state.fleetBase)
+            let text = AgentPrompt.forPullRequest(pr, kind: item?.kind ?? .reviewRequested, detail: d, comments: comments, base: state.fleetBase.isEmpty ? "origin/main" : state.fleetBase)
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
             copied = true
             Task { try? await Task.sleep(for: .seconds(2)); copied = false }
         } label: {
-            Label(copied ? "Copied" : (item.kind == .reviewRequested ? "Copy review brief" : "Copy prompt for an agent"),
+            Label(copied ? "Copied" : ((item?.kind ?? .reviewRequested) == .reviewRequested ? "Copy review brief" : "Copy prompt for an agent"),
                   systemImage: copied ? "checkmark" : "sparkles")
         }
         .buttonStyle(PrimerButtonStyle(accent: true))
@@ -275,8 +279,10 @@ private struct PRDetailPane: View {
                 .buttonStyle(PrimerButtonStyle())
         }
         Spacer(minLength: 0)
-        Button(action: onDismiss) { Label("Dismiss", systemImage: "eye.slash") }.buttonStyle(PrimerButtonStyle())
-            .help("Hide this until the pull request changes")
+        if let onDismiss {
+            Button(action: onDismiss) { Label("Dismiss", systemImage: "eye.slash") }.buttonStyle(PrimerButtonStyle())
+                .help("Hide this until the pull request changes")
+        }
     }
 
     private var loadingBox: some View {

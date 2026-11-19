@@ -24,7 +24,7 @@ struct TableCols {
     let stack: Bool, author: Bool, updated: Bool
     let compact: Bool          // narrow Changes column, no diffstat squares
 
-    static let base: CGFloat = 804
+    static let base: CGFloat = 880
 
     static func forWidth(_ w: CGFloat, showAuthor: Bool) -> TableCols {
         var budget = w - base
@@ -149,6 +149,8 @@ struct OwnerDetail: View {
     @State private var sort: PRSort = .updated
     @State private var ascending = false
     @State private var picked: Int?
+    @State private var previewing: PullRequest?
+    @State private var confirmScan = false
 
     private var stackInfo: [Int: (pos: Int, size: Int)] {
         var out: [Int: (Int, Int)] = [:]
@@ -184,6 +186,7 @@ struct OwnerDetail: View {
             .padding(.horizontal, 16).padding(.bottom, 16)
             .frame(maxHeight: .infinity)
         }
+        .sheet(item: $previewing) { PRPreviewSheet(pr: $0) }
     }
 
     // MARK: header
@@ -201,6 +204,7 @@ struct OwnerDetail: View {
                 .menuStyle(.borderlessButton).fixedSize()
             }
             Spacer()
+            scanMenu
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
                 TextField("Filter pull requests", text: $query).textFieldStyle(.plain).frame(width: 180)
@@ -213,6 +217,28 @@ struct OwnerDetail: View {
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
+    }
+
+    /// Asks the agent to read every PR in the current view that it hasn't read yet. Costs money, so it asks first.
+    private var scanMenu: some View {
+        let rows = visibleRows(stackInfo)
+        let todo = rows.filter { !state.hasFreshVerdict($0) }
+        let busy = !state.agentScanning.isEmpty
+        return Menu {
+            Button("Scan \(todo.count) unscanned PR\(todo.count == 1 ? "" : "s") in this view…") { confirmScan = true }.disabled(todo.isEmpty || busy)
+            Divider()
+            Button("Agent settings") { state.section = .settings }
+        } label: {
+            if busy { HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Scanning \(state.agentScanning.count)…") } }
+            else { Label("Risk scan", systemImage: "sparkle") }
+        }
+        .menuStyle(.borderlessButton).fixedSize().font(.system(size: 13))
+        .confirmationDialog("Scan \(todo.count) pull request\(todo.count == 1 ? "" : "s") with an agent?", isPresented: $confirmScan, titleVisibility: .visible) {
+            Button("Scan \(todo.count)") { let n = todo.map(\.number); Task { await state.scanPRs(n) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each scan sends the diff to \(state.scanKind == .endpoint ? state.scanModel : "your Claude account") with secrets removed, and costs up to \(String(format: "$%.2f", state.agentScanBudget)). At most \(String(format: "$%.2f", Double(todo.count) * state.agentScanBudget)) in all.")
+        }
     }
 
     /// Box header, like GitHub's "29 Open" row.
@@ -254,6 +280,7 @@ struct OwnerDetail: View {
             if c.updated { head("Updated", .updated).fixedSize().frame(width: 84, alignment: .trailing) }
             if c.stack { head("Stack", .stack).frame(width: 56, alignment: .leading) }
             if c.author { head("Author", .author).frame(width: 140, alignment: .leading) }
+            Color.clear.frame(width: 60)
         }
         .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
         .padding(.horizontal, 16).frame(height: 34)
@@ -318,6 +345,7 @@ struct OwnerDetail: View {
                     Text(verbatim: pr.author).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
                 }.frame(width: 140, alignment: .leading)
             }
+            actionsCell(pr)
         }
         .padding(.horizontal, 16).frame(height: 56)
         .background(isPicked ? Theme.accent.opacity(0.10) : .clear)
@@ -326,9 +354,36 @@ struct OwnerDetail: View {
         .onTapGesture { picked = pr.number }
         .contextMenu {
             if let u = pr.url { Button("Open on GitHub") { NSWorkspace.shared.open(u) } }
+            Button("Preview") { previewing = pr }
+            Button(state.hasFreshVerdict(pr) ? "Rescan with agent" : "Scan with agent") { Task { await state.scanWithAgent(pr.number) } }
+            Divider()
             Button("Copy branch name") { copy(pr.head) }
             Button("Copy PR number") { copy(Theme.prNumber(pr.number)) }
         }
+    }
+
+    /// Two quick actions per row: have the agent read the PR, and open it in full without leaving the table.
+    private func actionsCell(_ pr: PullRequest) -> some View {
+        let scanning = state.agentScanning.contains(pr.number)
+        let scanned = state.hasFreshVerdict(pr)
+        return HStack(spacing: 4) {
+            Button {
+                if scanned { previewing = pr }
+                else {
+                    Task { await state.scanWithAgent(pr.number) }
+                    if !state.scanProvider.ready { previewing = pr }          // the preview explains what's missing
+                }
+            } label: {
+                Group {
+                    if scanning { ProgressView().controlSize(.mini) }
+                    else { Image(systemName: scanned ? "sparkles" : "sparkle") }
+                }.frame(width: 26, height: 26).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(scanned ? Theme.accent : Theme.dim).disabled(scanning)
+            .help(scanning ? "An agent is reading this PR" : scanned ? "Scanned. Open the result" : "Request a risk scan from an agent")
+            Button { previewing = pr } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()) }
+                .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Preview this pull request")
+        }.frame(width: 60, alignment: .trailing)
     }
 
     @ViewBuilder private func reviewCell(_ pr: PullRequest) -> some View {
@@ -355,5 +410,26 @@ struct OwnerDetail: View {
     private func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+    }
+}
+
+
+/// A pull request in full, over the table: risk, intent, feedback, reading order and the diff.
+struct PRPreviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let pr: PullRequest
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(verbatim: "Preview · \(Theme.prNumber(pr.number))").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.dim)
+                Spacer()
+                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .keyboardShortcut(.cancelAction).help("Close (Esc)")
+            }.padding(.horizontal, 16).frame(height: 40)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            PRDetailPane(pr: pr).id(pr.number)
+        }
+        .frame(width: 940, height: 720).background(Theme.bg)
     }
 }

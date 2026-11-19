@@ -40,6 +40,7 @@ struct RiskLabel: View {
 struct RiskCard: View {
     @Environment(AppState.self) private var state
     let number: Int
+    @State private var posting = false
 
     var body: some View {
         let risk = state.prRisks[number]
@@ -95,8 +96,14 @@ struct RiskCard: View {
                     Image(systemName: "sparkle").font(.system(size: 11)).foregroundStyle(Theme.dim)
                     Text("Read by an agent").font(.system(size: 12.5, weight: .semibold))
                     Spacer(minLength: 8)
+                    if let at = a.postedAt {
+                        Text(verbatim: "Posted \(at.formatted(.relative(presentation: .named)))").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    }
+                    Button { posting = true } label: { Label(a.postedAt == nil ? "Post review…" : "Post again…", systemImage: "text.bubble") }
+                        .buttonStyle(PrimerButtonStyle(accent: a.postedAt == nil)).help("Write these findings on the pull request as a review")
                     scanButton(title: "Rescan", running: running)
                 }
+                .sheet(isPresented: $posting) { PostReviewSheet(number: number, risk: r, verdict: a) }
                 Text(verbatim: a.summary).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if a.behaviourChange { Text("Changes behaviour for existing callers or users.").font(.system(size: 12)).foregroundStyle(Theme.warn) }
                 ForEach(a.findings, id: \.self) { f in
@@ -168,5 +175,50 @@ struct RiskCard: View {
                 Text(verbatim: detail).font(.system(size: 12)).foregroundStyle(Theme.dim)
             }
         }
+    }
+}
+
+
+/// A preview of the review before it goes to GitHub. The text is editable; nothing is posted until the button is pressed.
+struct PostReviewSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    let number: Int
+    let risk: PRRisk
+    let verdict: AgentVerdict
+    @State private var text = ""
+    @State private var event: ReviewComposer.Event = .comment
+    @State private var error: String?
+
+    var body: some View {
+        let busy = state.reviewPosting.contains(number)
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: "Post a review on \(Theme.prNumber(number))").font(.system(size: 15, weight: .semibold))
+            Text("This is written on the pull request as a review from your GitHub account, and everyone who follows it will see it. Edit it first if you like.")
+                .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $text).font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden)
+                .padding(8).frame(minHeight: 260).background(Theme.inset, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
+            Picker("", selection: $event) { ForEach(ReviewComposer.Event.allCases, id: \.self) { Text($0.title).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 300)
+            if event == .requestChanges {
+                Text("Request changes blocks merging until you or the reviewer dismiss it. You can't request changes on your own PR.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.warn)
+            }
+            if let error { Text(verbatim: error).font(.system(size: 12.5)).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.buttonStyle(PrimerButtonStyle())
+                Button {
+                    Task {
+                        error = await state.postReview(number: number, body: text, event: event)
+                        if error == nil { dismiss() }
+                    }
+                } label: { if busy { ProgressView().controlSize(.small) } else { Text(verbatim: "Post to \(Theme.prNumber(number))") } }
+                    .buttonStyle(PrimerButtonStyle(accent: true)).disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20).frame(width: 640)
+        .onAppear { if text.isEmpty { text = ReviewComposer.body(risk: risk, verdict: verdict) } }
     }
 }
