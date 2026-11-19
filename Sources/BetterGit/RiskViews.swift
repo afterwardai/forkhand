@@ -127,7 +127,7 @@ struct RiskCard: View {
                 else if let e = state.agentScanError {
                     Text(verbatim: e).font(.system(size: 12.5)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    Button("Settings") { state.showScanSettings = true }.buttonStyle(PrimerButtonStyle(accent: true))
+                    Button("Settings") { state.section = .settings }.buttonStyle(PrimerButtonStyle(accent: true))
                     scanButton(title: "Retry", running: false)
                 }
                 else {
@@ -153,12 +153,11 @@ struct RiskCard: View {
             Toggle("Scan new PRs with an agent", isOn: $s.agentScanEnabled).toggleStyle(.switch).controlSize(.mini)
                 .font(.system(size: 11.5)).foregroundStyle(Theme.faint)
             Spacer(minLength: 6)
-            Button { state.showScanSettings = true } label: { Text(verbatim: state.scanKind.rawValue + " ›") }
+            Button { state.section = .settings } label: { Text(verbatim: state.scanKind == .endpoint ? "Agent settings ›" : "Claude account ›") }
                 .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(Theme.accent)
             if state.agentSpend > 0 { Text(verbatim: String(format: "$%.2f this session", state.agentSpend)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint) }
         }
         .help("Each scan runs Claude Code read-only (Read, Grep, Glob) on the diff, with secrets removed. The newest 12 open PRs are scanned automatically.")
-        .sheet(isPresented: $s.showScanSettings) { ScanSettingsSheet() }
     }
 
     private func row(icon: String, color: Color, title: String, detail: String) -> some View {
@@ -169,61 +168,5 @@ struct RiskCard: View {
                 Text(verbatim: detail).font(.system(size: 12)).foregroundStyle(Theme.dim)
             }
         }
-    }
-}
-
-
-/// Which endpoint the scanning agent uses. The key goes to the Keychain, never to a file or a command line.
-struct ScanSettingsSheet: View {
-    @Environment(AppState.self) private var state
-    @State private var kind: ScanProvider.Kind = .liquid
-    @State private var origin = ""
-    @State private var model = ""
-    @State private var key = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Agent scan settings").font(.system(size: 15, weight: .semibold))
-            Picker("Run scans on", selection: $kind) {
-                ForEach(ScanProvider.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden()
-            if kind == .liquid {
-                field("Router", $origin, "https://router.inference.ai.exchange")
-                field("Model", $model, "architect.auto")
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("API key").font(.system(size: 12)).foregroundStyle(Theme.dim)
-                    SecureField("lq_…", text: $key).textFieldStyle(.roundedBorder)
-                }
-                Text("Claude Code runs against the router with this key and the cc.anthropic/ model id. Use a workspace with a credit limit, since every open PR gets a scan. The key is kept in your Keychain.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("Uses the account the `claude` command is signed in to. Run `claude` in a terminal to sign in.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
-            }
-            HStack {
-                Spacer()
-                Button("Cancel") { state.showScanSettings = false }.buttonStyle(PrimerButtonStyle())
-                Button("Save") { save() }.buttonStyle(PrimerButtonStyle(accent: true))
-            }
-        }
-        .padding(20).frame(width: 440)
-        .onAppear { kind = state.scanKind; origin = state.scanOrigin; model = state.scanModel; key = state.scanKey }
-    }
-
-    private func field(_ label: String, _ text: Binding<String>, _ prompt: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim)
-            TextField(prompt, text: text).textFieldStyle(.roundedBorder)
-        }
-    }
-
-    private func save() {
-        state.scanKind = kind
-        state.scanOrigin = origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? ScanProvider.defaultOrigin : origin.trimmingCharacters(in: CharacterSet(charactersIn: "/ \n"))
-        state.scanModel = model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? ScanProvider.defaultModel : model.trimmingCharacters(in: .whitespacesAndNewlines)
-        state.scanKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        state.agentScanError = nil
-        state.showScanSettings = false
-        Task { await state.scanWithAgents() }
     }
 }

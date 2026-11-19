@@ -3,7 +3,7 @@ import AppKit
 import BetterGitCore
 
 enum Section: String, CaseIterable, Identifiable {
-    case inbox = "Inbox", history = "History", changes = "Changes", stacks = "PR Stacks", owners = "Owners", agents = "Agents", activity = "Activity"
+    case inbox = "Inbox", history = "History", changes = "Changes", stacks = "PR Stacks", owners = "Owners", agents = "Agents", activity = "Activity", settings = "Settings"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -14,6 +14,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .owners: "person.2"
         case .agents: "cpu"
         case .activity: "chart.bar.xaxis"
+        case .settings: "gearshape"
         }
     }
 }
@@ -86,6 +87,11 @@ final class AppState {
     var riskTotal = 0
     private var fileHistory: FileHistory?
 
+    // Which open PRs may conflict with which, predicted from their file lists, and the real merge checks you ask for.
+    var conflicts: [PRConflict] = []
+    var conflictChecks: [String: ConflictCheck] = [:]
+    var conflictChecking: Set<String> = []
+
     // The agent scan: a read-only Claude Code run per PR that reads the diff and searches the repo.
     var agentVerdicts: [Int: AgentVerdict] = [:]
     var agentScanning: Set<Int> = []
@@ -97,24 +103,75 @@ final class AppState {
             if agentScanEnabled { agentScanError = nil; Task { await scanWithAgents() } }
         }
     }
-    var scanKind: ScanProvider.Kind = ScanProvider.Kind(rawValue: UserDefaults.standard.string(forKey: "scanKind") ?? "") ?? .liquid {
+    // MARK: Global agent settings (Settings tab)
+
+    var scanKind: ScanProvider.Kind = ScanProvider.Kind(rawValue: UserDefaults.standard.string(forKey: "scanKind") ?? "") ?? .endpoint {
         didSet { UserDefaults.standard.set(scanKind.rawValue, forKey: "scanKind") }
     }
     var scanOrigin: String = UserDefaults.standard.string(forKey: "scanOrigin") ?? ScanProvider.defaultOrigin {
         didSet { UserDefaults.standard.set(scanOrigin, forKey: "scanOrigin") }
     }
-    var scanModel: String = UserDefaults.standard.string(forKey: "scanModel") ?? ScanProvider.defaultModel {
+    var scanModel: String = {
+        let saved = UserDefaults.standard.string(forKey: "scanModel")
+        return (saved == nil || saved == "architect.auto") ? ScanProvider.defaultModel : saved!      // architect.auto isn't a model the router lists
+    }() {
         didSet { UserDefaults.standard.set(scanModel, forKey: "scanModel") }
     }
-    var showScanSettings = false
+    var scanModelPrefix: String = UserDefaults.standard.string(forKey: "scanModelPrefix") ?? ScanProvider.defaultPrefix {
+        didSet { UserDefaults.standard.set(scanModelPrefix, forKey: "scanModelPrefix") }
+    }
+    var scanRetention: ScanProvider.Retention = ScanProvider.Retention(rawValue: UserDefaults.standard.string(forKey: "scanRetention") ?? "") ?? .allowed {
+        didSet { UserDefaults.standard.set(scanRetention.rawValue, forKey: "scanRetention") }
+    }
+    var agentScanLimit: Int = UserDefaults.standard.object(forKey: "agentScanLimit") as? Int ?? 12 {      // newest open PRs scanned automatically
+        didSet { UserDefaults.standard.set(agentScanLimit, forKey: "agentScanLimit") }
+    }
+    var agentScanBudget: Double = UserDefaults.standard.object(forKey: "agentScanBudget") as? Double ?? 0.75 {
+        didSet { UserDefaults.standard.set(agentScanBudget, forKey: "agentScanBudget") }
+    }
+    var agentScanTimeoutMinutes: Int = UserDefaults.standard.object(forKey: "agentScanTimeoutMinutes") as? Int ?? 7 {
+        didSet { UserDefaults.standard.set(agentScanTimeoutMinutes, forKey: "agentScanTimeoutMinutes") }
+    }
 
     /// The key lives in the Keychain; a key in the launching environment is used when none is stored.
+    /// It is read once per launch and kept in memory, because every Keychain read of an unsigned build can raise a password prompt.
+    @ObservationIgnored private var cachedScanKey: String?
     var scanKey: String {
-        get { KeychainStore.get("liquid-api-key") ?? ProcessInfo.processInfo.environment["LIQUID_API_KEY"] ?? ProcessInfo.processInfo.environment["ARCHITECT_API_KEY"] ?? "" }
-        set { KeychainStore.set(newValue, for: "liquid-api-key") }
+        get {
+            if let k = cachedScanKey { return k }
+            let env = ProcessInfo.processInfo.environment
+            let k = KeychainStore.get("liquid-api-key") ?? env["LIQUID_API_KEY"] ?? env["ARCHITECT_API_KEY"] ?? ""
+            cachedScanKey = k
+            return k
+        }
+        set { cachedScanKey = newValue; KeychainStore.set(newValue, for: "liquid-api-key") }
     }
-    var scanProvider: ScanProvider { ScanProvider(kind: scanKind, origin: scanOrigin, model: scanModel, apiKey: scanKey) }
-    static let agentScanLimit = 12            // newest open PRs scanned automatically per refresh; any PR can be scanned by hand
+    var scanProvider: ScanProvider {
+        ScanProvider(kind: scanKind, origin: scanOrigin, model: scanModel, apiKey: scanKind == .endpoint ? scanKey : "", modelPrefix: scanModelPrefix, capUSD: agentScanBudget, retention: scanRetention)
+    }
+
+    // Models the endpoint says it serves (GET /v1/models). The last list is kept so the picker isn't empty offline.
+    var availableModels: [ModelInfo] = {
+        guard let d = UserDefaults.standard.data(forKey: "scanModelsCache") else { return [] }
+        return (try? JSONDecoder().decode([ModelInfo].self, from: d)) ?? []
+    }()
+    var modelsLoading = false
+    var modelsError: String?
+    var modelsFetchedAt: Date?
+
+    func fetchModels(origin: String? = nil, key: String? = nil) async {
+        guard !modelsLoading else { return }
+        modelsLoading = true; modelsError = nil
+        defer { modelsLoading = false }
+        do {
+            let list = try await ModelCatalog.fetch(origin: origin ?? scanOrigin, apiKey: key ?? scanKey)
+            availableModels = list
+            modelsFetchedAt = .now
+            if let d = try? JSONEncoder().encode(list) { UserDefaults.standard.set(d, forKey: "scanModelsCache") }
+            if list.isEmpty { modelsError = "The endpoint listed no models." }
+        } catch { modelsError = error.localizedDescription }
+    }
+
     private var agentCacheLoaded = false
     private var riskToken = 0
 
@@ -326,11 +383,12 @@ final class AppState {
             let base = fleetBase.isEmpty ? await FleetScanner.defaultBase(of: repo) : fleetBase
             fileHistory = await repo.fileHistory(base: base)
         }
-        let todo = pullRequests.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }.prefix(60).map(\.number)
+        let todo = pullRequests.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }.prefix(100).map(\.number)
         riskTotal = todo.count; riskDone = 0
         let gh = GitHubClient(repoURL: repo.url)
         var queue = todo.filter { prDetails[$0] == nil }[...]
         recomputeRisks()
+        recomputeConflicts()
         riskDone = todo.count - queue.count
         await withTaskGroup(of: (Int, PRDetail?).self) { group in
             func next() { if let n = queue.popFirst() { group.addTask { (n, try? await gh.detail(number: n)) } } }
@@ -339,9 +397,11 @@ final class AppState {
                 guard token == riskToken else { group.cancelAll(); return }
                 if let d { prDetails[n] = d; recomputeRisk(n) }
                 riskDone += 1
+                if riskDone % 10 == 0 { recomputeConflicts() }
                 next()
             }
         }
+        recomputeConflicts()
     }
 
     private var agentCacheURL: URL? {
@@ -376,7 +436,7 @@ final class AppState {
         loadAgentCache()
         let todo = pullRequests.filter { !$0.isDraft && !hasFreshVerdict($0) }
             .sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
-            .prefix(Self.agentScanLimit).map(\.number)
+            .prefix(agentScanLimit).map(\.number)
         recomputeRisks()
         var active: [Task<Void, Never>] = []
         for n in todo {
@@ -396,7 +456,8 @@ final class AppState {
         let gh = GitHubClient(repoURL: repo.url)
         do {
             let diff = try await gh.patch(number: number)
-            let verdict = try await AgentScanner.scan(title: pr.title, base: pr.base, diff: diff, key: scanKey(pr), repo: repo.url, provider: scanProvider)
+            let verdict = try await AgentScanner.scan(title: pr.title, base: pr.base, diff: diff, key: scanKey(pr), repo: repo.url, provider: scanProvider,
+                                                    budgetUSD: agentScanBudget, timeout: TimeInterval(agentScanTimeoutMinutes * 60))
             agentVerdicts[number] = verdict
             agentSpend += verdict.costUSD ?? 0
             agentScanError = nil
@@ -410,6 +471,33 @@ final class AppState {
         } catch { lastAgentFailure[number] = error.localizedDescription }
     }
     var lastAgentFailure: [Int: String] = [:]
+
+    func recomputeConflicts() {
+        conflicts = ConflictRadar.compute(prs: pullRequests, files: prDetails.mapValues(\.files))
+    }
+
+    /// How many other open PRs this one is likely to conflict with. A pair that a real merge showed to be clean doesn't count.
+    func conflictCount(for number: Int) -> Int {
+        conflicts.filter { $0.involves(number) && !$0.realFiles.isEmpty && !isVerifiedClean($0) }.count
+    }
+
+    func isVerifiedClean(_ c: PRConflict) -> Bool { conflictChecks[c.id]?.outcome == .clean }
+
+    /// Merges the two heads in memory (`git merge-tree`) and records whether they really conflict. Nothing is checked out.
+    func checkConflict(_ c: PRConflict) async {
+        guard let repo, !conflictChecking.contains(c.id),
+              let pa = pullRequests.first(where: { $0.number == c.a }), let pb = pullRequests.first(where: { $0.number == c.b }) else { return }
+        conflictChecking.insert(c.id)
+        defer { conflictChecking.remove(c.id) }
+        async let ra = repo.ensurePRRef(number: pa.number, head: pa.head)
+        async let rb = repo.ensurePRRef(number: pb.number, head: pb.head)
+        let (a, b) = await (ra, rb)
+        guard let a, let b else {
+            conflictChecks[c.id] = ConflictCheck(outcome: .couldNotCheck("A branch isn't available locally and couldn't be fetched."), checkedAt: .now)
+            return
+        }
+        conflictChecks[c.id] = ConflictCheck(outcome: await repo.mergeConflicts(a, b), checkedAt: .now)
+    }
 
     func recomputeRisks() { for p in pullRequests { recomputeRisk(p.number) } }
 

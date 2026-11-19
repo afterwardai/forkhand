@@ -9,9 +9,11 @@ enum Snapshot {
     nonisolated(unsafe) static var active = false
     nonisolated(unsafe) static var owner: String?
     nonisolated(unsafe) static var file: String?
+    nonisolated(unsafe) static var view = ""
     nonisolated(unsafe) static var file2: String?
     static func run(repo: URL, out: String, width: CGFloat, height: CGFloat, view: String) async {
         active = true
+        Snapshot.view = view
         if let r = view.range(of: "="), !view.hasPrefix("inbox-fleet") { file = String(view[r.upperBound...]) }
         if view.hasPrefix("owners-") { owner = String(view.dropFirst(7)) }
         if view.hasPrefix("activity-") { owner = String(view.dropFirst(9)).replacingOccurrences(of: "_", with: " ") }
@@ -55,6 +57,7 @@ enum Snapshot {
         case "wtpane": wtPaneView(state)
         case "intentfx": intentFixture()
         case "riskfx": riskFixture()
+        case "settingsfx": settingsFixture(state)
         case "inboxfx": inboxFixture(state)
         case "wtreal": wtRealView(state)
         case let v where v.hasPrefix("inbox"): AnyView(InboxView())
@@ -62,7 +65,7 @@ enum Snapshot {
         case let v where v.hasPrefix("pull"): AnyView(PullPreviewView(dismiss: {}).environment(state))
         case "failure": failureView(worktreeCase: false)
         case "failure-wt": failureView(worktreeCase: true)
-        case "stacks": AnyView(StacksView())
+        case "stacks", "stacks-canvas": stacksFixture(state)
         case "owners", "owners-ann", "owners-cy": AnyView(OwnersView())
         default: AnyView(HistoryView())
         }
@@ -234,4 +237,75 @@ private func riskFixture() -> AnyView {
         RiskCard(number: 1)
         RiskCard(number: 2)
     }.padding(16).frame(width: 640).environment(st))
+}
+
+
+@MainActor
+private func settingsFixture(_ state: AppState) -> AnyView {
+    state.scanKind = .endpoint
+    state.availableModels = [ModelInfo(id: "liquid.auto", modality: "text", contextLength: 2_000_000, isRouter: true),
+                             ModelInfo(id: "liquid.free", modality: "text", contextLength: 2_000_000, isRouter: true),
+                             ModelInfo(id: "claude-sonnet-4-5", modality: "text", contextLength: 200000, creator: "Anthropic", providers: 1, regions: ["us"], outputPrice: 15.01, supportsTools: true),
+                             ModelInfo(id: "deepseek-v4.1-flash", modality: "text", contextLength: 1_048_576, creator: "DeepSeek", providers: 7, regions: ["global", "us"], outputPrice: 0.011, supportsTools: true),
+                             ModelInfo(id: "tiny-chat", modality: "text", contextLength: 32000, creator: "Acme", providers: 2, regions: ["eu"], outputPrice: 0.4, supportsTools: false),
+                             ModelInfo(id: "qwen3-coder", modality: "text", contextLength: 262144, creator: "Alibaba", providers: 4, regions: ["us", "eu"], outputPrice: 1.2, supportsTools: true)]
+    state.modelsFetchedAt = .now.addingTimeInterval(-90)
+    state.scanModel = "claude-sonnet-4-5"
+    return AnyView(SettingsView().environment(state).frame(width: 900, height: 1250))
+}
+
+
+/// Twenty-odd PRs with believable file lists: two stacks, a few loners, and overlaps of every severity.
+@MainActor
+private func stacksFixture(_ state: AppState) -> AnyView {
+    func pr(_ n: Int, _ head: String, base: String = "main", draft: Bool = false, review: PullRequest.Review = .required, checks: PullRequest.Checks = .passing, add: Int, del: Int, author: String) -> PullRequest {
+        PullRequest(number: n, title: "feat: \(head.replacingOccurrences(of: "-", with: " "))", head: head, base: base, author: author, isDraft: draft, review: review, checks: checks,
+                    url: URL(string: "https://github.com/o/r/pull/\(n)"), additions: add, deletions: del, updatedAt: .now.addingTimeInterval(-Double(n) * 3000))
+    }
+    func f(_ p: String, _ a: Int, _ d: Int = 0) -> PRFileStat { PRFileStat(path: p, additions: a, deletions: d) }
+    let prs = [
+        pr(3295, "auto-v9-class-facts", draft: true, add: 6378, del: 882, author: "ababkin"),
+        pr(3296, "auto-v9-direct-profiles", base: "auto-v9-class-facts", draft: true, add: 7248, del: 140, author: "ababkin"),
+        pr(3305, "auto-v9-contender-target", base: "auto-v9-direct-profiles", draft: true, add: 2997, del: 100, author: "ababkin"),
+        pr(3306, "auto-v9-constants", base: "auto-v9-contender-target", draft: true, add: 1760, del: 24, author: "ababkin"),
+        pr(3307, "auto-v9-band", base: "auto-v9-constants", draft: true, add: 2839, del: 72, author: "ababkin"),
+        pr(2570, "org-key-budget-gui", review: .approved, add: 202, del: 51, author: "tin"),
+        pr(2571, "org-rate-limit", base: "org-key-budget-gui", add: 292, del: 8, author: "tin"),
+        pr(2573, "org-rate-limit-gui", base: "org-rate-limit", add: 92, del: 15, author: "tin"),
+        pr(3243, "mcp-request-log", add: 640, del: 12, author: "alex"),
+        pr(3244, "buyer-reports", add: 707, del: 0, author: "alex"),
+        pr(3396, "move-mcp-server", checks: .failing, add: 287, del: 113, author: "tin"),
+        pr(3401, "model-market-gaps", add: 120, del: 30, author: "chung"),
+        pr(3425, "probe-discounts", add: 88, del: 4, author: "chung"),
+        pr(3454, "refused-buyer-range", add: 1351, del: 114, author: "alex"),
+        pr(3471, "provider-cap", review: .approved, add: 97, del: 19, author: "tin"),
+        pr(3473, "book-protocol", add: 446, del: 5, author: "tin"),
+        pr(3499, "router-feed", add: 506, del: 163, author: "ababkin"),
+        pr(3380, "bump-openai", add: 5, del: 5, author: "bot"),
+    ]
+    let files: [Int: [PRFileStat]] = [
+        3295: [f("rs/auto/src/facts.rs", 400, 40), f("rs/auto/src/lib.rs", 30), f("db/migrations/0188_class_facts.sql", 60)],
+        3296: [f("rs/auto/src/profiles.rs", 500), f("rs/auto/src/lib.rs", 20, 4)],
+        3305: [f("rs/auto/src/contender.rs", 300), f("rs/auto/src/lib.rs", 9)],
+        3306: [f("rs/auto/src/constants.rs", 90)], 3307: [f("rs/auto/src/band.rs", 240), f("rs/router/src/quote.rs", 60, 8)],
+        2570: [f("web/app/orgs/budget.tsx", 120, 30)], 2571: [f("rs/router/src/limits.rs", 160, 4), f("web/app/orgs/budget.tsx", 20)],
+        2573: [f("web/app/orgs/rate.tsx", 70)],
+        3243: [f("rs/mcp/src/log.rs", 400), f("rs/router/src/quote.rs", 30, 2), f("rs/router/src/limits.rs", 12)],
+        3244: [f("rs/analytics/src/buyers.rs", 600), f("rs/router/src/quote.rs", 15)],
+        3396: [f("rs/mcp/src/server.rs", 200, 100), f("rs/mcp/src/log.rs", 20, 6), f("Cargo.lock", 80, 70)],
+        3401: [f("web/app/models/gaps.tsx", 100, 20)], 3425: [f("rs/probe/src/discount.rs", 70)],
+        3454: [f("rs/router/src/quote.rs", 900, 90), f("rs/router/src/limits.rs", 200, 10), f("rs/router/src/refuse.rs", 140), f("Cargo.lock", 20, 10)],
+        3471: [f("rs/router/src/quote.rs", 60, 10), f("rs/node/src/limits.rs", 30)],
+        3473: [f("rs/book/src/lib.rs", 300), f("Cargo.lock", 40, 2)], 3499: [f("rs/router/src/feed.rs", 400, 100), f("rs/router/src/quote.rs", 300, 100)],
+        3380: [f("Cargo.lock", 5, 5)],
+    ]
+    state.pullRequests = prs
+    state.stacks = StackDetector.stacks(from: prs)
+    state.conflicts = ConflictRadar.compute(prs: prs, files: files)
+    for p in prs {
+        state.prRisks[p.number] = PRRiskScorer.score(.init(files: files[p.number] ?? [], history: FileHistory(), checks: p.checks, mergeable: .mergeable, isDraft: p.isDraft))
+    }
+    let verified = state.conflicts.first { $0.involves(3471) && $0.involves(3454) }
+    if let v = verified { state.conflictChecks[v.id] = ConflictCheck(outcome: .conflicts(["rs/router/src/quote.rs"])) }
+    return AnyView(StacksView().environment(state))
 }

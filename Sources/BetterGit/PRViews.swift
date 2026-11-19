@@ -16,11 +16,13 @@ struct PRBadges: View {
     var body: some View {
         HStack(spacing: 6) {
             if pr.isDraft { Pill(text: "Draft", color: Theme.faint) }
-            switch pr.review {
-            case .approved: Pill(text: "Approved", color: Theme.good)
-            case .changesRequested: Pill(text: "Changes requested", color: Theme.bad)
-            case .required: Pill(text: "Needs review", color: Theme.warn)
-            case .none: EmptyView()
+            else {
+                switch pr.review {
+                case .approved: Pill(text: "Approved", color: Theme.good)
+                case .changesRequested: Pill(text: "Changes requested", color: Theme.bad)
+                case .required: Pill(text: "Needs review", color: Theme.warn)
+                case .none: EmptyView()
+                }
             }
             switch pr.checks {
             case .passing: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good).help("Checks passing")
@@ -37,21 +39,42 @@ struct PRBadges: View {
 /// A stack reads like a branch of the commit graph: avatar nodes on one rail, newest PR on top,
 /// trunk as a hollow node at the bottom. The ring on each node carries the PR's status.
 struct StackCard: View {
+    @Environment(AppState.self) private var state
     let stack: PRStack
     var showAuthor = true
+
+    /// "3 draft · 5 need review · 2 may conflict": what the stack is waiting on.
+    private var summary: String {
+        let prs = stack.entries.map(\.pr)
+        var parts: [String] = []
+        let ready = prs.filter { !$0.isDraft && $0.review == .approved && $0.checks != .failing }.count
+        let draft = prs.filter(\.isDraft).count
+        let review = prs.filter { !$0.isDraft && ($0.review == .required || $0.review == .none) }.count
+        let blocked = prs.filter { !$0.isDraft && ($0.checks == .failing || $0.review == .changesRequested) }.count
+        if ready > 0 { parts.append("\(ready) ready") }
+        if review > 0 { parts.append("\(review) need review") }
+        if blocked > 0 { parts.append("\(blocked) blocked") }
+        if draft > 0 { parts.append("\(draft) draft") }
+        let clash = prs.filter { state.conflictCount(for: $0.number) > 0 }.count
+        if clash > 0 { parts.append("\(clash) may conflict") }
+        return parts.joined(separator: " · ")
+    }
 
     var body: some View {
         let ordered = Array(stack.entries.reversed())
         VStack(alignment: .leading, spacing: 0) {
             if stack.isStacked {
-                HStack {
-                    Text("Stack of \(stack.entries.count)").font(.callout.weight(.semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Stack of \(stack.entries.count)").font(.system(size: 14, weight: .semibold))
+                        Text(verbatim: summary).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    }
                     Spacer()
                     Text("+\(stack.additions)").foregroundStyle(Theme.good)
                     Text("−\(stack.deletions)").foregroundStyle(Theme.bad)
                 }
                 .font(.caption.monospacedDigit())
-                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
+                .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
             }
             ForEach(Array(ordered.enumerated()), id: \.element.id) { i, e in
                 StackRow(entry: e, isTop: i == 0, below: i + 1 < ordered.count ? ordered[i + 1] : nil,
@@ -73,10 +96,12 @@ struct StackRow: View {
     let all: [StackEntry]
     let showAuthor: Bool
     @Environment(\.openURL) private var openURL
+    @Environment(AppState.self) private var state
 
     var body: some View {
         let pr = entry.pr
         let color = statusColor(pr)
+        let clashes = state.conflictCount(for: pr.number)
         // Only name the parent when it isn't simply the PR drawn directly beneath.
         let parent = all.first { $0.pr.head == pr.base }
         let showParent = parent != nil && parent?.id != below?.id
@@ -108,6 +133,11 @@ struct StackRow: View {
                 }.font(.system(.caption, design: .monospaced))
             }
             Spacer(minLength: 8)
+            if clashes > 0 {
+                Label("\(clashes)", systemImage: "arrow.triangle.merge").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.warn)
+                    .help("May conflict with \(clashes) other open PR\(clashes == 1 ? "" : "s"). Open the Canvas to see which.")
+            }
+            RiskLabel(risk: state.prRisks[pr.number])
             PRBadges(pr: pr)
             HStack(spacing: 4) {
                 Text("+\(pr.additions)").foregroundStyle(Theme.good)
@@ -149,29 +179,79 @@ struct TrunkRow: View {
 
 struct StacksView: View {
     @Environment(AppState.self) private var state
-    @State private var onlyStacked = false
+    private enum Mode: String, CaseIterable { case stacks = "Stacks", canvas = "Canvas" }
+    private enum Filter: String, CaseIterable { case all = "All", stacked = "Stacked", conflicting = "Conflicting" }
+    @State private var mode: Mode = Snapshot.view == "stacks-canvas" ? .canvas : .stacks
+    @State private var filter: Filter = .all
+    @State private var minimum: ConflictSeverity = .low
+    @State private var showStackLines = true
+    @State private var selected: Int?
 
     var body: some View {
-        let shown = state.stacks.filter { !onlyStacked || $0.isStacked }
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Toggle("Stacked only", isOn: $onlyStacked).toggleStyle(.switch).controlSize(.small)
-                Spacer()
-                Text("\(state.pullRequests.count) open").foregroundStyle(Theme.dim)
-                Text("\(state.stacks.filter(\.isStacked).count) stacks").foregroundStyle(Theme.dim)
-            }
-            .font(.callout).padding(.horizontal, 16).padding(.vertical, 10)
+            toolbar
             Divider().overlay(Theme.line)
             if let e = state.prError {
                 PRErrorView(message: e)
-            } else if shown.isEmpty && !state.prLoading {
+            } else if state.stacks.isEmpty && !state.prLoading {
                 ContentUnavailableView("No open pull requests", systemImage: "tray",
                     description: Text("Open PRs on this repository appear here, grouped into stacks."))
+            } else if mode == .stacks {
+                let shown = state.stacks.filter {
+                    switch filter {
+                    case .all: true
+                    case .stacked: $0.isStacked
+                    case .conflicting: $0.entries.contains { state.conflictCount(for: $0.pr.number) > 0 }
+                    }
+                }
+                if shown.isEmpty { ContentUnavailableView("Nothing here", systemImage: "line.3.horizontal.decrease.circle",
+                                                           description: Text(filter == .conflicting ? "No stack has a PR that overlaps another." : "No stacks match.")) }
+                else { Scroller(spacing: 14) { ForEach(shown) { StackCard(stack: $0) } } }
             } else {
-                Scroller(spacing: 14) { ForEach(shown) { StackCard(stack: $0) } }
+                canvas
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var toolbar: some View {
+        let overlaps = state.conflicts.filter { !$0.realFiles.isEmpty && !state.isVerifiedClean($0) }.count
+        return HStack(spacing: 14) {
+            Picker("", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+            if mode == .stacks {
+                Picker("", selection: $filter) { ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 270)
+            } else {
+                Picker("", selection: $minimum) {
+                    Text("All overlaps").tag(ConflictSeverity.low); Text("Medium and up").tag(ConflictSeverity.medium); Text("High only").tag(ConflictSeverity.high)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 330)
+                Toggle("Stack lines", isOn: $showStackLines).toggleStyle(.switch).controlSize(.small)
+            }
+            Spacer()
+            if state.riskScanning {
+                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Reading files \(state.riskDone)/\(state.riskTotal)") }.foregroundStyle(Theme.faint)
+            }
+            Text("\(state.pullRequests.count) open").foregroundStyle(Theme.dim)
+            Text("\(state.stacks.filter(\.isStacked).count) stacks").foregroundStyle(Theme.dim)
+            Text("\(overlaps) overlap").foregroundStyle(overlaps > 0 ? Theme.warn : Theme.dim)
+        }
+        .font(.system(size: 13)).padding(.horizontal, 16).padding(.vertical, 9)
+    }
+
+    @ViewBuilder private var canvas: some View {
+        if state.conflicts.isEmpty && state.riskScanning {
+            VStack(spacing: 10) { ProgressView(); Text("Reading what each PR changes…").foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if state.conflicts.isEmpty {
+            ContentUnavailableView("No overlaps", systemImage: "checkmark.circle",
+                description: Text("No two open PRs change the same files, so none is likely to conflict."))
+        } else {
+            HStack(spacing: 0) {
+                ConflictCanvasView(minimum: minimum, showStacks: showStackLines, selected: $selected)
+                Rectangle().fill(Theme.line).frame(width: 1)
+                ConflictInspector(selected: $selected).frame(width: 340)
+            }
+        }
     }
 }
 

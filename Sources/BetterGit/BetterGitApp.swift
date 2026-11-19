@@ -47,6 +47,9 @@ struct BetterGitApp: App {
                     .keyboardShortcut("s", modifiers: [.command, .control])
                 Toggle("Use Gravatar for Commit Authors", isOn: $useGravatar)
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { state.section = .settings }.keyboardShortcut(",", modifiers: .command)
+            }
             CommandMenu("Go") {
                 ForEach(Array(Section.allCases.enumerated()), id: \.element) { i, sec in
                     Button(sec.rawValue) { state.section = sec }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)

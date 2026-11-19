@@ -24,5 +24,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
+# A stable signing identity keeps Keychain "Always Allow" across rebuilds; ad-hoc ("-") is a new identity every build.
+# Use the local identity when it exists (see README: it is created once), otherwise fall back to ad-hoc.
+if [ -z "${BG_SIGN_IDENTITY:-}" ] && security find-identity -v -p codesigning | grep -q "Better Git Local Signing"; then
+  BG_SIGN_IDENTITY="Better Git Local Signing"
+fi
+codesign --force --sign "${BG_SIGN_IDENTITY:--}" "$APP"
 echo "Built $APP"

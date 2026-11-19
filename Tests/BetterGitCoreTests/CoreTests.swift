@@ -1333,6 +1333,9 @@ final class AgentScanTests: XCTestCase {
         func err(_ s: String) -> AgentScanError? { do { _ = try AgentScanner.parse(s); return nil } catch let e as AgentScanError { return e } catch { return nil } }
         if case .notSignedIn? = err(#"{"is_error":true,"result":"Failed to authenticate: OAuth session expired"}"#) {} else { XCTFail("auth") }
         if case .failed? = err(#"{"is_error":true,"result":"budget exceeded"}"#) {} else { XCTFail("failed") }
+        if case .failed(let m)? = err(#"{"is_error":true,"result":"API Error: 400 no offer met the requirements; add architect to guardrail \"ZDR/US/EEA only\""}"#) {
+            XCTAssertTrue(m.contains("guardrail on your key"))
+        } else { XCTFail("guardrail") }
         if case .badOutput? = err("not json") {} else { XCTFail("bad") }
         if case .badOutput? = err(#"{"is_error":false,"result":"I could not parse this"}"#) {} else { XCTFail("prose") }
     }
@@ -1347,16 +1350,23 @@ final class AgentScanTests: XCTestCase {
     }
 
     func test_providerEnvironmentTargetsTheRouterWithoutLeakingTheKey() {
-        let p = ScanProvider(kind: .liquid, origin: "https://router.example", model: "architect.auto", apiKey: "lq_secret")
+        let p = ScanProvider(kind: .endpoint, origin: "https://router.example", model: "architect.auto", apiKey: "lq_secret")
         let e = p.environment
         XCTAssertEqual(e["ANTHROPIC_BASE_URL"], "https://router.example")
         XCTAssertEqual(e["ANTHROPIC_AUTH_TOKEN"], "lq_secret")
         XCTAssertEqual(e["ANTHROPIC_MODEL"], "cc.anthropic/architect.auto")
         XCTAssertEqual(e["ANTHROPIC_API_KEY"], "")
+        XCTAssertEqual(e["ANTHROPIC_CUSTOM_HEADERS"], "x-architect-retention: allowed")                      // retention is on by default: allowed
+        XCTAssertEqual(ScanProvider(kind: .endpoint, apiKey: "k", capUSD: 0.75).environment["ANTHROPIC_CUSTOM_HEADERS"],
+                       "x-architect-cap-usd: 0.75\nx-architect-retention: allowed")
+        XCTAssertEqual(ScanProvider(kind: .endpoint, apiKey: "k", capUSD: 0.5, retention: .none).environment["ANTHROPIC_CUSTOM_HEADERS"],
+                       "x-architect-cap-usd: 0.50\nx-architect-retention: none")
+        XCTAssertTrue(ScanProvider(kind: .endpoint, apiKey: "k", retention: .unset).environment["ANTHROPIC_CUSTOM_HEADERS"] == nil)
         XCTAssertEqual(p.modelFlag, "cc.anthropic/architect.auto")
         XCTAssertTrue(p.ready)
-        XCTAssertFalse(ScanProvider(kind: .liquid, apiKey: "").ready)
-        XCTAssertEqual(ScanProvider(kind: .liquid, model: "cc.anthropic/x", apiKey: "k").modelFlag, "cc.anthropic/x")
+        XCTAssertFalse(ScanProvider(kind: .endpoint, apiKey: "").ready)
+        XCTAssertEqual(ScanProvider(kind: .endpoint, model: "cc.anthropic/x", apiKey: "k").modelFlag, "cc.anthropic/x")
+        XCTAssertEqual(ScanProvider(kind: .endpoint, model: "gpt-5", apiKey: "k", modelPrefix: "").modelFlag, "gpt-5")
         let c = ScanProvider(kind: .claude)
         XCTAssertTrue(c.environment.isEmpty)
         XCTAssertTrue(c.ready)
@@ -1380,5 +1390,187 @@ final class AgentScanTests: XCTestCase {
         XCTAssertEqual(mig.withAgent(verdict("low")).tier, .high)               // a rule beats the agent
         let docs = PRRiskScorer.score(.init(files: [f("docs/a.md", 10)], history: FileHistory(), checks: .passing))!
         XCTAssertEqual(docs.withAgent(verdict("high")).tier, .high)             // the agent can raise freely
+    }
+}
+
+
+final class ModelCatalogTests: XCTestCase {
+    func test_urlIsBuiltFromAnyReasonableOrigin() {
+        for o in ["https://router.example", "https://router.example/", "https://router.example/v1", "https://router.example/v1/", "https://router.example/v1/models", "router.example"] {
+            XCTAssertEqual(ModelCatalog.modelsURL(for: o)?.absoluteString, "https://router.example/v1/models?limit=1000")
+        }
+        XCTAssertEqual(ModelCatalog.modelsURL(for: "http://localhost:11434/v1")?.absoluteString, "http://localhost:11434/v1/models?limit=1000")
+        XCTAssertEqual(ModelCatalog.modelsURL(for: "https://api.anthropic.com", after: "m1")?.absoluteString, "https://api.anthropic.com/v1/models?limit=1000&after_id=m1")
+        XCTAssertTrue(ModelCatalog.modelsURL(for: "") == nil)
+        XCTAssertTrue(ModelCatalog.modelsURL(for: "   ") == nil)
+    }
+
+    func test_parsesOpenAIShape() throws {
+        let json = #"{"object":"list","data":[{"id":"gpt-5","object":"model","owned_by":"openai"},{"id":"architect.auto","owned_by":"liquid"},{"id":""},{"nope":1}]}"#
+        let p = try ModelCatalog.parse(Data(json.utf8))
+        XCTAssertEqual(p.models.map(\.id), ["gpt-5", "architect.auto"])
+        XCTAssertEqual(p.models.first?.owner, "openai")
+        XCTAssertFalse(p.hasMore)
+    }
+
+    func test_parsesLiquidRouterShape() throws {
+        let json = #"{"data":[{"id":"claude-sonnet-4-5","owned_by":"liquid","modality":"text","context_length":200000,"match_type":"exact","auto":{"models":["x"]}},{"id":"liquid.auto","modality":"text","match_type":"router"},{"id":"flux-pro","modality":"image","match_type":"exact"}]}"#
+        let p = try ModelCatalog.parse(Data(json.utf8))
+        XCTAssertEqual(p.models.map(\.id), ["claude-sonnet-4-5", "liquid.auto", "flux-pro"])
+        XCTAssertEqual(p.models[0].contextLength, 200000)
+        XCTAssertTrue(p.models[1].isRouter)
+        XCTAssertTrue(p.models[0].isText)
+        XCTAssertFalse(p.models[2].isText)
+        XCTAssertTrue(ModelInfo(id: "plain").isText)            // no modality given: assume text
+    }
+
+    func test_exchangeCatalogJoinsCreatorProvidersAndPrice() throws {
+        XCTAssertEqual(ModelCatalog.exchangeURL(for: "https://router.example/v1/models")?.absoluteString, "https://router.example/v1/exchange/models")
+        let ex = #"[{"model":"claude-sonnet-4-5","creator":"anthropic","creator_name":"Anthropic","providers":3,"offer_count":5,"regions":["us","eu"],"max_input_tokens":200000,"capabilities":[{"id":"text"},{"id":"tools"}],"rate_generation_usd_per_mtok":{"min":12.5,"max":15}},{"model":"flux-pro","kind":"image_generation","providers":1,"offer_count":1,"regions":[],"capabilities":[{"id":"text"}]},{"model":"tiny","providers":1,"offer_count":1,"regions":["us"],"capabilities":[{"id":"text"}]}]"#
+        let rows = try ModelCatalog.parseExchange(Data(ex.utf8))
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows[0].creator, "Anthropic")
+        XCTAssertEqual(rows[0].providers, 3)
+        XCTAssertEqual(rows[0].outputPrice, 12.5)
+        XCTAssertEqual(rows[0].supportsTools, true)
+        XCTAssertEqual(rows[2].supportsTools, false)                         // capabilities listed, no tools
+        XCTAssertEqual(rows[1].modality, "image")
+        let list = [ModelInfo(id: "liquid.auto", modality: "text", isRouter: true), ModelInfo(id: "claude-sonnet-4-5", modality: "text")]
+        let merged = ModelCatalog.merge(list, exchange: rows)
+        XCTAssertEqual(merged.map(\.id), ["liquid.auto", "claude-sonnet-4-5", "flux-pro", "tiny"])   // router kept; exchange-only models added
+        XCTAssertEqual(merged[1].providers, 3)
+        XCTAssertTrue(merged[0].providers == nil)
+        XCTAssertTrue(merged[0].isRouter)
+        XCTAssertTrue((try? ModelCatalog.parseExchange(Data(#"{"x":1}"#.utf8))) == nil)
+    }
+
+    func test_parsesAnthropicShapeWithPagination() throws {
+        let json = #"{"data":[{"type":"model","id":"claude-sonnet-5-5","display_name":"Claude Sonnet 5.5"}],"has_more":true,"last_id":"claude-sonnet-5-5"}"#
+        let p = try ModelCatalog.parse(Data(json.utf8))
+        XCTAssertEqual(p.models.first?.title, "Claude Sonnet 5.5")
+        XCTAssertTrue(p.hasMore)
+        XCTAssertEqual(p.lastID, "claude-sonnet-5-5")
+        XCTAssertEqual(ModelInfo(id: "x").title, "x")
+    }
+
+    func test_parsesNameKeyedShape() throws {
+        let p = try ModelCatalog.parse(Data(#"{"models":[{"name":"llama3"}]}"#.utf8))
+        XCTAssertEqual(p.models.map(\.id), ["llama3"])
+    }
+
+    func test_rejectsAnswersThatAreNotModelLists() {
+        for bad in ["not json", "[]", #"{"error":"nope"}"#, #"{"data":"x"}"#] {
+            var failed = false
+            do { _ = try ModelCatalog.parse(Data(bad.utf8)) } catch { failed = true }
+            XCTAssertTrue(failed)
+        }
+    }
+
+    func test_requestSendsBothAuthStyles() {
+        let r = ModelCatalog.request(url: URL(string: "https://x/v1/models")!, apiKey: "k1")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer k1")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "x-api-key"), "k1")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+        XCTAssertTrue(ModelCatalog.request(url: URL(string: "https://x/v1/models")!, apiKey: "").value(forHTTPHeaderField: "Authorization") == nil)
+    }
+}
+
+
+final class ConflictRadarTests: XCTestCase {
+    private func pr(_ n: Int, head: String, base: String = "main") -> PullRequest {
+        PullRequest(number: n, title: "t\(n)", head: head, base: base, author: "a")
+    }
+    private func f(_ p: String, _ a: Int, _ d: Int = 0) -> PRFileStat { PRFileStat(path: p, additions: a, deletions: d) }
+
+    func test_prsThatShareFilesAreFlagged() {
+        let prs = [pr(1, head: "a"), pr(2, head: "b"), pr(3, head: "c")]
+        let files = [1: [f("rs/x.rs", 40), f("rs/y.rs", 5)], 2: [f("rs/x.rs", 10, 10)], 3: [f("web/z.ts", 9)]]
+        let r = ConflictRadar.compute(prs: prs, files: files)
+        XCTAssertEqual(r.count, 1)
+        XCTAssertEqual(r[0].id, "1-2")
+        XCTAssertEqual(r[0].files.map(\.path), ["rs/x.rs"])
+        XCTAssertEqual(r[0].files[0].weight, 20)                  // the smaller of 40 and 20
+        XCTAssertEqual(r[0].severity, .low)
+        XCTAssertEqual(r[0].other(than: 1), 2)
+        XCTAssertTrue(r[0].involves(2) && !r[0].involves(3))
+    }
+
+    func test_aPRAndThePRsItIsStackedOnAreNotCompared() {
+        let prs = [pr(1, head: "a"), pr(2, head: "b", base: "a"), pr(3, head: "c", base: "b"), pr(4, head: "d", base: "a")]
+        let shared = [f("rs/x.rs", 50)]
+        let r = ConflictRadar.compute(prs: prs, files: [1: shared, 2: shared, 3: shared, 4: shared])
+        // 1-2, 1-3, 2-3 are lineage; 4 and 2 are siblings on the same parent, and 4 and 3 are unrelated branches of it.
+        XCTAssertEqual(Set(r.map(\.id)), ["2-4", "3-4"])
+    }
+
+    func test_severityFollowsWhatIsSharedAndHowMuch() {
+        func sev(_ files: [SharedFile]) -> ConflictSeverity { ConflictRadar.severity(of: files) }
+        func sf(_ p: String, _ w: Int, gen: Bool = false) -> SharedFile { SharedFile(path: p, churnA: w, churnB: w, generated: gen) }
+        XCTAssertEqual(sev([sf("Cargo.lock", 900, gen: true)]), .low)          // lockfile only
+        XCTAssertEqual(sev([sf("rs/a.rs", 5)]), .low)
+        XCTAssertEqual(sev([sf("rs/a.rs", 40)]), .medium)
+        XCTAssertEqual(sev([sf("rs/a.rs", 5), sf("rs/b.rs", 5)]), .medium)
+        XCTAssertEqual(sev([sf("rs/a.rs", 250)]), .high)
+        XCTAssertEqual(sev((0..<4).map { sf("rs/f\($0).rs", 3) }), .high)
+        XCTAssertEqual(sev([sf("db/migrations/0042.sql", 2)]), .high)           // a migration is always serious
+    }
+
+    func test_prsWithoutAFileListAreSkippedNotAssumedClean() {
+        let prs = [pr(1, head: "a"), pr(2, head: "b")]
+        XCTAssertEqual(ConflictRadar.compute(prs: prs, files: [1: [f("x", 9)]]).count, 0)
+    }
+
+    func test_layoutIsDeterministicBoundedAndKeepsStacksTogether() {
+        let nodes = Array(1...12)
+        var edges: [GraphEdge] = (1..<5).map { GraphEdge(a: $0, b: $0 + 1, kind: .stack, strength: 1) }          // a stack of five
+        edges += [GraphEdge(a: 8, b: 9, kind: .conflict, strength: 0.9), GraphEdge(a: 3, b: 10, kind: .conflict, strength: 0.4)]
+        let a = ConflictLayout.layout(nodes: nodes, edges: edges), b = ConflictLayout.layout(nodes: nodes, edges: edges)
+        XCTAssertEqual(a, b)
+        for (_, p) in a { XCTAssertTrue(p.x >= -0.001 && p.x <= 1.001 && p.y >= -0.001 && p.y <= 1.001) }
+        func d(_ x: Int, _ y: Int) -> Double { let p = a[x]!, q = a[y]!; return ((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y)).squareRoot() }
+        XCTAssertTrue(d(1, 2) < d(1, 12))                                                                          // stack neighbours sit closer than strangers
+        XCTAssertTrue(d(8, 9) < d(8, 12))
+        var seen = Set<String>()
+        for (_, p) in a { XCTAssertTrue(seen.insert("\(Int(p.x * 1000))-\(Int(p.y * 1000))").inserted) }          // nothing sits on top of anything
+        XCTAssertEqual(ConflictLayout.layout(nodes: [], edges: []).count, 0)
+        XCTAssertEqual(ConflictLayout.layout(nodes: [7], edges: [])[7], Vec2(0.5, 0.5))
+    }
+
+    func test_conflictedPathsAreReadFromMergeTreeOutput() {
+        XCTAssertEqual(GitRepository.parseConflictedPaths("4f2a9c\nrs/a.rs\nrs/b.rs\n\nAuto-merging rs/a.rs\n"), ["rs/a.rs", "rs/b.rs"])
+        XCTAssertEqual(GitRepository.parseConflictedPaths("4f2a9c\n"), [])
+    }
+
+    private func sh(_ dir: URL, _ args: [String]) {
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/git"); p.arguments = args; p.currentDirectoryURL = dir
+        p.standardOutput = Pipe(); p.standardError = Pipe(); try! p.run(); p.waitUntilExit()
+        XCTAssertEqual(Int(p.terminationStatus), 0)
+    }
+
+    func test_realMergeSeparatesCleanFromConflicting() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bg-mt-" + UUID().uuidString)
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        sh(dir, ["init", "-q", "-b", "main"]); sh(dir, ["config", "user.email", "t@x.io"]); sh(dir, ["config", "user.name", "T"])
+        let lines = (1...30).map { "line \($0)" }.joined(separator: "\n") + "\n"
+        try! lines.write(to: dir.appendingPathComponent("shared.txt"), atomically: true, encoding: .utf8)
+        sh(dir, ["add", "-A"]); sh(dir, ["commit", "-q", "-m", "base"])
+        func branch(_ name: String, edit: (String) -> String) {
+            sh(dir, ["checkout", "-q", "-b", name, "main"])
+            try! edit(lines).write(to: dir.appendingPathComponent("shared.txt"), atomically: true, encoding: .utf8)
+            sh(dir, ["commit", "-q", "-am", name])
+        }
+        branch("top") { $0.replacingOccurrences(of: "line 2\n", with: "line 2 changed by top\n") }
+        branch("bottom") { $0.replacingOccurrences(of: "line 29\n", with: "line 29 changed by bottom\n") }     // same file, far apart: merges cleanly
+        branch("clash") { $0.replacingOccurrences(of: "line 2\n", with: "line 2 changed by clash\n") }          // same line as top
+        let repo = GitRepository(url: dir)
+        func check(_ a: String, _ b: String) -> ConflictCheck.Outcome {
+            var out: ConflictCheck.Outcome = .couldNotCheck("not run")
+            let sem = DispatchSemaphore(value: 0)
+            Task { out = await repo.mergeConflicts(a, b); sem.signal() }
+            sem.wait(); return out
+        }
+        XCTAssertEqual(check("top", "bottom"), .clean)
+        XCTAssertEqual(check("top", "clash"), .conflicts(["shared.txt"]))
+        if case .couldNotCheck = check("top", "no-such-branch") {} else { XCTFail("unknown ref") }
     }
 }

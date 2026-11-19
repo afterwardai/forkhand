@@ -41,7 +41,9 @@ struct RootView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if state.repo == nil {
+        if state.section == .settings {
+            SettingsView()
+        } else if state.repo == nil {
             ContentUnavailableView {
                 Label("Open a repository", systemImage: "folder.badge.plus")
             } description: {
@@ -58,6 +60,7 @@ struct RootView: View {
             case .owners: OwnersView()
             case .agents: AgentsView()
             case .activity: ActivityView()
+            case .settings: SettingsView()
             }
         }
     }
@@ -82,7 +85,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             filterField.padding(.horizontal, 10).padding(.vertical, 10)
             SnapScroll(spacing: 1) {
-                ForEach(Section.allCases) { navRow($0) }
+                ForEach(Section.allCases.filter { $0 != .settings }) { navRow($0) }
                 divider
 
                 sectionHeader("Local", count: locals.count, open: $localOpen)
@@ -98,6 +101,8 @@ struct SidebarView: View {
                     }
                 }
             }
+            Rectangle().fill(Theme.lineMuted).frame(height: 1)
+            navRow(.settings).padding(.vertical, 4)
         }
     }
 

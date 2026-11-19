@@ -66,7 +66,7 @@ public enum AgentScanError: Error, LocalizedError {
     case noKey, notSignedIn, notInstalled, failed(String), badOutput(String), timedOut
     public var errorDescription: String? {
         switch self {
-        case .noKey: "Add your Liquid Inference API key to scan with it."
+        case .noKey: "Add an API key and model in Settings to scan with an agent."
         case .notSignedIn: "The scanner couldn't authenticate. Check the API key in the scan settings, or run `claude` in a terminal to sign in."
         case .notInstalled: "The Claude CLI wasn't found. Install Claude Code to scan with an agent."
         case .failed(let m): "The scan failed: \(m)"
@@ -81,32 +81,51 @@ public enum AgentScanError: Error, LocalizedError {
 /// find callers and tests but cannot run commands, edit files or reach the network. The diff is told to be treated as data.
 /// Where the scanning agent's model calls go. Claude Code is the agent either way; only its endpoint and credentials change.
 public struct ScanProvider: Sendable, Equatable {
-    public enum Kind: String, Sendable, CaseIterable { case liquid = "Liquid Inference", claude = "Claude account" }
+    public enum Kind: String, Sendable, CaseIterable { case endpoint = "API endpoint", claude = "Claude account" }
     public var kind: Kind
-    public var origin: String           // Liquid Inference router, without /v1
-    public var model: String            // raw model name; the router wants the `cc.anthropic/` prefix for Claude Code
+    public var origin: String           // an Anthropic-compatible base URL, without /v1
+    public var model: String            // the model's name as the endpoint lists it
     public var apiKey: String
+    /// Added to the model name when it doesn't already start with it. Liquid Inference routes Claude Code by `cc.anthropic/<model>`.
+    public var modelPrefix: String
+    /// A per-request spend cap sent as `x-architect-cap-usd` (an exchange header). Nil sends none.
+    public var capUSD: Double?
+    public var retention: Retention
+
+    /// The exchange's data rule, sent as `x-architect-retention`.
+    /// `allowed`: any provider may take the request (no zero-retention requirement). `none`: only providers that promise not to keep it.
+    /// `unset`: send nothing, so the key's own defaults apply. A guardrail or preset on the key can make the rule stricter, never weaker.
+    public enum Retention: String, Sendable, CaseIterable { case allowed, none, unset }
 
     public static let defaultOrigin = "https://router.inference.ai.exchange"
-    public static let defaultModel = "architect.auto"
+    public static let defaultModel = "liquid.auto"
+    public static let defaultPrefix = "cc.anthropic/"
 
-    public init(kind: Kind = .liquid, origin: String = defaultOrigin, model: String = defaultModel, apiKey: String = "") {
-        self.kind = kind; self.origin = origin; self.model = model; self.apiKey = apiKey
+    public init(kind: Kind = .endpoint, origin: String = defaultOrigin, model: String = defaultModel, apiKey: String = "", modelPrefix: String = defaultPrefix, capUSD: Double? = nil, retention: Retention = .allowed) {
+        self.kind = kind; self.origin = origin; self.model = model; self.apiKey = apiKey; self.modelPrefix = modelPrefix; self.capUSD = capUSD; self.retention = retention
     }
+
+    public var fullModel: String { modelPrefix.isEmpty || model.hasPrefix(modelPrefix) ? model : modelPrefix + model }
 
     /// Environment for the `claude` process, mirroring recipes/claude-code.toml. Nothing here is passed on the command line,
     /// so the key never appears in a process listing.
     public var environment: [String: String] {
-        guard kind == .liquid else { return [:] }
-        let m = model.hasPrefix("cc.anthropic/") ? model : "cc.anthropic/" + model
-        return ["ANTHROPIC_BASE_URL": origin, "ANTHROPIC_AUTH_TOKEN": apiKey, "ANTHROPIC_MODEL": m,
+        guard kind == .endpoint else { return [:] }
+        let m = fullModel
+        var env = ["ANTHROPIC_BASE_URL": origin, "ANTHROPIC_AUTH_TOKEN": apiKey, "ANTHROPIC_MODEL": m,
                 "ANTHROPIC_DEFAULT_SONNET_MODEL": m, "ANTHROPIC_DEFAULT_HAIKU_MODEL": m, "ANTHROPIC_DEFAULT_OPUS_MODEL": m,
                 "CLAUDE_CODE_SUBAGENT_MODEL": m, "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
-                "CLAUDE_CODE_ATTRIBUTION_HEADER": "0", "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "8000",
+                "CLAUDE_CODE_ATTRIBUTION_HEADER": "0", "CLAUDE_CODE_AUTO_MODE_SERVER": "0", "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "16384",
                 "ANTHROPIC_API_KEY": ""]     // an API key in the user's own environment must not override the router's token
+        // Claude Code can't send the `exchange` object, so rules go in custom headers, one per line.
+        var headers: [String] = []
+        if let cap = capUSD, cap > 0 { headers.append(String(format: "x-architect-cap-usd: %.2f", cap)) }
+        if retention != .unset { headers.append("x-architect-retention: \(retention.rawValue)") }
+        if !headers.isEmpty { env["ANTHROPIC_CUSTOM_HEADERS"] = headers.joined(separator: "\n") }
+        return env
     }
-    public var modelFlag: String { kind == .liquid ? (model.hasPrefix("cc.anthropic/") ? model : "cc.anthropic/" + model) : "sonnet" }
-    public var ready: Bool { kind == .claude || !apiKey.isEmpty }
+    public var modelFlag: String { kind == .endpoint ? fullModel : "sonnet" }
+    public var ready: Bool { kind == .claude || (!apiKey.isEmpty && !model.isEmpty) }
 }
 
 public enum AgentScanner {
@@ -152,6 +171,9 @@ public enum AgentScanner {
         if root["is_error"] as? Bool == true {
             let low = result.lowercased()
             if low.contains("authenticate") || low.contains("login") || low.contains("oauth") || low.contains("api key") || low.contains("401") || low.contains("unauthorized") { throw AgentScanError.notSignedIn }
+            if low.contains("no offer met") || low.contains("guardrail") {
+                throw AgentScanError.failed(String(result.prefix(240)) + " A guardrail on your key can require zero-retention providers, and a request can't loosen it. Relax the guardrail in the console, or pick another model.")
+            }
             throw AgentScanError.failed(String(result.prefix(200)))
         }
         var payload: Data?
