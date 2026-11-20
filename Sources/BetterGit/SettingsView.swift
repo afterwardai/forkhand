@@ -15,14 +15,15 @@ struct SettingsView: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Settings").font(.system(size: 22, weight: .semibold))
-                    Text("Agents").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                    Text("Settings").font(.scaled(size: 22, weight: .semibold))
+                    Text("Agents").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
                 }
+                appearance
                 provider
                 if state.scanKind == .endpoint { endpoint; modelPicker }
                 scanning
                 Text("Keys are kept in your Keychain. Diffs are redacted for secrets before an agent sees them, and agents get read-only tools.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                    .font(.scaled(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
             }
             .padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
         }
@@ -36,6 +37,20 @@ struct SettingsView: View {
 
     // MARK: sections
 
+    private var appearance: some View {
+        @Bindable var s = state
+        return Box(title: "Appearance") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Text("Text size").font(Theme.Font.bodyStrong)
+                    SegmentedTabs(items: [(0.95, "Small"), (1.08, "Default"), (1.2, "Large"), (1.32, "Largest")], selection: Binding(
+                        get: { [0.95, 1.08, 1.2, 1.32].min { abs($0 - s.textScale) < abs($1 - s.textScale) } ?? 1.08 }, set: { s.textScale = $0 }))
+                }
+                Text("Applies to the whole app. Paths, numbers and code stay in a fixed-width font.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
+            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private var provider: some View {
         @Bindable var s = state
         return Box(title: "Where agents run") {
@@ -46,7 +61,7 @@ struct SettingsView: View {
                 Text(state.scanKind == .endpoint
                      ? "Claude Code runs against any Anthropic- or OpenAI-compatible endpoint you point it at: your own router, a hosted API, or a local server."
                      : "Uses the account the `claude` command is signed in to. Run `claude` in a terminal to sign in.")
-                    .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -87,15 +102,15 @@ struct SettingsView: View {
                         Text("Zero retention only").tag(ScanProvider.Retention.none)
                         Text("Don't send").tag(ScanProvider.Retention.unset)
                     }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420)
-                    Text(retentionNote).font(.system(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                    Text(retentionNote).font(.scaled(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
                 }
                 DisclosureGroup("Advanced") {
                     field("Model id prefix") {
                         TextField("cc.anthropic/", text: $s.scanModelPrefix).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
                     }.padding(.top, 8)
                     Text("Added in front of the chosen model when the endpoint routes Claude Code by prefixed ids. Leave empty for Anthropic, OpenAI and most local servers.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
-                }.font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                        .font(.scaled(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                }.font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -110,10 +125,10 @@ struct SettingsView: View {
 
     @ViewBuilder private var status: some View {
         if let e = state.modelsError {
-            Label(e, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Theme.warn).labelStyle(.titleAndIcon)
+            Label(e, systemImage: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warn).labelStyle(.titleAndIcon)
         } else if !state.availableModels.isEmpty {
             let when = state.modelsFetchedAt.map { " · " + $0.formatted(.relative(presentation: .named)) } ?? " · saved list"
-            Label("\(state.availableModels.count) models\(when)", systemImage: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.dim)
+            Label("\(state.availableModels.count) models\(when)", systemImage: "checkmark.circle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
         }
     }
 
@@ -130,12 +145,12 @@ struct SettingsView: View {
                 }
                 if all.isEmpty {
                     Text("Connect to the endpoint to pick from its model list, or type a model id above.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                        .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                 } else {
                     HStack(spacing: 10) {
                         HStack(spacing: 6) {
-                            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Theme.faint)
-                            TextField("Filter models", text: $filter).textFieldStyle(.plain).font(.system(size: 13))
+                            Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
+                            TextField("Filter models", text: $filter).textFieldStyle(.plain).font(.scaled(size: 13))
                         }
                         .padding(.horizontal, 10).frame(height: 30)
                         .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
@@ -147,7 +162,7 @@ struct SettingsView: View {
                     modelList(shown)
                 }
                 if state.scanKind == .endpoint, state.scanProvider.fullModel != state.scanModel {
-                    Text(verbatim: "Sent to the endpoint as \(state.scanProvider.fullModel)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.faint)
+                    Text(verbatim: "Sent to the endpoint as \(state.scanProvider.fullModel)").font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.faint)
                 }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -155,7 +170,7 @@ struct SettingsView: View {
 
     @ViewBuilder private func modelList(_ models: [ModelInfo]) -> some View {
         if models.isEmpty {
-            Text("No model matches.").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+            Text("No model matches.").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
         } else if Snapshot.active {
             VStack(spacing: 0) { modelRows(Array(models.prefix(7))) }
                 .clipShape(RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.lineMuted))
@@ -171,18 +186,18 @@ struct SettingsView: View {
             let on = m.id == state.scanModel
             Button { state.scanModel = m.id } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.system(size: 13)).foregroundStyle(on ? Theme.accent : Theme.faint)
+                    Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.scaled(size: 13)).foregroundStyle(on ? Theme.accent : Theme.faint)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: m.title).font(.system(size: 13, weight: on ? .semibold : .regular)).foregroundStyle(Theme.text).lineLimit(1)
-                        if let sub = Self.subtitle(m) { Text(verbatim: sub).font(.system(size: 11.5)).foregroundStyle(Theme.faint).lineLimit(1) }
+                        Text(verbatim: m.title).font(.scaled(size: 13, weight: on ? .semibold : .regular)).foregroundStyle(Theme.text).lineLimit(1)
+                        if let sub = Self.subtitle(m) { Text(verbatim: sub).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).lineLimit(1) }
                     }
                     Spacer(minLength: 8)
-                    if m.isRouter { Text("picks for you").font(.system(size: 11.5)).foregroundStyle(Theme.accent) }
-                    if m.supportsTools == false { Text("no tools").font(.system(size: 11.5)).foregroundStyle(Theme.warn).help("This model doesn't list tool use, which an agent needs.") }
-                    if let n = m.providers { Text(verbatim: "\(n) provider\(n == 1 ? "" : "s")").font(.system(size: 11.5)).foregroundStyle(Theme.faint).frame(minWidth: 70, alignment: .trailing) }
-                    if let p = m.outputPrice { Text(verbatim: String(format: p < 0.1 ? "$%.3f/M" : "$%.2f/M", p)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(minWidth: 58, alignment: .trailing).help("Cheapest live offer, per million generated tokens") }
-                    if let c = m.contextLength { Text(verbatim: Self.tokens(c)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(minWidth: 44, alignment: .trailing) }
-                    if m.modality != nil, m.modality != "text" { Text(verbatim: m.modality ?? "").font(.system(size: 11.5)).foregroundStyle(Theme.faint) }
+                    if m.isRouter { Text("picks for you").font(.scaled(size: 11.5)).foregroundStyle(Theme.accent) }
+                    if m.supportsTools == false { Text("no tools").font(.scaled(size: 11.5)).foregroundStyle(Theme.warn).help("This model doesn't list tool use, which an agent needs.") }
+                    if let n = m.providers { Text(verbatim: "\(n) provider\(n == 1 ? "" : "s")").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).frame(minWidth: 70, alignment: .trailing) }
+                    if let p = m.outputPrice { Text(verbatim: String(format: p < 0.1 ? "$%.3f/M" : "$%.2f/M", p)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(minWidth: 58, alignment: .trailing).help("Cheapest live offer, per million generated tokens") }
+                    if let c = m.contextLength { Text(verbatim: Self.tokens(c)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(minWidth: 44, alignment: .trailing) }
+                    if m.modality != nil, m.modality != "text" { Text(verbatim: m.modality ?? "").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
                 }
                 .padding(.horizontal, 10).frame(height: Self.subtitle(m) != nil ? 40 : 32).frame(maxWidth: .infinity, alignment: .leading)
                 .background(on ? Theme.rowSelected : Color.clear).contentShape(Rectangle())
@@ -195,13 +210,13 @@ struct SettingsView: View {
         return Box(title: "PR scanning") {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("Scan open PRs with an agent in the background", isOn: $s.agentScanEnabled).toggleStyle(.switch)
-                    .font(.system(size: 13))
+                    .font(.scaled(size: 13))
                 stepper("Newest PRs scanned automatically", value: $s.agentScanLimit, range: 1...40, step: 1, format: { "\($0)" })
                 stepper("Spend limit per scan", value: Binding(get: { Int((state.agentScanBudget * 100).rounded()) }, set: { state.agentScanBudget = Double($0) / 100 }),
                         range: 10...500, step: 25, format: { String(format: "$%.2f", Double($0) / 100) })
                 stepper("Time limit per scan", value: $s.agentScanTimeoutMinutes, range: 1...30, step: 1, format: { "\($0) min" })
                 if state.agentSpend > 0 {
-                    Text(verbatim: String(format: "$%.2f spent this session", state.agentSpend)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
+                    Text(verbatim: String(format: "$%.2f spent this session", state.agentSpend)).font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
                 }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -211,16 +226,16 @@ struct SettingsView: View {
 
     private func field<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.dim)
+            Text(label).font(.scaled(size: 12, weight: .medium)).foregroundStyle(Theme.dim)
             content()
         }
     }
 
     private func stepper(_ title: String, value: Binding<Int>, range: ClosedRange<Int>, step: Int, format: @escaping (Int) -> String) -> some View {
         HStack {
-            Text(title).font(.system(size: 13))
+            Text(title).font(.scaled(size: 13))
             Spacer(minLength: 12)
-            Text(verbatim: format(value.wrappedValue)).font(.system(size: 13).monospacedDigit()).foregroundStyle(Theme.dim).frame(minWidth: 56, alignment: .trailing)
+            Text(verbatim: format(value.wrappedValue)).font(.scaled(size: 13).monospacedDigit()).foregroundStyle(Theme.dim).frame(minWidth: 56, alignment: .trailing)
             Stepper("", value: value, in: range, step: step).labelsHidden()
         }
     }

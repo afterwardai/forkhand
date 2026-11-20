@@ -5,15 +5,22 @@ import BetterGitCore
 /// the panels inside all share it equally, and scroll sideways once splitting it would make them narrower than `minPanel`.
 struct DrawerStack: View {
     @Environment(AppState.self) private var state
+    @AppStorage("sidebarVisible") private var sidebarVisible = true
+    @AppStorage("sidebarWidth") private var sidebarWidth = 250.0
     static let minPanel: CGFloat = 420
     static let autoPanel: CGFloat = 520
+
+    /// How wide the whole drawer is, and the most it may be. Docked, the page keeps room for its sidebar and a usable list; floating, only a strip.
+    static func layout(width: CGFloat, panels: Int, wanted: Double?, docked: Bool, sidebar: CGFloat) -> (total: CGFloat, avail: CGFloat) {
+        let n = CGFloat(max(panels, 1))
+        let avail = max(docked ? width - sidebar - 340 : width - 48, minPanel)
+        return (min(max(wanted.map { CGFloat($0) } ?? n * autoPanel, minPanel), avail), avail)
+    }
 
     var body: some View {
         GeometryReader { geo in
             let n = max(state.drawers.count, 1)
-            let avail = max(geo.size.width - 48, Self.minPanel)             // always leave a strip of the page visible
-            let wanted = state.drawerTotal.map { CGFloat($0) } ?? CGFloat(n) * Self.autoPanel
-            let total = min(max(wanted, Self.minPanel), avail)
+            let (total, avail) = Self.layout(width: geo.size.width, panels: n, wanted: state.drawerTotal, docked: state.drawerDocked, sidebar: sidebarVisible ? CGFloat(sidebarWidth) : 0)
             let panelW = max(Self.minPanel, (total / CGFloat(n)).rounded(.down))
             let scrolls = panelW * CGFloat(n) > total + 0.5
             let panes = HStack(spacing: 0) {
@@ -36,10 +43,10 @@ struct DrawerStack: View {
             .frame(width: total, height: geo.size.height)
             .background(Theme.background)
             .overlay(alignment: .leading) { EdgeHandle(total: total, avail: avail) }
-            .shadow(color: .black.opacity(0.55), radius: 24, x: -8)
+            .shadow(color: .black.opacity(state.drawerDocked ? 0.25 : 0.55), radius: state.drawerDocked ? 10 : 24, x: -8)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .trailing)
         }
-        .allowsHitTesting(!state.drawers.isEmpty)
+        .allowsHitTesting(!state.drawers.isEmpty && !state.drawerHidden)
     }
 }
 
@@ -95,6 +102,12 @@ struct DrawerClose: View {
     var body: some View {
         let b = IconButton(symbol: "xmark", help: isLast ? "Close (Esc)" : "Close this panel") { state.closeDrawer(id) }
         HStack(spacing: 6) {
+            if isLast {
+                IconButton(symbol: state.drawerDocked ? "rectangle.on.rectangle" : "sidebar.right", help: state.drawerDocked ? "Float over the page (⇧⌘\\)" : "Dock beside the page (⇧⌘\\)") {
+                    withAnimation(.snappy(duration: 0.22)) { state.drawerDocked.toggle() }
+                }
+                IconButton(symbol: "eye.slash", help: "Hide the drawer, keep its panels (⌘\\)") { state.toggleDrawer() }
+            }
             if isLast && state.drawers.count > 1 {
                 IconButton(symbol: "rectangle.stack.badge.minus", help: "Close all \(state.drawers.count) panels") { state.closeAllDrawers() }
             }
@@ -115,7 +128,7 @@ struct RunDrawer: View {
         let live = state.jobRun(run.id) ?? run
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: live.icon).font(.system(size: 13)).foregroundStyle(Theme.agent)
+                Image(systemName: live.icon).font(.scaled(size: 13)).foregroundStyle(Theme.agent)
                 Text(live.label).font(Theme.Font.bodyStrong).lineLimit(1)
                 switch live.status {
                 case .running: Chip(text: "Running", tone: .agent, dot: true)
@@ -124,7 +137,7 @@ struct RunDrawer: View {
                 case .queued: Chip(text: "Queued", tone: .neutral)
                 case .awaitingApproval: Chip(text: "Needs approval", tone: .warn, dot: true)
                 }
-                if let p = live.posts.last, let k = PostKind(rawValue: p.kind) { Chip(text: k.label, tone: .good, icon: k.icon) }
+                if let p = live.posts.last { PostChip(post: p, pr: live.prNumber) }
                 Spacer(minLength: 8)
                 if let n = live.prNumber, state.pullRequest(n) != nil {
                     Button { state.openPR(n, from: drawerID) } label: { Label(Theme.prNumber(n), systemImage: "arrow.triangle.pull") }
@@ -181,7 +194,7 @@ struct RelatedBar: View {
             VStack(alignment: .leading, spacing: 8) {
                 Button { open.toggle() } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint)
+                        Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint)
                         Text("Related").font(Theme.Font.bodyStrong)
                         Text("\(total)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
                         Text("open beside this one").font(Theme.Font.caption).foregroundStyle(Theme.faint)

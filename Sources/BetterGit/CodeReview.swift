@@ -88,15 +88,15 @@ struct ReviewFileList: View {
             let open = !collapsed.contains(r.path)
             return AnyView(Button { if open { collapsed.insert(r.path) } else { collapsed.remove(r.path) } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint).frame(width: 10)
-                    Image(systemName: open ? "folder.fill" : "folder").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
-                    Text(verbatim: r.name).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.head)
+                    Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint).frame(width: 10)
+                    Image(systemName: open ? "folder.fill" : "folder").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground)
+                    Text(verbatim: r.name).font(.scaled(size: 12, weight: .medium)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.head)
                     Spacer(minLength: 4)
                     if !open { Text("\(r.fileCount)").foregroundStyle(Theme.faint) }
                     Text(verbatim: "+\(r.additions)").foregroundStyle(Theme.success)
                     Text(verbatim: "−\(r.deletions)").foregroundStyle(Theme.danger)
                 }
-                .font(.system(size: 11.5).monospacedDigit())
+                .font(.scaled(size: 11.5).monospacedDigit())
                 .padding(.leading, 10 + indent).padding(.trailing, 12).frame(height: 28).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain))
         }
@@ -104,14 +104,14 @@ struct ReviewFileList: View {
         return AnyView(Button { focused = true; pick(r.path) } label: {
             HStack(spacing: 6) {
                 Color.clear.frame(width: 10)
-                Image(systemName: "doc.text").font(.system(size: 11)).foregroundStyle(Theme.faint)
-                Text(verbatim: r.name).font(.system(size: 12)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "doc.text").font(.scaled(size: 11)).foregroundStyle(Theme.faint)
+                Text(verbatim: r.name).font(.scaled(size: 12)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 RiskMeter(score: r.score).frame(width: 22)
                 Text(verbatim: "+\(r.additions)").foregroundStyle(Theme.success)
                 Text(verbatim: "−\(r.deletions)").foregroundStyle(Theme.danger)
             }
-            .font(.system(size: 11.5).monospacedDigit())
+            .font(.scaled(size: 11.5).monospacedDigit())
             .padding(.leading, 10 + indent).padding(.trailing, 12).frame(height: 28).frame(maxWidth: .infinity, alignment: .leading)
             .background(on ? Theme.accentFill : .clear)
             .overlay(alignment: .leading) { if on { Rectangle().fill(Theme.primary).frame(width: 2) } }
@@ -128,18 +128,18 @@ struct ReviewFileList: View {
         return Button { focused = true; pick(r.path) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(verbatim: name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: name).font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 4)
                     Text(verbatim: "+\(r.additions)").foregroundStyle(Theme.success)
                     Text(verbatim: "−\(r.deletions)").foregroundStyle(Theme.danger)
-                }.font(.system(size: 11.5).monospacedDigit())
+                }.font(.scaled(size: 11.5).monospacedDigit())
                 HStack(spacing: 6) {
                     RiskMeter(score: r.score).frame(width: 28)
                     Text(verbatim: r.category.rawValue).foregroundStyle(r.category == .generated ? Theme.faint : Theme.mutedForeground).lineLimit(1).fixedSize()
                     if let why, showReason { Text(verbatim: why).foregroundStyle(Theme.warning).lineLimit(1) }
                     Text(verbatim: dir.isEmpty ? "" : dir + "/").foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.head)
                     Spacer(minLength: 0)
-                }.font(.system(size: 11))
+                }.font(.scaled(size: 11))
             }
             .padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
             .background(on ? Theme.accentFill : .clear)

@@ -145,13 +145,13 @@ extension HistoryView {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.branch").font(.system(size: 11))
+                    Image(systemName: "arrow.triangle.branch").font(.scaled(size: 11))
                     Text("Show").foregroundStyle(Theme.faint)
                     Text(verbatim: label).fontWeight(.medium).lineLimit(1)
-                }.font(.system(size: 12.5))
+                }.font(.scaled(size: 12.5))
             }.menuStyle(.borderlessButton).fixedSize()
             Spacer()
-            Text("\(state.rows.count) commits").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
+            Text("\(state.rows.count) commits").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
         }.padding(.horizontal, 14).frame(height: 32).background(Theme.panel)
     }
 
@@ -306,11 +306,11 @@ struct RefGutter: View {
                 let c = all[0]
                 HStack(spacing: 4) {
                     Image(systemName: c.kind == .tag ? "tag.fill" : (c.current ? "checkmark" : "arrow.triangle.branch"))
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.scaled(size: 9, weight: .bold))
                     Text(c.name).lineLimit(1).truncationMode(.middle)
-                    if c.kind == .local && c.remote { Image(systemName: "cloud.fill").font(.system(size: 9)).opacity(0.7) }
+                    if c.kind == .local && c.remote { Image(systemName: "cloud.fill").font(.scaled(size: 9)).opacity(0.7) }
                 }
-                .font(.system(size: 11, weight: c.current ? .bold : .medium, design: .rounded))
+                .font(.scaled(size: 11, weight: c.current ? .bold : .medium, design: .rounded))
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(color.opacity(c.current ? 0.95 : 0.18), in: RoundedRectangle(cornerRadius: 6))
                 .foregroundStyle(c.current ? Color.black.opacity(0.85) : color)
@@ -380,11 +380,11 @@ struct AttributionDot: View {
         switch role {
         case .human: EmptyView()
         case .assisted, .agent:
-            Image(systemName: "sparkles").font(.system(size: 7, weight: .bold)).foregroundStyle(.white)
+            Image(systemName: "sparkles").font(.scaled(size: 7, weight: .bold)).foregroundStyle(.white)
                 .frame(width: 12, height: 12).background(Theme.done, in: Circle())
                 .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 1.2))
         case .bot:
-            Image(systemName: "gearshape.fill").font(.system(size: 6.5)).foregroundStyle(.white)
+            Image(systemName: "gearshape.fill").font(.scaled(size: 6.5)).foregroundStyle(.white)
                 .frame(width: 11, height: 11).background(Theme.faint, in: Circle())
                 .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 1.2))
         }

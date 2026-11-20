@@ -170,7 +170,7 @@ struct ConflictCanvasView: View {
             ctx.stroke(Path(ellipseIn: rect), with: .color(ring.opacity(dim ? 0.25 : 1)), lineWidth: isFocus ? 3.5 : 2.2)
             if isFocus { ctx.stroke(Path(ellipseIn: rect.insetBy(dx: -4, dy: -4)), with: .color(Theme.accent.opacity(0.7)), lineWidth: 1.5) }
             if zoom >= 0.7 || isFocus || near.contains(id) {
-                let label = Text(verbatim: "#\(id)").font(.system(size: 10.5, weight: isFocus ? .semibold : .regular, design: .monospaced))
+                let label = Text(verbatim: "#\(id)").font(.scaled(size: 10.5, weight: isFocus ? .semibold : .regular, design: .monospaced))
                     .foregroundColor(dim ? Theme.faint : Theme.dim)
                 ctx.draw(ctx.resolve(label), at: CGPoint(x: c.x, y: c.y + r + 9))
             }
@@ -178,7 +178,7 @@ struct ConflictCanvasView: View {
 
         if let h = hover ?? selected, let pr = state.pullRequests.first(where: { $0.number == h }), let v = g.positions[h] {
             let c = screen(v, size)
-            let text = ctx.resolve(Text(verbatim: String(pr.title.prefix(70))).font(.system(size: 12, weight: .medium)).foregroundColor(Theme.text))
+            let text = ctx.resolve(Text(verbatim: String(pr.title.prefix(70))).font(.scaled(size: 12, weight: .medium)).foregroundColor(Theme.text))
             let ts = text.measure(in: CGSize(width: 420, height: 40))
             let box = CGRect(x: min(max(8, c.x - ts.width / 2 - 8), size.width - ts.width - 24), y: max(8, c.y - radius(h) - ts.height - 22), width: ts.width + 16, height: ts.height + 10)
             ctx.fill(Path(roundedRect: box, cornerRadius: 6), with: .color(Theme.raised))
@@ -190,7 +190,7 @@ struct ConflictCanvasView: View {
     private var controls: some View {
         HStack(spacing: 2) {
             Button { zoom = max(0.3, zoom / 1.25) } label: { Image(systemName: "minus") }
-            Button { zoom = 1; pan = .zero } label: { Text("Fit").font(.system(size: 12)) }
+            Button { zoom = 1; pan = .zero } label: { Text("Fit").font(.scaled(size: 12)) }
             Button { zoom = min(4, zoom * 1.25) } label: { Image(systemName: "plus") }
         }
         .buttonStyle(.plain).foregroundStyle(Theme.dim)
@@ -220,36 +220,36 @@ struct ConflictInspector: View {
         let real = state.conflicts.filter { !$0.realFiles.isEmpty && !state.isVerifiedClean($0) }
         let hot = Dictionary(grouping: real.flatMap { [$0.a, $0.b] }, by: { $0 }).mapValues(\.count).sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(8)
         return VStack(alignment: .leading, spacing: 14) {
-            Text("Conflict radar").font(.system(size: 15, weight: .semibold))
+            Text("Conflict radar").font(.scaled(size: 15, weight: .semibold))
             Text("Each dot is an open PR. A line joins two PRs that change some of the same files. Thick red lines are the likely painful ones; dashed grey lines are stacks.")
-                .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 16) {
                 stat("\(real.count)", "pairs overlap"); stat("\(real.filter { $0.severity == .high }.count)", "high"); stat("\(real.filter { $0.severity == .medium }.count)", "medium")
             }
             if !hot.isEmpty {
-                Text("MOST ENTANGLED").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+                Text("MOST ENTANGLED").font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
                 ForEach(Array(hot), id: \.key) { n, count in
                     if let pr = state.pullRequests.first(where: { $0.number == n }) {
                         Button { selected = n } label: {
                             HStack(spacing: 8) {
-                                Text(verbatim: "#\(n)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
-                                Text(verbatim: pr.title).font(.system(size: 12.5)).foregroundStyle(Theme.text).lineLimit(1)
+                                Text(verbatim: "#\(n)").font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
+                                Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.text).lineLimit(1)
                                 Spacer(minLength: 6)
-                                Text(verbatim: "\(count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
+                                Text(verbatim: "\(count)").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }
                 }
             }
             Text("This is a prediction from file lists. Two PRs can edit one file in different places and merge cleanly: select a PR and check a pair to run the real merge.")
-                .font(.system(size: 11.5)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                .font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(.system(size: 20, weight: .semibold).monospacedDigit())
-            Text(label).font(.system(size: 11.5)).foregroundStyle(Theme.dim)
+            Text(value).font(.scaled(size: 20, weight: .semibold).monospacedDigit())
+            Text(label).font(.scaled(size: 11.5)).foregroundStyle(Theme.dim)
         }
     }
 
@@ -259,25 +259,25 @@ struct ConflictInspector: View {
         let mine = state.conflicts.filter { $0.involves(pr.number) && !$0.realFiles.isEmpty }
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Button { selected = nil } label: { Label("All", systemImage: "chevron.left") }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.accent)
+                Button { selected = nil } label: { Label("All", systemImage: "chevron.left") }.buttonStyle(.plain).font(.scaled(size: 12)).foregroundStyle(Theme.accent)
                 Spacer()
                 RiskLabel(risk: state.prRisks[pr.number])
             }
-            Button { state.openPR(pr.number) } label: { Text(verbatim: pr.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.leading) }.buttonStyle(.plain).help("Open this pull request")
+            Button { state.openPR(pr.number) } label: { Text(verbatim: pr.title).font(.scaled(size: 14, weight: .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.leading) }.buttonStyle(.plain).help("Open this pull request")
             HStack(spacing: 8) {
-                Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
+                Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
                 BranchRef(name: pr.head)
             }
             HStack(spacing: 8) {
                 Text(verbatim: pr.author).foregroundStyle(Theme.dim)
                 Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good); Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
-            }.font(.system(size: 12).monospacedDigit())
+            }.font(.scaled(size: 12).monospacedDigit())
         }
         if mine.isEmpty {
             Text(state.prDetails[pr.number] == nil ? "Its files haven't been read yet." : "No other open PR changes the same files.")
-                .font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
         } else {
-            Text("MAY CONFLICT WITH · \(mine.count)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+            Text("MAY CONFLICT WITH · \(mine.count)").font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
             ForEach(mine) { c in pair(c, me: pr.number) }
         }
     }
@@ -292,16 +292,16 @@ struct ConflictInspector: View {
                 Circle().fill(check?.outcome == .clean ? Theme.good : c.severity.color).frame(width: 7, height: 7).padding(.top, 5)
                 VStack(alignment: .leading, spacing: 1) {
                     Button { selected = other } label: {
-                        Text(verbatim: "#\(other)  \(otherPR?.title ?? "")").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                        Text(verbatim: "#\(other)  \(otherPR?.title ?? "")").font(.scaled(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                     }.buttonStyle(.plain)
                     Text(verbatim: "\(c.realFiles.count) shared file\(c.realFiles.count == 1 ? "" : "s") · \(c.severity.title.lowercased())")
-                        .font(.system(size: 11.5)).foregroundStyle(Theme.dim)
+                        .font(.scaled(size: 11.5)).foregroundStyle(Theme.dim)
                 }
             }
             ForEach(c.realFiles.prefix(4), id: \.path) { f in
-                Text(verbatim: f.path).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.head).padding(.leading, 15)
+                Text(verbatim: f.path).font(.scaled(size: 11.5, design: .monospaced)).foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.head).padding(.leading, 15)
             }
-            if c.realFiles.count > 4 { Text(verbatim: "+\(c.realFiles.count - 4) more").font(.system(size: 11.5)).foregroundStyle(Theme.faint).padding(.leading, 15) }
+            if c.realFiles.count > 4 { Text(verbatim: "+\(c.realFiles.count - 4) more").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).padding(.leading, 15) }
             HStack(spacing: 8) {
                 switch check?.outcome {
                 case .clean?: Label("Merges cleanly", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.good)
@@ -314,10 +314,10 @@ struct ConflictInspector: View {
                 Button { Task { await state.checkConflict(c) } } label: {
                     if running { ProgressView().controlSize(.mini) } else { Text(check == nil ? "Check merge" : "Recheck") }
                 }.buttonStyle(PrimerButtonStyle()).disabled(running)
-            }.font(.system(size: 12)).padding(.leading, 15)
+            }.font(.scaled(size: 12)).padding(.leading, 15)
             if case .conflicts(let files)? = check?.outcome, !files.isEmpty {
                 ForEach(files.prefix(5), id: \.self) { f in
-                    Text(verbatim: f).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.bad).lineLimit(1).truncationMode(.head).padding(.leading, 15)
+                    Text(verbatim: f).font(.scaled(size: 11.5, design: .monospaced)).foregroundStyle(Theme.bad).lineLimit(1).truncationMode(.head).padding(.leading, 15)
                 }
             }
         }

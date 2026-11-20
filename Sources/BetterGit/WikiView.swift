@@ -28,13 +28,13 @@ struct WikiView: View {
 
     private var title: some View {
         HStack(spacing: 10) {
-            Text("Wiki").font(.system(size: 20, weight: .semibold))
+            Text("Wiki").font(.scaled(size: 20, weight: .semibold))
             Pill(text: state.repoDisplayName, color: Theme.faint)
         }
     }
 
     @ViewBuilder private func status(_ run: JobRun?, _ building: JobRun?) -> some View {
-        if let run, let f = run.finishedAt { Text("Refreshed \(f.formatted(.relative(presentation: .named)))").font(.system(size: 12)).foregroundStyle(Theme.faint).lineLimit(1).fixedSize() }
+        if let run, let f = run.finishedAt { Text("Refreshed \(f.formatted(.relative(presentation: .named)))").font(.scaled(size: 12)).foregroundStyle(Theme.faint).lineLimit(1).fixedSize() }
         if building != nil { ProgressView().controlSize(.small) }
     }
 
@@ -52,11 +52,11 @@ struct WikiView: View {
 
     private func empty(building: JobRun?) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: "books.vertical").font(.system(size: 28)).foregroundStyle(Theme.faint)
-            Text(building != nil ? "An agent is reading the repository…" : "No wiki yet").font(.system(size: 14, weight: .medium))
+            Image(systemName: "books.vertical").font(.scaled(size: 28)).foregroundStyle(Theme.faint)
+            Text(building != nil ? "An agent is reading the repository…" : "No wiki yet").font(.scaled(size: 14, weight: .medium))
             Text("It writes an overview, the architecture as a diagram you can click through, getting started, a glossary and a page for each package, as one web page with search. Plan and Implement runs read these pages first.")
-                .font(.system(size: 12.5)).foregroundStyle(Theme.dim).multilineTextAlignment(.center).frame(maxWidth: 460)
-            if !state.scanProvider.ready { Text("Add an API key in Settings first.").font(.system(size: 12.5)).foregroundStyle(Theme.warn) }
+                .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).multilineTextAlignment(.center).frame(maxWidth: 460)
+            if !state.scanProvider.ready { Text("Add an API key in Settings first.").font(.scaled(size: 12.5)).foregroundStyle(Theme.warn) }
             if let b = building { Button("Watch it work") { state.selectedJobID = b.id; state.section = .jobs }.buttonStyle(PrimerButtonStyle()) }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }

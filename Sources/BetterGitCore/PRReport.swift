@@ -16,6 +16,30 @@ public struct PRReportFacts: Sendable {
     public var files: [File] = []
     public var risk: PRRisk?
     public var clashes: [Clash] = []
+    /// The PRs of the stack this one belongs to, bottom first. Empty when the PR stands alone.
+    public var stack: [StackPeer] = []
+    public struct StackPeer: Sendable, Hashable {
+        public let number: Int; public let title: String; public let current: Bool
+        public init(number: Int, title: String, current: Bool) { self.number = number; self.title = title; self.current = current }
+        /// A short name for a tab: the title without its `type(scope):` prefix, first words.
+        public var label: String {
+            var t = title
+            if let r = t.range(of: "^[A-Za-z]+(\\([^)]*\\))?!?:\\s*", options: .regularExpression) { t = String(t[r.upperBound...]) }
+            var parts = Array(t.split(separator: " ").prefix(2))
+            while parts.count > 1, ["for", "of", "the", "a", "an", "to", "and", "in", "on", "with"].contains(parts[parts.count - 1].lowercased()) { parts.removeLast() }
+            let words = parts.joined(separator: " ")
+            return words.isEmpty ? "#\(number)" : words.prefix(1).uppercased() + words.dropFirst()
+        }
+    }
+    /// The scope most of the stack's titles share, as the stack's name.
+    public var stackName: String {
+        var count = [String: Int]()
+        for p in stack {
+            if let r = p.title.range(of: "\\(([^)]+)\\)", options: .regularExpression) { count[String(p.title[r]).dropFirst().dropLast().lowercased(), default: 0] += 1 }
+        }
+        return (count.max { $0.value < $1.value }?.key).map { "\($0) stack" } ?? "Stack"
+    }
+    public var stackPosition: Int? { stack.firstIndex { $0.current }.map { $0 + 1 } }
     /// The PR's diff by file. Code shown in the report is taken from here, never from the agent.
     public var diffs: [FileDiff] = []
     public var model: String?
@@ -58,7 +82,12 @@ public struct PRInsights: Sendable {
     public struct Row: Sendable { public let aspect: String; public let before: String; public let after: String }
     public struct Watch: Sendable { public let title: String; public let detail: String; public let file: String?; public let severity: String }
     public struct Step: Sendable { public let file: String; public let why: String }
-    public struct Side: Sendable { public let steps: [String]; public let outcome: String; public let tone: String }
+    /// One step of a scenario: what happens, and optionally the concrete value it shows (a price, an error code) with how it went.
+    public struct Beat: Sendable { public let text: String; public let value: String; public let tone: String }
+    /// One side of a scenario. `rule` is the formula or rule in force on this side; `note` is the result, in a sentence.
+    public struct Side: Sendable { public let rule: String; public let steps: [Beat]; public let outcome: String; public let note: String; public let tone: String }
+    /// Why the PR sits where it does: in its stack, or in the order the work was done.
+    public struct Placement: Sendable { public let title: String; public let body: String }
     /// One concrete situation, told before the PR and after it.
     public struct Scenario: Sendable { public let title: String; public let trigger: String; public let before: Side; public let after: Side }
     public struct Breaking: Sendable { public let title: String; public let detail: String; public let who: String; public let severity: String }
@@ -68,6 +97,7 @@ public struct PRInsights: Sendable {
     public struct Snippet: Sendable { public let file: String; public let start: Int; public let end: Int; public let title: String; public let why: String; public let notes: [Note] }
 
     public var headline = "", purpose = "", problem = ""
+    public var placement: Placement?
     public var scenarios: [Scenario] = []
     public var breaking: [Breaking] = []
     public var breakingNote = ""
@@ -82,20 +112,33 @@ public struct PRInsights: Sendable {
     public enum ParseError: Error, LocalizedError { case noJSON, empty
         public var errorDescription: String? { self == .noJSON ? "The agent's answer wasn't the expected data." : "The agent's answer had nothing usable in it." } }
 
+    /// Cuts to at most `n` characters at a word boundary and says so, so a long answer never ends mid-word.
+    static func clip(_ text: String, _ n: Int) -> String {
+        guard text.count > n, n > 1 else { return text }
+        let cut = String(text.prefix(n - 1))
+        let base = cut.lastIndex(of: " ").map { String(cut[..<$0]) } ?? cut
+        return (base.count >= n / 2 ? base : cut).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)) + "…"
+    }
+
     /// Reads the agent's JSON, drops what can't be shown honestly (a flow edge to a node that doesn't exist, a file the PR doesn't change), and caps lengths.
     public static func parse(_ text: String, facts: PRReportFacts) throws -> PRInsights {
         guard let o = JSONText.object(in: text) else { throw ParseError.noJSON }
-        func s(_ v: Any?, _ n: Int) -> String { String(((v as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(n)) }
+        func s(_ v: Any?, _ n: Int) -> String { clip(((v as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines), n) }
         var out = PRInsights()
         out.headline = s(o["headline"], 260); out.purpose = s(o["purpose"], 400); out.problem = s(o["problem"], 600)
         func side(_ v: Any?) -> Side? {
             guard let d = v as? [String: Any] else { return nil }
-            let steps = ((d["steps"] as? [Any]) ?? []).compactMap { ($0 as? String).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(46)) } }.filter { !$0.isEmpty }.prefix(4)
-            let outcome = s(d["outcome"], 90)
+            func tone(_ x: Any?) -> String { let t = s(x, 10).lowercased(); return ["bad", "good"].contains(t) ? t : "neutral" }
+            let steps: [Beat] = ((d["steps"] as? [Any]) ?? []).compactMap { raw in
+                if let str = raw as? String { let t = str.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? nil : Beat(text: clip(t, 80), value: "", tone: "neutral") }
+                guard let b = raw as? [String: Any] else { return nil }
+                let t = s(b["text"], 80); return t.isEmpty ? nil : Beat(text: t, value: s(b["value"], 40), tone: tone(b["tone"]))
+            }.prefix(5).map { $0 }
+            let outcome = s(d["outcome"], 140), note = s(d["note"], 260), rule = s(d["rule"], 70)
             guard !steps.isEmpty || !outcome.isEmpty else { return nil }
-            let tone = s(d["tone"], 10).lowercased()
-            return Side(steps: Array(steps), outcome: outcome, tone: ["bad", "good"].contains(tone) ? tone : "neutral")
+            return Side(rule: rule, steps: steps, outcome: outcome, note: note, tone: tone(d["tone"]))
         }
+        if let pl = o["placement"] as? [String: Any], !s(pl["body"], 600).isEmpty { out.placement = Placement(title: s(pl["title"], 90), body: s(pl["body"], 600)) }
         out.scenarios = ((o["scenarios"] as? [[String: Any]]) ?? []).prefix(4).compactMap { d in
             guard let b = side(d["before"]), let a = side(d["after"]) else { return nil }
             let t = s(d["title"], 70); guard !t.isEmpty else { return nil }
@@ -177,9 +220,9 @@ public enum PRReportRenderer {
 
     public static func html(facts f: PRReportFacts, insights ins: PRInsights?) -> String {
         var h = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-        h += "<title>#\(f.number) \(e(f.title))</title><style>\(K.css)</style></head><body><div class=\"page\">"
+        h += "<title>#\(f.number) \(e(f.title))</title><style>\(K.css)</style></head><body>\(stackStrip(f))<div class=\"page\">"
         h += header(f, ins)
-        if let ins { h += why(ins); h += behaviour(ins.scenarios); h += breakingAndApi(ins); h += code(ins.snippets, f) }
+        if let ins { h += why(ins); h += behaviour(ins.scenarios); h += placement(ins); h += breakingAndApi(ins); h += code(ins.snippets, f) }
         h += changeMap(f)
         h += decision(f, ins)
         if let g = ins?.flow { h += "<section><h2>How the change fits together</h2><div class=\"sheet diagram\" style=\"padding:18px 18px 8px\">\(K.graphSVG(g))</div>\(K.legend)</section>" }
@@ -213,17 +256,44 @@ public enum PRReportRenderer {
     }
 
     /// Up to four situations as small before-and-after panels: the steps a situation goes through, and how it ends.
-    static func behaviour(_ sc: [PRInsights.Scenario]) -> String {
-        guard !sc.isEmpty else { return "" }
-        func side(_ s: PRInsights.Side, _ label: String, _ cls: String) -> String {
-            let steps = s.steps.enumerated().map { "<li>\(e($1))</li>" }.joined()
-            return "<div class=\"side \(cls)\"><div class=\"lab\">\(label)</div><ol>\(steps)</ol>" + (s.outcome.isEmpty ? "" : "<div class=\"out \(s.tone)\">\(e(s.outcome))</div>") + "</div>"
+    static func side(_ s: PRInsights.Side, _ label: String, _ cls: String, big: Bool) -> String {
+        var h = "<div class=\"side \(cls)\(big ? " big" : "")\"><div class=\"lab\"><span class=\"badge\">\(label)</span>" + (s.rule.isEmpty ? "" : "<b>\(e(s.rule))</b>") + "</div><ol>"
+        for x in s.steps {
+            h += "<li class=\"\(x.tone)\"><span class=\"t\">\(e(x.text))</span>" + (x.value.isEmpty ? "" : "<code class=\"v\">\(e(x.value))</code>") + "</li>"
         }
-        let cards = sc.map { x in
-            "<article class=\"scn\"><h3>\(e(x.title))</h3>" + (x.trigger.isEmpty ? "" : "<p class=\"trig\">\(e(x.trigger))</p>")
-            + "<div class=\"pair\">\(side(x.before, "Before", "was"))<div class=\"arrow\" aria-hidden=\"true\">→</div>\(side(x.after, "After", "is"))</div></article>"
+        h += "</ol>"
+        if !s.outcome.isEmpty { h += "<div class=\"out \(s.tone)\">\(e(s.outcome))</div>" }
+        if !s.note.isEmpty { h += "<p class=\"note\">\(e(s.note))</p>" }
+        return h + "</div>"
+    }
+
+    /// The first scenario is the headline of the PR and gets two large panels; the rest are smaller cards in a grid.
+    static func behaviour(_ sc: [PRInsights.Scenario]) -> String {
+        guard let hero = sc.first else { return "" }
+        var h = "<section><h2>Behaviour, before and after</h2><p class=\"lede\">The situations this PR changes, each as it went before and as it goes now.</p>"
+        h += "<article class=\"hero-scn\"><h3>\(e(hero.title))</h3>" + (hero.trigger.isEmpty ? "" : "<p class=\"trig\">\(e(hero.trigger))</p>")
+        h += "<div class=\"panels\">\(side(hero.before, "Before", "was", big: true))\(side(hero.after, "After", "is", big: true))</div></article>"
+        if sc.count > 1 {
+            h += "<div class=\"scns\">" + sc.dropFirst().map { x in
+                "<article class=\"scn\"><h3>\(e(x.title))</h3>" + (x.trigger.isEmpty ? "" : "<p class=\"trig\">\(e(x.trigger))</p>")
+                + "<div class=\"pair\">\(side(x.before, "Before", "was", big: false))<div class=\"arrow\" aria-hidden=\"true\">→</div>\(side(x.after, "After", "is", big: false))</div></article>"
+            }.joined() + "</div>"
+        }
+        return h + "</section>"
+    }
+
+    static func placement(_ ins: PRInsights) -> String {
+        guard let p = ins.placement else { return "" }
+        return "<section><div class=\"place\"><h3>\(e(p.title.isEmpty ? "Why it sits here" : p.title))</h3><p>\(e(p.body))</p></div></section>"
+    }
+
+    /// The stack this PR belongs to, as a strip of tabs at the top of the page.
+    static func stackStrip(_ f: PRReportFacts) -> String {
+        guard f.stack.count > 1, let pos = f.stackPosition else { return "" }
+        let tabs = f.stack.map { p in
+            "<span class=\"tab\(p.current ? " on" : "")\"\(p.current ? " aria-current=\"true\"" : "")><small>#\(p.number)</small>\(e(p.label))</span>"
         }.joined()
-        return "<section><h2>Behaviour, before and after</h2><p class=\"lede\">The situations this PR changes, each as it went before and as it goes now.</p><div class=\"scns\">\(cards)</div></section>"
+        return "<div class=\"stackbar\"><div class=\"who\"><small>\(e(f.stackName))</small><b>PR \(pos) of \(f.stack.count)</b></div><div class=\"tabs\">\(tabs)</div></div>"
     }
 
     static func breakingAndApi(_ ins: PRInsights) -> String {

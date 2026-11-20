@@ -24,17 +24,17 @@ struct ToolbarSegment<Pop: View>: View {
             HStack(spacing: 8) {
                 Image(systemName: icon).foregroundStyle(Theme.dim).frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(label).font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
-                    Text(value).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(label).font(.scaled(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                    Text(value).font(.scaled(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 }
                 if let badge {
-                    Text(verbatim: badge.text).font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                    Text(verbatim: badge.text).font(.scaled(size: 10.5, weight: .semibold).monospacedDigit())
                         .padding(.horizontal, 6).padding(.vertical, 1)
                         .background(badge.color.opacity(0.15), in: Capsule())
                         .overlay(Capsule().strokeBorder(badge.color.opacity(0.5)))
                         .foregroundStyle(badge.color)
                 }
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
             }
             .padding(.horizontal, 12)
             .frame(minWidth: 70, maxWidth: 210, maxHeight: .infinity, alignment: .leading)
@@ -233,8 +233,8 @@ struct FetchButton: View {
             else { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.dim).frame(width: 16) }
             if showText {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(state.fetching ? "Fetching…" : "Fetch all").font(.system(size: 13, weight: .semibold))
-                    Text(subtitle).font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                    Text(state.fetching ? "Fetching…" : "Fetch all").font(.scaled(size: 13, weight: .semibold))
+                    Text(subtitle).font(.scaled(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
                 }
             }
         }

@@ -70,7 +70,7 @@ struct ChromeIconButton: View {
             HStack(spacing: 4) {
                 Group {
                     if busy { ProgressView().controlSize(.small) }
-                    else { Image(systemName: icon).font(.system(size: 14, weight: .medium)) }
+                    else { Image(systemName: icon).font(.scaled(size: 14, weight: .medium)) }
                 }.frame(width: 16, height: 16)
                 if count > 0 && !busy { Counter(n: count) }
             }
@@ -94,7 +94,7 @@ struct TopBar: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: 78)           // room for the traffic lights
             Button { withAnimation(.snappy(duration: 0.2)) { sidebarVisible.toggle() } } label: {
-                Image(systemName: "sidebar.left").font(.system(size: 14, weight: .medium))
+                Image(systemName: "sidebar.left").font(.scaled(size: 14, weight: .medium))
                     .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
             }
             .buttonStyle(ChromeButtonStyle()).help("Show or hide the sidebar")

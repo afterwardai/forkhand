@@ -18,13 +18,13 @@ struct IntentCard: View {
             Box(title: heading) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Reading agent sessions on this Mac…").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                    Text("Reading agent sessions on this Mac…").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if let s = sessions.first {
             let evidence = prFiles.map { IntentEvidence.build(sessions: sessions, prFiles: $0) } ?? []
             Box(title: approximate ? "Probably written in this session" : heading, count: sessions.count > 1 ? sessions.count : nil,
-                trailing: AnyView(Text("local").font(.system(size: 11)).foregroundStyle(Theme.faint)
+                trailing: AnyView(Text("local").font(.scaled(size: 11)).foregroundStyle(Theme.faint)
                     .help("Read from ~/.claude/projects on this Mac. Secrets are redacted and nothing is uploaded."))) {
                 VStack(alignment: .leading, spacing: 12) {
                     if !evidence.isEmpty { evidenceList(evidence) }
@@ -35,7 +35,7 @@ struct IntentCard: View {
                     if sessions.count > 1 { others }
                     if s.goal.count > 280 || s.outcome.count > 360 {
                         Button(expanded ? "Show less" : "Show more") { expanded.toggle() }.buttonStyle(.plain)
-                            .font(.system(size: 12)).foregroundStyle(Theme.accent)
+                            .font(.scaled(size: 12)).foregroundStyle(Theme.accent)
                     }
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -44,7 +44,7 @@ struct IntentCard: View {
                 let e = prFiles.map { IntentEvidence.build(sessions: [], prFiles: $0) } ?? []
                 VStack(alignment: .leading, spacing: 8) {
                     if let first = e.first { evidenceList([first]) }
-                    else { Text("No agent session found for this.").font(.system(size: 12.5)).foregroundStyle(Theme.dim) }
+                    else { Text("No agent session found for this.").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim) }
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -54,10 +54,10 @@ struct IntentCard: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(items, id: \.title) { e in
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: icon(e.level)).foregroundStyle(color(e.level)).font(.system(size: 12.5)).frame(width: 16)
+                    Image(systemName: icon(e.level)).foregroundStyle(color(e.level)).font(.scaled(size: 12.5)).frame(width: 16)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(e.title).font(.system(size: 12.5, weight: .semibold))
-                        Text(verbatim: e.detail.replacingOccurrences(of: "`", with: "")).font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                        Text(e.title).font(.scaled(size: 12.5, weight: .semibold))
+                        Text(verbatim: e.detail.replacingOccurrences(of: "`", with: "")).font(.scaled(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -73,8 +73,8 @@ struct IntentCard: View {
 
     private func section<C: View>(_ label: String, @ViewBuilder _ body: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label.uppercased()).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
-            body().font(.system(size: 12.5)).foregroundStyle(Theme.text).textSelection(.enabled)
+            Text(label.uppercased()).font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+            body().font(.scaled(size: 12.5)).foregroundStyle(Theme.text).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -89,13 +89,13 @@ struct IntentCard: View {
         parts.append("\(s.toolCallTotal) tool calls")
         if s.tokens.total > 0 { parts.append(Self.compact(s.tokens.total) + " tokens") }
         return VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: parts.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(Theme.dim)
+            Text(verbatim: parts.joined(separator: " · ")).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             if s.tests.runs > 0 {
                 HStack(spacing: 5) {
                     Image(systemName: s.tests.lastResult == .failed ? "xmark.circle.fill" : s.tests.lastResult == .passed ? "checkmark.circle.fill" : "questionmark.circle")
                         .foregroundStyle(s.tests.lastResult == .failed ? Theme.bad : s.tests.lastResult == .passed ? Theme.good : Theme.dim)
                     Text(verbatim: "Tests ran \(s.tests.runs)×" + (s.tests.failedRuns > 0 ? ", \(s.tests.failedRuns) failed" : "")).foregroundStyle(Theme.dim)
-                }.font(.system(size: 12))
+                }.font(.scaled(size: 12))
             }
         }
     }
@@ -104,10 +104,10 @@ struct IntentCard: View {
         section("Edited \(s.filesEdited.count) file\(s.filesEdited.count == 1 ? "" : "s")") {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(s.filesEdited.prefix(expanded ? 60 : 6), id: \.self) { f in
-                    Text(verbatim: f).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.head)
+                    Text(verbatim: f).font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.head)
                 }
                 if !expanded && s.filesEdited.count > 6 {
-                    Text(verbatim: "+\(s.filesEdited.count - 6) more").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    Text(verbatim: "+\(s.filesEdited.count - 6) more").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                 }
             }
         }
@@ -118,7 +118,7 @@ struct IntentCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(sessions.dropFirst().prefix(4), id: \.id) { o in
                     Text(verbatim: "\(o.displayTitle) · \(o.end.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
+                        .font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
                 }
             }
         }

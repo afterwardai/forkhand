@@ -66,8 +66,8 @@ struct StackCard: View {
             if stack.isStacked {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Stack of \(stack.entries.count)").font(.system(size: 14, weight: .semibold))
-                        Text(verbatim: summary).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        Text("Stack of \(stack.entries.count)").font(.scaled(size: 14, weight: .semibold))
+                        Text(verbatim: summary).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                     }
                     Spacer()
                     Text("+\(stack.additions)").foregroundStyle(Theme.good)
@@ -134,7 +134,7 @@ struct StackRow: View {
             }
             Spacer(minLength: 8)
             if clashes > 0 {
-                Label("\(clashes)", systemImage: "arrow.triangle.merge").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.warn)
+                Label("\(clashes)", systemImage: "arrow.triangle.merge").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.warn)
                     .help("May conflict with \(clashes) other open PR\(clashes == 1 ? "" : "s"). Open the Canvas to see which.")
             }
             RiskLabel(risk: state.prRisks[pr.number])

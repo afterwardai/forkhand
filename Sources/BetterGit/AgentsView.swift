@@ -8,10 +8,10 @@ struct AgentTag: View {
     var assisted = false
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "sparkle").font(.system(size: 9))
+            Image(systemName: "sparkle").font(.scaled(size: 9))
             Text(verbatim: assisted ? "\(kind.rawValue) assisted" : kind.rawValue)
         }
-        .font(.system(size: 12)).foregroundStyle(assisted ? Theme.faint : Theme.dim).fixedSize()
+        .font(.scaled(size: 12)).foregroundStyle(assisted ? Theme.faint : Theme.dim).fixedSize()
     }
 }
 
@@ -91,11 +91,11 @@ struct AgentsView: View {
 
     private var title: some View {
         HStack(spacing: 8) {
-            Text("Agents").font(.system(size: 20, weight: .semibold))
+            Text("Agents").font(.scaled(size: 20, weight: .semibold))
             if state.fleetLoading {
                 ProgressView().controlSize(.small)
                 Text(verbatim: state.fleetTotal > 0 ? "Inspecting \(state.fleetDone) of \(state.fleetTotal)" : "Starting…")
-                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    .font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             }
         }
     }
@@ -146,9 +146,9 @@ struct AgentsView: View {
             HStack(spacing: 0) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { i, c in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(c.0).font(.system(size: 12)).foregroundStyle(Theme.dim)
-                        Text(verbatim: c.1).font(.system(size: 24, weight: .semibold).monospacedDigit()).foregroundStyle(c.2)
-                        Text(verbatim: c.3).font(.system(size: 11.5)).foregroundStyle(Theme.faint).lineLimit(1)
+                        Text(c.0).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
+                        Text(verbatim: c.1).font(.scaled(size: 24, weight: .semibold).monospacedDigit()).foregroundStyle(c.2)
+                        Text(verbatim: c.3).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).lineLimit(1)
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(alignment: .leading) { if i > 0 { Rectangle().fill(Theme.line).frame(width: 1) } }
@@ -159,11 +159,11 @@ struct AgentsView: View {
 
     private func cleanupBanner(_ removable: [FleetRow]) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark.seal.fill").font(.system(size: 20)).foregroundStyle(Theme.accent)
+            Image(systemName: "checkmark.seal.fill").font(.scaled(size: 20)).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: "\(removable.count) worktree\(removable.count == 1 ? "" : "s") already landed").font(.system(size: 13.5, weight: .semibold))
+                Text(verbatim: "\(removable.count) worktree\(removable.count == 1 ? "" : "s") already landed").font(.scaled(size: 13.5, weight: .semibold))
                 Text("Their work is in \(state.fleetBase) through a merged pull request, and they have nothing uncommitted. Removing deletes the folders only; branches and commits stay.")
-                    .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Button("Review and remove…") { targets = removable.map(\.entry); showRemove = true }
@@ -177,7 +177,7 @@ struct AgentsView: View {
     private func missingBanner(_ n: Int) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "folder.badge.questionmark").foregroundStyle(Theme.warn)
-            Text(verbatim: "\(n) worktree record\(n == 1 ? "" : "s") point\(n == 1 ? "s" : "") to folders that no longer exist.").font(.system(size: 12.5))
+            Text(verbatim: "\(n) worktree record\(n == 1 ? "" : "s") point\(n == 1 ? "s" : "") to folders that no longer exist.").font(.scaled(size: 12.5))
             Spacer()
             Button("Clear records") { Task { await state.pruneMissingWorktrees() } }.buttonStyle(PrimerButtonStyle())
         }
@@ -188,7 +188,7 @@ struct AgentsView: View {
     private func notice(_ text: String, _ color: Color) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
-            Text(text).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.scaled(size: 12.5)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
@@ -201,16 +201,16 @@ struct AgentsView: View {
         let hot = overlaps.filter(\.isHot)
         let shown = showAllOverlaps ? overlaps : Array(overlaps.prefix(6))
         return Box(title: "Overlapping changes", count: overlaps.count, trailing: AnyView(
-            Text(verbatim: "\(hot.count) with an agent working or uncommitted edits").font(.system(size: 12)).foregroundStyle(Theme.dim)
+            Text(verbatim: "\(hot.count) with an agent working or uncommitted edits").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
         )) {
             VStack(spacing: 0) {
                 ForEach(shown) { o in
                     HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(o.isHot ? Theme.warn : Theme.faint)
-                        Text(verbatim: o.file).font(.system(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 11)).foregroundStyle(o.isHot ? Theme.warn : Theme.faint)
+                        Text(verbatim: o.file).font(.scaled(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
                         Spacer(minLength: 8)
                         Text(verbatim: o.worktrees.prefix(3).joined(separator: ", ") + (o.worktrees.count > 3 ? " +\(o.worktrees.count - 3)" : ""))
-                            .font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
+                            .font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
                         Counter(n: o.worktrees.count)
                     }
                     .padding(.horizontal, 16).frame(height: 38)
@@ -218,7 +218,7 @@ struct AgentsView: View {
                 }
                 if overlaps.count > 6 {
                     Button(showAllOverlaps ? "Show fewer" : "Show all \(overlaps.count)") { showAllOverlaps.toggle() }
-                        .buttonStyle(.plain).foregroundStyle(Theme.accent).font(.system(size: 12.5)).padding(10)
+                        .buttonStyle(.plain).foregroundStyle(Theme.accent).font(.scaled(size: 12.5)).padding(10)
                 }
             }
         }
@@ -270,7 +270,7 @@ struct AgentsView: View {
             head("Active", .activity).frame(width: 52, alignment: .trailing)
             Color.clear.frame(width: 26)
         }
-        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+        .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
         .padding(.horizontal, 16).frame(height: 34).background(Theme.panel)
     }
 
@@ -278,7 +278,7 @@ struct AgentsView: View {
         Button { sort = key } label: {
             HStack(spacing: 3) {
                 Text(title)
-                if sort == key { Image(systemName: "arrow.down").font(.system(size: 8, weight: .bold)) }
+                if sort == key { Image(systemName: "arrow.down").font(.scaled(size: 8, weight: .bold)) }
             }.foregroundStyle(sort == key ? Theme.text : Theme.dim)
         }.buttonStyle(.plain)
     }
@@ -292,17 +292,17 @@ struct AgentsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     Button { Task { await state.open(URL(fileURLWithPath: e.path)) } } label: {
-                        Text(verbatim: e.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(verbatim: e.name).font(.scaled(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     }.buttonStyle(.plain).help("Open this worktree")
                     if let k = e.agent { AgentTag(kind: k) }
                     else if let k = e.assistedBy { AgentTag(kind: k, assisted: true) }
                     if e.isMain { Pill(text: "main checkout", color: Theme.accent) }
-                    if e.isLocked { Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(Theme.dim) }
+                    if e.isLocked { Image(systemName: "lock.fill").font(.scaled(size: 10)).foregroundStyle(Theme.dim) }
                 }
                 HStack(spacing: 8) {
-                    if let b = e.branch { BranchRef(name: b) } else { Text("detached").font(.system(size: 11.5)).foregroundStyle(Theme.faint) }
+                    if let b = e.branch { BranchRef(name: b) } else { Text("detached").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
                     if !e.lastSubject.isEmpty {
-                        Text(verbatim: e.lastSubject).font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
+                        Text(verbatim: e.lastSubject).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
                     }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -318,12 +318,12 @@ struct AgentsView: View {
                         if e.unpushed > 0 && r.status != .merged { Image(systemName: "icloud.slash").foregroundStyle(Theme.bad).help("\(e.unpushed) commits exist only here") }
                     }.foregroundStyle(Theme.dim)
                 }
-                .font(.system(size: 12).monospacedDigit()).frame(width: 120, alignment: .leading)
+                .font(.scaled(size: 12).monospacedDigit()).frame(width: 120, alignment: .leading)
 
                 prCell(e).frame(width: 92, alignment: .leading)
             }
 
-            Text(verbatim: e.lastActivity.map(shortAge) ?? "—").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.dim)
+            Text(verbatim: e.lastActivity.map(shortAge) ?? "—").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.dim)
                 .frame(width: 52, alignment: .trailing)
 
             menu(e, status: r.status).frame(width: 26)
@@ -335,11 +335,11 @@ struct AgentsView: View {
 
     @ViewBuilder private func prCell(_ e: FleetEntry) -> some View {
         if let pr = state.openPR(for: e) {
-            Button { state.openPR(pr.number) } label: { Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(statusColor(pr)) }.buttonStyle(.plain).help("Open this pull request")
+            Button { state.openPR(pr.number) } label: { Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(statusColor(pr)) }.buttonStyle(.plain).help("Open this pull request")
         } else if let n = e.prLanded {
             HStack(spacing: 4) {
-                HoverLink(text: Theme.prNumber(n), url: state.prURL(n), font: .system(size: 12.5, design: .monospaced), color: Theme.done)
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.done)
+                HoverLink(text: Theme.prNumber(n), url: state.prURL(n), font: .scaled(size: 12.5, design: .monospaced), color: Theme.done)
+                Image(systemName: "checkmark").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done)
             }.help("Merged")
         } else {
             Text("—").foregroundStyle(Theme.faint)
@@ -399,15 +399,15 @@ private struct RemoveSheet: View {
                 Text(verbatim: "Remove \(targets.count) worktree\(targets.count == 1 ? "" : "s")?").font(.title3.weight(.semibold))
             }
             Text("Each one's work is already in the base branch through a merged pull request, and nothing in it is uncommitted. Only the worktree folders are deleted. Branches and commits stay in the repository.")
-                .font(.system(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(.scaled(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(targets) { e in
                         HStack(spacing: 10) {
-                            Text(verbatim: e.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            Text(verbatim: e.name).font(.scaled(size: 13, weight: .medium)).lineLimit(1)
                             Spacer(minLength: 8)
-                            if let n = e.prLanded { Text(verbatim: "merged in " + Theme.prNumber(n)).font(.system(size: 12)).foregroundStyle(Theme.dim) }
-                            else if e.isMerged { Text("in the base branch").font(.system(size: 12)).foregroundStyle(Theme.dim) }
+                            if let n = e.prLanded { Text(verbatim: "merged in " + Theme.prNumber(n)).font(.scaled(size: 12)).foregroundStyle(Theme.dim) }
+                            else if e.isMerged { Text("in the base branch").font(.scaled(size: 12)).foregroundStyle(Theme.dim) }
                         }
                         .padding(.horizontal, 12).frame(height: 32)
                         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }

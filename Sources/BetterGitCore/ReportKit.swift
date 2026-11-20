@@ -113,6 +113,25 @@ public enum ReportKit {
     .ln.add{background:#E6F4EE}.ln.add .sg{color:var(--add)}.ln.del{background:#FAEAE6}.ln.del .sg{color:var(--del)}
     .cm{display:flex;gap:10px;align-items:flex-start;margin:2px 14px 6px 64px;padding:8px 12px;background:#FFF8E1;border:1px solid #EBD9A0;border-radius:6px;font-family:"Avenir Next","Helvetica Neue",system-ui,sans-serif;font-size:13px;line-height:1.5;color:var(--ink);min-width:0;white-space:normal}
     .cm .bub{flex:none;font-size:10.5px;font-weight:700;color:#8A6A00;background:#F6E7A8;border-radius:3px;padding:1px 6px;margin-top:2px}.cm p{max-width:none;margin:0}
+    .stackbar{position:sticky;top:0;z-index:5;display:flex;gap:18px;align-items:center;background:rgba(246,247,249,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule);padding:12px 40px;overflow-x:auto;margin-top:-56px;margin-bottom:40px}
+    .stackbar .who{flex:none;line-height:1.25}.stackbar .who small{display:block;font-size:12px;font-weight:600;color:var(--ink3)}.stackbar .who b{font-size:15px}
+    .stackbar .tabs{display:flex;gap:10px;flex:1;min-width:max-content}.stackbar .tab{flex:1;min-width:104px;text-align:center;background:var(--sheet);border:1px solid var(--rule);border-radius:8px;padding:6px 10px;font-size:14px;color:var(--ink2);line-height:1.25}
+    .stackbar .tab small{display:block;font-size:12px;color:var(--ink3);font-weight:600}.stackbar .tab.on{background:var(--cobalt);border-color:var(--cobalt);color:#fff;font-weight:600}.stackbar .tab.on small{color:#D6DEFA}
+    .hero-scn{margin-bottom:18px}.hero-scn h3{font-size:20px}.hero-scn .trig{color:var(--ink2);margin:3px 0 14px}.panels{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    .side.big{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:18px 20px}.side.big.was,.side.big.is{background:var(--sheet);border-color:var(--rule)}
+    .side .lab{display:flex;gap:10px;align-items:center;font-size:17px;font-weight:700;color:var(--ink);margin-bottom:12px}.side .lab .badge{font-size:12px;font-weight:700;letter-spacing:.04em;padding:3px 9px;border-radius:5px;background:var(--wash);color:var(--ink2)}
+    .side.was .lab .badge{background:#FBE4DF;color:var(--del)}.side.is .lab .badge{background:#DDF2EA;color:var(--add)}.side:not(.big) .lab{font-size:11.5px}
+    .side li{display:flex;gap:10px;justify-content:space-between;align-items:center}.side.big li{font-size:15.5px;padding:11px 14px;border-radius:9px;background:#FAFBFC;margin-top:0}.side.big li+li{margin-top:12px}
+    .side li .v{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:.92em;font-weight:700;color:var(--ink);flex:none}
+    .side li.bad{background:#FDF1EF;border-color:#EBCFC8}.side li.bad .v{color:var(--del)}.side li.good{background:#EAF5F0;border-color:#C5E2D6}.side li.good .v{color:var(--add)}
+    .side.big li{border:1px solid var(--rule)}.side.big li.bad{border-color:#EBCFC8}.side.big li.good{border-color:#C5E2D6}.side.big li::before{content:none}.side.big li+li::before{content:"▾";position:absolute;left:50%;top:-17px;font-size:11px;color:var(--ink3)}
+    .side .note{color:var(--ink2);font-size:14px;margin-top:12px;max-width:none}
+    .place{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:20px 24px}.place h3{font-size:18px;margin-bottom:8px}.place p{font-size:16px;max-width:52em}
+    .scns{grid-template-columns:repeat(2,minmax(0,1fr))}.scn{min-width:0}.scn .pair{grid-template-columns:minmax(0,1fr);gap:4px}.scn .pair .arrow{transform:rotate(90deg);padding:0}
+    .scn .side{min-width:0}.scn .side li+li::before{content:none}.scn .side li{gap:12px}
+    .side li{flex-wrap:wrap;min-width:0}.side li .t{min-width:0;overflow-wrap:anywhere;flex:1 1 auto}.side li .v{max-width:100%;overflow-wrap:anywhere;text-align:right;flex:0 1 auto}
+    .side .out{overflow-wrap:anywhere}.panels>.side{min-width:0}
+    @media (max-width:760px){.scns{grid-template-columns:1fr}.panels{grid-template-columns:1fr}.stackbar{padding:10px 16px}}
     @media (max-width:760px){.scns,.two{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .arrow{transform:rotate(90deg)}}
     @media (max-width:760px){.decision{grid-template-columns:1fr}.decision>div+div{border-left:0;border-top:1px solid var(--rule);padding-left:0}.cards2{grid-template-columns:1fr}h1{font-size:34px}}
     @media print{body{padding:0}html{background:#fff}}

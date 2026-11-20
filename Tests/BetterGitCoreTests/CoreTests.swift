@@ -1629,7 +1629,7 @@ final class JobTests: XCTestCase {
     }
 
     func test_catalogAndPrompts() {
-        XCTAssertEqual(JobKind.listed.count, 6)
+        XCTAssertEqual(JobKind.listed.count, 7)
         XCTAssertEqual(JobKind.visualizePR.output, .html)
         XCTAssertEqual(JobKind.reviewPR.output, .html)
         XCTAssertEqual(JobKind.improveArchitecture.scope, .repository)
@@ -2230,6 +2230,70 @@ final class WriteJobTests: XCTestCase {
         XCTAssertTrue(html.contains("Read next"))
         XCTAssertTrue(html.contains("data-copy=\"swift test\""))
     }
+    func test_visualizeStackAndRichScenario() throws {
+        var f = PRReportFacts(number: 3557, title: "feat(x402): price floor", author: "a", base: "main", head: "h", additions: 1, deletions: 1, commits: 1)
+        f.stack = [.init(number: 3557, title: "feat(x402): price floor", current: true), .init(number: 3575, title: "docs(x402): spec for credit", current: false)]
+        XCTAssertEqual(f.stackPosition, 1); XCTAssertEqual(f.stackName, "x402 stack"); XCTAssertEqual(f.stack[1].label, "Spec")
+        let json = #"""
+        {"headline":"Prices never go under the minimum.","problem":"Cheap calls were refused.",
+         "scenarios":[{"title":"Short call","trigger":"A cheap model is called","before":{"rule":"price = cap x markup","steps":[{"text":"Price of a short call","value":"$0.000043","tone":"bad"},"Facilitator verify"],"outcome":"Refused","note":"3 of 3 refused.","tone":"bad"},
+           "after":{"rule":"price = max(cap x markup, $0.001)","steps":[{"text":"Floor","value":">= $0.001","tone":"good"}],"outcome":"Settles","tone":"good"}}],
+         "placement":{"title":"Why this is the bottom of the stack","body":"Everything above prices on top of it."}}
+        """#
+        let ins = try PRInsights.parse(json, facts: f)
+        XCTAssertEqual(ins.scenarios[0].before.steps[0].value, "$0.000043"); XCTAssertEqual(ins.scenarios[0].before.steps[1].tone, "neutral")
+        let html = PRReportRenderer.html(facts: f, insights: ins)
+        XCTAssertTrue(html.contains("PR 1 of 2") && html.contains("x402 stack") && html.contains("class=\"panels\""))
+        XCTAssertTrue(html.contains("price = cap x markup") && html.contains("$0.000043") && html.contains("Why this is the bottom of the stack"))
+        f.stack = []
+        XCTAssertFalse(PRReportRenderer.html(facts: f, insights: ins).contains("class=\"stackbar\""))
+    }
+    func test_inventoryFindsEveryPackage() {
+        let cargo: [String: String] = ["Cargo.toml": "[workspace]\nmembers=[\"rs/*\"]", "rs/router/Cargo.toml": "[package]\nname = \"router\"\n[dependencies]\nbook = { path = \"../book\" }\n",
+                                       "rs/book/Cargo.toml": "[package]\nname = \"book\"\n"]
+        var files = Array(cargo.keys) + ["rs/router/src/main.rs", "rs/router/src/routes/a.rs", "rs/router/tests/t.rs", "rs/book/src/lib.rs", "README.md", "scripts/x.sh", "node_modules/x/y.js", "logo.png"]
+        let inv = RepoInventory.build(files: files, repoName: "demo", read: { cargo[$0] }, lineCount: { _ in 100 })
+        XCTAssertEqual(Set(inv.modules.map(\.name)), ["router", "book"])
+        let router = inv.modules.first { $0.name == "router" }!
+        XCTAssertEqual(router.deps, ["book"]); XCTAssertEqual(router.kind, "Rust crate")
+        XCTAssertTrue(router.entry.contains("rs/router/src/main.rs")); XCTAssertEqual(router.tests, ["rs/router/tests/t.rs"])
+        XCTAssertTrue(router.areas.contains { $0.path == "src" })
+        XCTAssertTrue(inv.unassigned.contains("scripts/x.sh")); XCTAssertFalse(inv.allFiles.contains("node_modules/x/y.js")); XCTAssertFalse(inv.allFiles.contains("logo.png"))
+        XCTAssertEqual(inv.docs, ["README.md"])
+        // No manifests: top-level folders are the modules.
+        files = ["a/x.py", "a/y.py", "b/z.py", "top.py"]
+        XCTAssertEqual(Set(RepoInventory.build(files: files, repoName: "d", read: { _ in nil }, lineCount: { _ in 10 }).modules.map(\.name)), ["a", "b"])
+    }
+    func test_inventorySwiftTargetsAndPlan() {
+        let pkg = "let p = Package(targets: [.target(name: \"Core\"), .executableTarget(name: \"App\", dependencies: [\"Core\"], path: \"Sources/App\"), .testTarget(name: \"CoreTests\", dependencies: [\"Core\"])])"
+        let files = ["Package.swift", "Sources/Core/A.swift", "Sources/Core/B.swift", "Sources/Core/C.swift", "Sources/App/main.swift", "Tests/CoreTests/T.swift"]
+        let inv = RepoInventory.build(files: files, repoName: "d", read: { $0 == "Package.swift" ? pkg : nil }, lineCount: { _ in 80 })
+        XCTAssertEqual(Set(inv.modules.map(\.name)), ["Core", "App"])
+        XCTAssertEqual(inv.modules.first { $0.name == "App" }?.deps, ["Core"])
+        XCTAssertEqual(inv.modules.first { $0.name == "Core" }?.tests, ["Tests/CoreTests/T.swift"])
+        // Core has 3 files and 240 lines so it gets a page; App is small, so it is grouped, not dropped.
+        let plan = WikiPlan.items(inv)
+        XCTAssertEqual(plan.count, 2); XCTAssertTrue(plan.flatMap(\.modules).count == 2)
+    }
+    func test_planCoversEverythingAndVerifyDropsInventedPaths() {
+        var mods = [RepoInventory.Module]()
+        for i in 0..<40 { mods.append(.init(name: "m\(i)", path: "p/m\(i)", kind: "Directory", files: ["p/m\(i)/a", "p/m\(i)/b", "p/m\(i)/c"], lines: 1000 - i, deps: [], entry: [], tests: [], areas: [])) }
+        var inv = RepoInventory(); inv.modules = mods
+        let plan = WikiPlan.items(inv, maxPages: 10)
+        XCTAssertEqual(Set(plan.flatMap(\.modules)).count, 40)                 // every package is in some page
+        XCTAssertTrue(plan.filter { $0.title.hasPrefix("Smaller") }.allSatisfy { $0.modules.count <= 8 })
+        var page = WikiPage(group: "Packages", title: "m0"); page.files = [.init(path: "p/m0/a", role: ""), .init(path: "p/m0/ghost.rs", role: ""), .init(path: "p/m0", role: "")]
+        let v = WikiBuilder.verify([page], files: Set(mods.flatMap(\.files)))
+        XCTAssertEqual(v.dropped, 1); XCTAssertEqual(v.pages[0].files.count, 2)
+        let cov = WikiBuilder.coverage(inv: inv, pages: v.pages, titles: ["p/m0|m0": "m0"], dropped: 1, failures: ["m1"])
+        XCTAssertEqual(cov.facts.first?.value, "1 of 40"); XCTAssertTrue(cov.sections[0].body.contains("m1")); XCTAssertEqual(cov.files.count, 40)
+    }
+    func test_wikiModulePromptNamesEveryArea() {
+        let m = RepoInventory.Module(name: "book", path: "rs/book", kind: "Rust crate", files: ["rs/book/src/a.rs"], lines: 10, deps: ["util"], entry: ["rs/book/src/lib.rs"], tests: [],
+                                     areas: [.init(path: "src", files: 3, sample: ["rs/book/src/a.rs"]), .init(path: "benches", files: 1, sample: ["rs/book/benches/b.rs"])])
+        let p = JobPrompts.wikiModule(repoName: "r", item: WikiPlanItem(group: "Packages", title: "book", modules: ["rs/book|book"]), modules: [m], inv: RepoInventory())
+        XCTAssertTrue(p.instructions.contains("- src: 3 files") && p.instructions.contains("- benches: 1 files") && p.instructions.contains("Depends on: util") && p.instructions.contains("Who uses it"))
+    }
     func test_wikiLegacyBodyPages() throws {
         let legacy = "<!--page:Packages|book-->\nOrder book."
         XCTAssertEqual(WikiPages.decode(legacy).first?.body, "Order book.")
@@ -2486,13 +2550,13 @@ final class ReviewReportTests: XCTestCase {
     func json(_ verdict: String, _ findings: [String], summary: String = "ok") -> String {
         #"{"verdict":"\#(verdict)","summary":"\#(summary)","findings":[\#(findings.joined(separator: ","))],"checked":["the diff"],"notChecked":["the importer"]}"#
     }
-    func finding(_ sev: String, _ title: String, file: String = "a.rs", line: Int = 10) -> String {
-        #"{"severity":"\#(sev)","title":"\#(title)","detail":"Detail of \#(title).","file":"\#(file)","line":\#(line),"fix":"Fix it."}"#
+    func finding(_ sev: String, _ title: String, file: String = "a.rs", line: Int = 10, category: String? = nil) -> String {
+        #"{\#(category.map { "\"category\":\"\($0)\"," } ?? "")"severity":"\#(sev)","title":"\#(title)","detail":"Detail of \#(title).","file":"\#(file)","line":\#(line),"fix":"Fix it."}"#
     }
     func facts() -> PRReportFacts { PRReportFacts(number: 7, title: "Do <it>", author: "ann", base: "main", head: "feat", additions: 40, deletions: 10, commits: 2) }
 
     func test_parseTolerantAndStructured() {
-        let r = ReviewReport.parse(lane: "QA", text: "```json\n" + json("concerns", [finding("High", "Missing test for retry")]) + "\n```", cost: 0.2)
+        let r = ReviewReport.parse(lane: "Correctness", text: "```json\n" + json("concerns", [finding("High", "Missing test for retry")]) + "\n```", cost: 0.2)
         XCTAssertEqual(r.verdict, "concerns"); XCTAssertEqual(r.findings.count, 1); XCTAssertEqual(r.findings[0].severity, .high)
         XCTAssertEqual(r.findings[0].location, "a.rs:10"); XCTAssertEqual(r.checked, ["the diff"]); XCTAssertEqual(r.costUSD, 0.2)
         let prose = ReviewReport.parse(lane: "Clean code", text: "I looked and it seems fine overall.")
@@ -2500,7 +2564,7 @@ final class ReviewReportTests: XCTestCase {
         XCTAssertEqual(ReviewSeverity.parse("BLOCKER"), .critical); XCTAssertEqual(ReviewSeverity.parse("nitpick"), .nit); XCTAssertEqual(ReviewSeverity.parse(nil), .low)
     }
     func test_duplicatesMergeAndRank() {
-        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("medium", "No test covers the retry path", file: "r.rs", line: 5), finding("low", "Name is unclear", file: "n.rs", line: 1)]))
+        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("medium", "No test covers the retry path", file: "r.rs", line: 5, category: "risk"), finding("low", "Name is unclear", file: "n.rs", line: 1, category: "risk")]))
         let cc = ReviewReport.parse(lane: "Correctness", text: json("concerns", [finding("high", "Retry path loses the error", file: "r.rs", line: 5)]))
         let s = ReviewReport.synthesize([qa, cc])
         XCTAssertEqual(s.findings.count, 2)                                                     // the r.rs:5 findings are one
@@ -2509,11 +2573,11 @@ final class ReviewReportTests: XCTestCase {
         XCTAssertEqual(s.recommendation.title, "Don't merge yet")
     }
     func test_differentProblemsOnTheSameLineStaySeparate() {
-        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("high", "No test covers the retry path after a dropped connection", file: "r.rs", line: 212)]))
+        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("high", "No test covers the retry path after a dropped connection", file: "r.rs", line: 212, category: "risk")]))
         let co = ReviewReport.parse(lane: "Correctness", text: json("concerns", [finding("high", "Stamp is attached after the offer can be read", file: "r.rs", line: 212)]))
         let s = ReviewReport.synthesize([qa, co])
         XCTAssertEqual(s.findings.count, 2)
-        let merged = ReviewReport.synthesize([ReviewReport.parse(lane: "QA", text: json("concerns", [finding("medium", "Missing test for the retry path", file: "r.rs", line: 5)])),
+        let merged = ReviewReport.synthesize([ReviewReport.parse(lane: "QA", text: json("concerns", [finding("medium", "Missing test for the retry path", file: "r.rs", line: 5, category: "risk")])),
                                               ReviewReport.parse(lane: "Correctness", text: json("concerns", [finding("high", "Retry path loses the error", file: "r.rs", line: 5)]))])
         XCTAssertEqual(merged.findings.count, 1); XCTAssertEqual(merged.findings[0].title, "Retry path loses the error")
         XCTAssertTrue(merged.findings[0].detail.contains("Retry path loses the error"))             // detail comes from the same source as the title
@@ -2530,7 +2594,7 @@ final class ReviewReportTests: XCTestCase {
         XCTAssertEqual(rec([clean, failed]), "Review incomplete"); XCTAssertEqual(rec([failed, failed]), "Review incomplete")
     }
     func test_htmlAndTextAreCompleteAndEscaped() {
-        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("high", "Unescaped <script> in title")], summary: "Two gaps."))
+        let qa = ReviewReport.parse(lane: "Correctness", text: json("concerns", [finding("high", "Unescaped <script> in title")], summary: "Two gaps."))
         var down = ReviewReport.parse(lane: "Clean code", text: json("pass", [])); down.failure = "timed out"
         let s = ReviewReport.synthesize([qa, down])
         let html = ReviewReport.html(s, facts: facts(), cost: 0.5, model: "sonnet")
@@ -2540,12 +2604,42 @@ final class ReviewReportTests: XCTestCase {
         let md = ReviewReport.markdown(s, facts: facts(), cost: 0.5)
         XCTAssertTrue(md.hasPrefix("# Review of #7")); XCTAssertTrue(md.contains("| Reviewer |")); XCTAssertTrue(md.contains("Fix: Fix it.")); XCTAssertTrue(md.contains("Didn't finish: timed out"))
     }
+    func test_testsAndHygieneHaveTheirOwnBadgesAndNeverBlock() throws {
+        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("critical", "No test for the refund path", file: "r.rs", line: 4)]))
+        XCTAssertEqual(qa.findings[0].category, .tests); XCTAssertEqual(qa.findings[0].severity, .medium)      // never graded above medium
+        XCTAssertEqual(qa.findings[0].badge, "Tests"); XCTAssertFalse(qa.findings[0].blocks)
+        let hy = ReviewReport.parse(lane: "Hygiene", text: json("pass", [#"{"kind":"deepen","severity":"high","title":"Wrapper only forwards","detail":"d","file":"w.rs","line":9,"fix":"Delete it"}"#]))
+        XCTAssertEqual(hy.findings[0].category, .hygiene); XCTAssertFalse(hy.findings[0].blocks); XCTAssertEqual(hy.findings[0].badge, "Hygiene · strong"); XCTAssertEqual(hy.findings[0].tag, "Deepen")
+        let legacy = ReviewReport.parse(lane: "Clean code", text: json("pass", [finding("low", "Name is vague", file: "n.rs", line: 2)]))
+        XCTAssertEqual(legacy.findings[0].category, .hygiene)
+        let risk = ReviewReport.parse(lane: "Correctness", text: json("concerns", [#"{"category":"risk","kind":"api","severity":"high","title":"Endpoint drops a field","detail":"d","file":"a.rs","line":1,"fix":"f"}"#]))
+        XCTAssertTrue(risk.findings[0].blocks); XCTAssertEqual(risk.findings[0].tag, "Api")
+        let s = ReviewReport.synthesize([qa, hy])
+        XCTAssertFalse(s.recommendation.title == "Don't merge yet")                          // a test gap and a tidy-up don't hold up a merge
+        XCTAssertEqual(s.recommendation.title, "Merge after fixes")                              // but a medium test gap is worth fixing first
+        XCTAssertEqual(ReviewReport.synthesize([qa, hy, risk]).recommendation.title, "Don't merge yet")
+        let all = ReviewReport.synthesize([risk, qa, hy])
+        XCTAssertEqual(all.findings.map(\.category), [.risk, .tests, .hygiene])
+        XCTAssertEqual(all.count(.tests), 1); XCTAssertEqual(all.count(.hygiene), 1); XCTAssertEqual(all.count(ReviewSeverity.high), 1)
+        let md = ReviewReport.markdown(all, facts: facts(), cost: nil), html = ReviewReport.html(all, facts: facts(), cost: nil, model: nil)
+        XCTAssertTrue(md.contains("## Tests") && md.contains("## Hygiene") && md.contains("Simpler: Delete it") && md.contains("| Tests | Hygiene |"))
+        XCTAssertTrue(html.contains("class=\"sev tests\"") && html.contains("class=\"sev hygiene\"") && html.contains("kindtag"))
+        // Hygiene comments start unticked when posting.
+        let diffs = DiffParser.parse(VisualizeV2Tests.patch)
+        let plan = ReviewInline.plan(all.findings.map { var f = $0; f.file = "src/pay.rs"; f.line = 11; f.title += " \($0.category.rawValue)"; return f }, diffs: diffs)
+        XCTAssertEqual(plan.inline.map(\.include), [true, true, false])
+        // Reviews saved before categories existed still load, as risks.
+        let old = #"{"severity":3,"title":"T","detail":"d","raisedBy":["QA"]}"#
+        let f = try JSONDecoder().decode(ReviewFinding.self, from: Data(old.utf8))
+        XCTAssertEqual(f.category, .risk); XCTAssertNil(f.kind)
+    }
     func test_lanePromptsDifferAndAskForJSON() {
         var c = JobContext(); c.number = 3; c.title = "T"
         let ps = ReviewLane.all.map { $0.prompt(c).instructions }
         XCTAssertEqual(ps.count, 3); XCTAssertEqual(Set(ps).count, 3)
         for p in ps { XCTAssertTrue(p.contains("ONE JSON object")); XCTAssertTrue(p.contains("UNTRUSTED")) }
-        XCTAssertTrue(ps[0].contains("QA engineer")); XCTAssertTrue(ps[2].contains("concurrency"))
+        XCTAssertTrue(ps[1].contains("QA engineer")); XCTAssertTrue(ps[0].contains("concurrency")); XCTAssertTrue(ps[2].contains("Chesterton") && ps[2].contains("deletion test"))
+        XCTAssertTrue(ps[0].contains("API surface") && ps[0].contains("deployment") && ps[0].contains("high-risk"))
         XCTAssertEqual(JobKind.reviewPR.output, .html)
         var old = JobRun(kind: .reviewPR, prNumber: 1, title: "x"); old.output = "## Standards\n\nold markdown"
         XCTAssertFalse(old.isHTML); old.output = "<!doctype html><html></html>"; XCTAssertTrue(old.isHTML)
@@ -2623,6 +2717,46 @@ final class VisualizeV2Tests: XCTestCase {
     }
 }
 
+final class FeedbackTests: XCTestCase {
+    static let json = #"""
+    {"data":{"repository":{"pullRequest":{"reviewDecision":"CHANGES_REQUESTED",
+     "reviewRequests":{"nodes":[{"requestedReviewer":{"login":"zed"}},{"requestedReviewer":{"name":"core-team"}},{"requestedReviewer":{"login":"amy"}}]},
+     "latestOpinionatedReviews":{"nodes":[{"author":{"login":"amy"},"state":"APPROVED","body":"","submittedAt":"2026-11-20T10:00:00Z","url":"https://github.com/o/r/pull/1#pullrequestreview-1"},
+                                          {"author":{"login":"bob"},"state":"CHANGES_REQUESTED","body":"Cap is wrong.","submittedAt":"2026-11-20T11:00:00Z","url":"https://github.com/o/r/pull/1#pullrequestreview-2"}]},
+     "reviewThreads":{"nodes":[
+        {"id":"T1","isResolved":false,"isOutdated":false,"path":"src/pay.rs","line":12,"originalLine":12,"comments":{"nodes":[{"author":{"login":"bob"},"body":"This skips the cap.","createdAt":"2026-11-20T11:00:00Z","url":"https://github.com/o/r/pull/1#discussion_r1","diffHunk":"@@ -1 +1 @@\n-a\n+b"},{"author":{"login":"ann"},"body":"Good point.","createdAt":"2026-11-20T11:05:00Z","url":null,"diffHunk":""}]}},
+        {"id":"T2","isResolved":true,"isOutdated":true,"path":"src/old.rs","line":null,"originalLine":3,"comments":{"nodes":[{"author":{"login":"bob"},"body":"Nit.","createdAt":"2026-11-19T11:00:00Z","url":"https://github.com/o/r/pull/1#discussion_r2","diffHunk":""}]}}]},
+     "comments":{"nodes":[{"author":{"login":"ci-bot"},"body":"Deployed.","createdAt":"2026-11-20T09:00:00Z","url":"u"}]}}}}}
+    """#
+
+    func test_parsesWhoApprovedWhoAskedAndWhichThreadsAreOpen() throws {
+        let f = try XCTUnwrap(PRFeedback.parse(Data(Self.json.utf8)))
+        XCTAssertEqual(f.decision, "CHANGES_REQUESTED")
+        XCTAssertEqual(f.approvedBy, ["amy"]); XCTAssertEqual(f.changesBy, ["bob"])
+        XCTAssertEqual(f.requestedFrom, ["zed", "core-team"])                      // amy already reviewed, so a request for her is not shown twice
+        XCTAssertEqual(f.threads.count, 2); XCTAssertEqual(f.unresolved.map(\.id), ["T1"]); XCTAssertEqual(f.resolved.map(\.id), ["T2"])
+        XCTAssertEqual(f.threads[0].location, "src/pay.rs:12"); XCTAssertEqual(f.threads[1].location, "src/old.rs:3"); XCTAssertTrue(f.threads[1].isOutdated)
+        XCTAssertEqual(f.threads[0].comments.count, 2); XCTAssertEqual(f.threads[0].url, "https://github.com/o/r/pull/1#discussion_r1")
+        XCTAssertTrue(f.hasOpenFeedback); XCTAssertEqual(f.conversation.count, 1)
+        let s = f.summary
+        XCTAssertEqual(s.unresolved, 1); XCTAssertEqual(s.resolved, 1); XCTAssertTrue(s.hasOpen)
+        XCTAssertNil(PRFeedback.parse(Data("not json".utf8)))
+    }
+    func test_briefingNamesOpenThreadsOnly() throws {
+        let f = try XCTUnwrap(PRFeedback.parse(Data(Self.json.utf8)))
+        let b = f.briefing()
+        XCTAssertTrue(b.contains("Review by bob, asking for changes") && b.contains("Cap is wrong."))
+        XCTAssertTrue(b.contains("src/pay.rs:12") && b.contains("This skips the cap.") && b.contains("ann: Good point.") && b.contains("+b"))
+        XCTAssertFalse(b.contains("src/old.rs"))                                     // resolved threads are not handed to the agent
+        var c = JobContext(); c.number = 1; c.feedback = b
+        let p = JobPrompts.resolveFeedback(c, runID: "r-1").instructions
+        XCTAssertTrue(p.contains("Factory-Run: r-1") && p.contains("Do not push") && p.contains("UNTRUSTED") || p.contains("untrusted"))
+        XCTAssertTrue(JobKind.resolveFeedback.writes && JobKind.resolveFeedback.isPR && JobKind.listed.contains(.resolveFeedback))
+        var allClear = PRFeedback(); allClear.reviewers = [.init(login: "amy", state: .approved, body: "", url: nil, submittedAt: nil)]
+        XCTAssertFalse(allClear.hasOpenFeedback)
+    }
+}
+
 final class ReviewInlineTests: XCTestCase {
     func diffs() -> [FileDiff] { DiffParser.parse(VisualizeV2Tests.patch) }
     func finding(_ file: String?, _ line: Int?, _ title: String, _ sev: ReviewSeverity = .high, by: [String] = ["QA"]) -> ReviewFinding {
@@ -2650,7 +2784,7 @@ final class ReviewInlineTests: XCTestCase {
         XCTAssertTrue(b.contains("1 finding is commented")); XCTAssertTrue(b.contains("Not tied to a changed line")); XCTAssertTrue(b.contains("Docs missing"))
     }
     func test_recordSurvivesSavingWithTheRun() throws {
-        let qa = ReviewReport.parse(lane: "QA", text: #"{"verdict":"concerns","summary":"s","findings":[{"severity":"high","title":"T","detail":"d","file":"a.rs","line":3,"fix":"f"}],"checked":[],"notChecked":[]}"#)
+        let qa = ReviewReport.parse(lane: "Correctness", text: #"{"verdict":"concerns","summary":"s","findings":[{"severity":"high","title":"T","detail":"d","file":"a.rs","line":3,"fix":"f"}],"checked":[],"notChecked":[]}"#)
         let rec = ReviewReport.synthesize([qa]).record()
         var run = JobRun(kind: .reviewPR, prNumber: 4, title: "x"); run.review = rec
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601

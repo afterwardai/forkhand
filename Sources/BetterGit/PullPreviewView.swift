@@ -12,7 +12,7 @@ struct PullPreviewButton: View {
             HStack(spacing: 4) {
                 Group {
                     if state.pulling { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "arrow.down").font(.system(size: 14, weight: .medium)) }
+                    else { Image(systemName: "arrow.down").font(.scaled(size: 14, weight: .medium)) }
                 }.frame(width: 16, height: 16)
                 if state.behind > 0 && !state.pulling { Counter(n: state.behind) }
             }
@@ -48,12 +48,12 @@ struct PullPreviewView: View {
 
     private func header(_ p: PullPreview?) -> some View {
         HStack(spacing: 8) {
-            Text("Pull from").font(.system(size: 13, weight: .semibold))
+            Text("Pull from").font(.scaled(size: 13, weight: .semibold))
             if let p { BranchRef(name: p.upstream) }
             Spacer(minLength: 8)
             if state.pullPreviewChecking {
                 ProgressView().controlSize(.small)
-                Text("Checking…").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Text("Checking…").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             }
         }
         .padding(.horizontal, 14).frame(height: 44)
@@ -86,23 +86,23 @@ struct PullPreviewView: View {
             if p.totalCommits > 0 { commitList(p) }
         } else if state.pullPreviewLoaded && !state.pullPreviewChecking {
             VStack(spacing: 8) {
-                Image(systemName: "link.badge.plus").font(.system(size: 22)).foregroundStyle(Theme.dim)
-                Text("This branch isn't linked to a remote branch").font(.system(size: 13, weight: .semibold))
+                Image(systemName: "link.badge.plus").font(.scaled(size: 22)).foregroundStyle(Theme.dim)
+                Text("This branch isn't linked to a remote branch").font(.scaled(size: 13, weight: .semibold))
                 Text("Push it first to publish it. After that you can pull its new commits here.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
+                    .font(.scaled(size: 12)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
             }.frame(maxWidth: .infinity).padding(24)
         } else {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking for new commits…").foregroundStyle(Theme.dim) }
-                .font(.system(size: 13)).frame(maxWidth: .infinity).padding(28)
+                .font(.scaled(size: 13)).frame(maxWidth: .infinity).padding(28)
         }
     }
 
     private func upToDate(_ p: PullPreview) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(Theme.good)
+            Image(systemName: "checkmark.circle.fill").font(.scaled(size: 20)).foregroundStyle(Theme.good)
             VStack(alignment: .leading, spacing: 2) {
-                Text("You're up to date").font(.system(size: 13, weight: .semibold))
-                Text(verbatim: "Nothing new on \(p.upstream).").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Text("You're up to date").font(.scaled(size: 13, weight: .semibold))
+                Text(verbatim: "Nothing new on \(p.upstream).").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             }
         }.padding(.vertical, 6)
     }
@@ -116,7 +116,7 @@ struct PullPreviewView: View {
                 Text(verbatim: "−\(p.deletions)").foregroundStyle(Theme.bad)
             }
             Spacer()
-        }.font(.system(size: 13).monospacedDigit())
+        }.font(.scaled(size: 13).monospacedDigit())
     }
 
     private func commitList(_ p: PullPreview) -> some View {
@@ -126,7 +126,7 @@ struct PullPreviewView: View {
                 ForEach(p.commits, id: \.hash) { c in row(c) }
                 if p.hiddenCommits > 0 {
                     Text(verbatim: "and \(p.hiddenCommits) more older commits")
-                        .font(.system(size: 12)).foregroundStyle(Theme.dim).padding(12)
+                        .font(.scaled(size: 12)).foregroundStyle(Theme.dim).padding(12)
                 }
             }
             .frame(height: min(CGFloat(p.commits.count) * 49 + (p.hiddenCommits > 0 ? 52 : 12), 300))
@@ -138,23 +138,23 @@ struct PullPreviewView: View {
             Avatar(login: c.name, email: c.email, size: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: c.subject.isEmpty ? "(no message)" : c.subject)
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                    .font(.scaled(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                 HStack(spacing: 8) {
                     Text(verbatim: c.name).lineLimit(1)
                     if c.attribution.isAgentInvolved {
-                        Image(systemName: "sparkle").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.done)
+                        Image(systemName: "sparkle").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done)
                             .help(c.attribution.model ?? c.attribution.agent?.rawValue ?? "Agent-assisted")
                     }
                     Text(verbatim: Fmt.ago(c.date))
-                    Text(verbatim: String(c.hash.prefix(7))).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.faint)
-                }.font(.system(size: 11.5)).foregroundStyle(Theme.dim)
+                    Text(verbatim: String(c.hash.prefix(7))).font(.scaled(size: 11, design: .monospaced)).foregroundStyle(Theme.faint)
+                }.font(.scaled(size: 11.5)).foregroundStyle(Theme.dim)
             }
             Spacer(minLength: 6)
             if c.files > 0 {
                 HStack(spacing: 5) {
                     Text(verbatim: "+\(c.additions)").foregroundStyle(Theme.good)
                     Text(verbatim: "−\(c.deletions)").foregroundStyle(Theme.bad)
-                }.font(.system(size: 11.5).monospacedDigit())
+                }.font(.scaled(size: 11.5).monospacedDigit())
             }
         }
         .padding(.horizontal, 14).frame(height: 49)
@@ -164,7 +164,7 @@ struct PullPreviewView: View {
     private func notice(_ icon: String, _ color: Color, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon).foregroundStyle(color)
-            Text(text).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.scaled(size: 12.5)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
         .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))

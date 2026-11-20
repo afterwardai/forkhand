@@ -88,7 +88,7 @@ struct ActivityView: View {
 
     private var title: some View {
         HStack(spacing: 8) {
-            Text("Activity").font(.system(size: 20, weight: .semibold))
+            Text("Activity").font(.scaled(size: 20, weight: .semibold))
             if state.activityLoading { ProgressView().controlSize(.small) }
         }
     }
@@ -108,7 +108,7 @@ struct ActivityView: View {
             .menuStyle(.button).buttonStyle(PrimerButtonStyle()).fixedSize()
             Toggle(isOn: Binding(get: { state.activityIgnoreGenerated },
                                  set: { state.activityIgnoreGenerated = $0; state.recomputeActivity() })) {
-                Text("Ignore lockfiles & generated files").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                Text("Ignore lockfiles & generated files").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
             }
             .toggleStyle(.switch).controlSize(.small)
             Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
@@ -181,9 +181,9 @@ struct ActivityView: View {
                     HStack(spacing: 0) {
                         ForEach(Array(row.enumerated()), id: \.offset) { ci, cell in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(cell.0).font(.system(size: 12)).foregroundStyle(Theme.dim)
-                                Text(verbatim: cell.1).font(.system(size: 24, weight: .semibold).monospacedDigit()).foregroundStyle(cell.2)
-                                Text(verbatim: cell.3).font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                                Text(cell.0).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
+                                Text(verbatim: cell.1).font(.scaled(size: 24, weight: .semibold).monospacedDigit()).foregroundStyle(cell.2)
+                                Text(verbatim: cell.3).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)
                             }
                             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                             .overlay(alignment: .leading) { if ci > 0 { Rectangle().fill(Theme.line).frame(width: 1) } }
@@ -219,7 +219,7 @@ struct ActivityView: View {
                     ForEach(LeaderKey.allCases, id: \.self) { k in Button(k.rawValue) { sortKey = k; ascending = false } }
                 } label: { Text(sortKey.rawValue) }
                 .menuStyle(.button).buttonStyle(PrimerButtonStyle()).fixedSize()
-            }.font(.system(size: 12.5))
+            }.font(.scaled(size: 12.5))
         )) {
             VStack(spacing: 0) {
                 header(cols)
@@ -245,7 +245,7 @@ struct ActivityView: View {
             sortHead(c.compact ? "Score" : "Productivity", .score).frame(width: c.scoreW, alignment: .leading)
             if c.trend { Text("Trend").frame(width: 100, alignment: .leading) }
         }
-        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+        .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
         .padding(.horizontal, 16).frame(height: 34).background(Theme.panel)
     }
 
@@ -253,7 +253,7 @@ struct ActivityView: View {
         Button { if sortKey == key { ascending.toggle() } else { sortKey = key; ascending = false } } label: {
             HStack(spacing: 3) {
                 Text(title)
-                if sortKey == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.system(size: 8, weight: .bold)) }
+                if sortKey == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.scaled(size: 8, weight: .bold)) }
             }.foregroundStyle(sortKey == key ? Theme.text : Theme.dim)
         }.buttonStyle(.plain)
     }
@@ -264,36 +264,36 @@ struct ActivityView: View {
             HStack(spacing: 10) {
                 Avatar(login: c.name, email: c.email, size: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: c.name).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: c.name).font(.scaled(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                     HStack(spacing: 6) {
                         Text(verbatim: "last commit " + Fmt.ago(c.last)).foregroundStyle(Theme.faint)
                         if c.agentCommits > 0 {
                             Text(verbatim: "\(Int((c.agentShare * 100).rounded()))% with agents").foregroundStyle(Theme.done)
                         }
-                    }.font(.system(size: 11.5))
+                    }.font(.scaled(size: 11.5))
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 if !cols.compact { Meter(value: Double(c.commits) / max(maxCommits, 1), color: Theme.accent).frame(width: 56) }
-                Text(verbatim: Fmt.n(c.commits)).font(.system(size: 13).monospacedDigit())
+                Text(verbatim: Fmt.n(c.commits)).font(.scaled(size: 13).monospacedDigit())
             }.frame(width: cols.commitsW, alignment: .leading)
             if cols.lines {
-                Text(verbatim: Fmt.count(c.additions, sign: "+")).foregroundStyle(c.additions == 0 ? Theme.faint : Theme.good).font(.system(size: 13).monospacedDigit())
+                Text(verbatim: Fmt.count(c.additions, sign: "+")).foregroundStyle(c.additions == 0 ? Theme.faint : Theme.good).font(.scaled(size: 13).monospacedDigit())
                     .frame(width: 84, alignment: .trailing)
-                Text(verbatim: Fmt.count(c.deletions, sign: "−")).foregroundStyle(c.deletions == 0 ? Theme.faint : Theme.bad).font(.system(size: 13).monospacedDigit())
+                Text(verbatim: Fmt.count(c.deletions, sign: "−")).foregroundStyle(c.deletions == 0 ? Theme.faint : Theme.bad).font(.scaled(size: 13).monospacedDigit())
                     .frame(width: 84, alignment: .trailing)
             }
             if cols.net {
                 Text(verbatim: Fmt.signed(c.net)).foregroundStyle(c.net >= 0 ? Theme.good : Theme.bad)
-                    .font(.system(size: 13).monospacedDigit()).frame(width: 84, alignment: .trailing)
+                    .font(.scaled(size: 13).monospacedDigit()).frame(width: 84, alignment: .trailing)
             }
             if cols.active {
-                Text(verbatim: String(c.activeDays)).font(.system(size: 13).monospacedDigit()).foregroundStyle(Theme.dim)
+                Text(verbatim: String(c.activeDays)).font(.scaled(size: 13).monospacedDigit()).foregroundStyle(Theme.dim)
                     .frame(width: 64, alignment: .trailing)
             }
             HStack(spacing: 8) {
                 Meter(value: c.score / 100, color: Theme.done).frame(width: cols.compact ? 44 : 64)
-                Text(verbatim: String(Int(c.score.rounded()))).font(.system(size: 13, weight: .semibold).monospacedDigit())
+                Text(verbatim: String(Int(c.score.rounded()))).font(.scaled(size: 13, weight: .semibold).monospacedDigit())
             }.frame(width: cols.scoreW, alignment: .leading)
             if cols.trend { Sparkline(buckets: s.series(for: c), unit: s.unit).frame(width: 100, height: 24) }
         }
@@ -323,13 +323,13 @@ private struct ContributorDetail: View {
                 HStack(spacing: 12) {
                     Avatar(login: c.name, email: c.email, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: c.name).font(.system(size: 18, weight: .semibold))
-                        Text(verbatim: c.email).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        Text(verbatim: c.name).font(.scaled(size: 18, weight: .semibold))
+                        Text(verbatim: c.email).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                     }
                     Pill(text: "Rank \(rank) of \(s.contributors.count)", color: Theme.done)
                     Spacer()
                     Text(verbatim: "\(c.first.formatted(.dateTime.month(.abbreviated).day())) – \(c.last.formatted(.dateTime.month(.abbreviated).day()))")
-                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        .font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .leading), count: wide ? 4 : 2), alignment: .leading, spacing: 14) {
                     stat("Commits", Fmt.n(c.commits), Theme.text)
@@ -354,14 +354,14 @@ private struct ContributorDetail: View {
 
     private func stat(_ label: String, _ value: String, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1)
-            Text(verbatim: value).font(.system(size: 18, weight: .semibold).monospacedDigit()).foregroundStyle(color)
+            Text(label).font(.scaled(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1)
+            Text(verbatim: value).font(.scaled(size: 18, weight: .semibold).monospacedDigit()).foregroundStyle(color)
         }
     }
 
     private func chartCard<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+            Text(title).font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -478,8 +478,8 @@ private struct Tip: View {
     let lines: [String]
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(date.formatted(.dateTime.month(.abbreviated).day())).font(.system(size: 10.5)).foregroundStyle(Theme.dim)
-            ForEach(lines, id: \.self) { Text(verbatim: $0).font(.system(size: 12, weight: .semibold).monospacedDigit()) }
+            Text(date.formatted(.dateTime.month(.abbreviated).day())).font(.scaled(size: 10.5)).foregroundStyle(Theme.dim)
+            ForEach(lines, id: \.self) { Text(verbatim: $0).font(.scaled(size: 12, weight: .semibold).monospacedDigit()) }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 6))
@@ -494,7 +494,7 @@ private struct Legend: View {
         HStack(spacing: 10) {
             HStack(spacing: 4) { Circle().fill(Theme.good).frame(width: 8, height: 8); Text("Added") }
             HStack(spacing: 4) { Circle().fill(Theme.bad).frame(width: 8, height: 8); Text("Removed") }
-        }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+        }.font(.scaled(size: 12)).foregroundStyle(Theme.dim)
     }
 }
 
@@ -516,7 +516,7 @@ private struct RankBadge: View {
     var body: some View {
         let medal: Color? = rank == 1 ? Color(hex: 0xD4A72C) : rank == 2 ? Color(hex: 0x9DA7B3) : rank == 3 ? Color(hex: 0xBC8C5F) : nil
         Text(verbatim: String(rank))
-            .font(.system(size: 12, weight: .bold).monospacedDigit())
+            .font(.scaled(size: 12, weight: .bold).monospacedDigit())
             .foregroundStyle(medal ?? Theme.dim)
             .frame(width: 22, height: 22)
             .overlay { if let medal { Circle().strokeBorder(medal, lineWidth: 1.5) } }
@@ -531,7 +531,7 @@ struct Segmented<T: Hashable>: View {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                 let on = item.0 == selection
                 Button { selection = item.0 } label: {
-                    Text(item.1).font(.system(size: 12.5, weight: on ? .semibold : .regular))
+                    Text(item.1).font(.scaled(size: 12.5, weight: on ? .semibold : .regular))
                         .foregroundStyle(on ? Theme.text : Theme.dim)
                         .padding(.horizontal, 10).frame(height: 28)
                         .background(on ? Theme.rowSelected : .clear)
@@ -557,7 +557,7 @@ struct Box<Content: View>: View {
         VStack(spacing: 0) {
             if let title {
                 HStack(spacing: 8) {
-                    if let icon { Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.dim) }
+                    if let icon { Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.dim) }
                     Text(title).font(Theme.Font.headline).lineLimit(1).fixedSize()
                     if let count { Counter(n: count) }
                     Spacer(minLength: 8)
@@ -587,7 +587,7 @@ struct PageScroll<Content: View>: View {
 private struct HelpPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("How this is calculated").font(.system(size: 14, weight: .semibold))
+            Text("How this is calculated").font(.scaled(size: 14, weight: .semibold))
             Text("**Productivity** is a 0–100 score that compares people in the period you picked. The most active person is the benchmark.")
             VStack(alignment: .leading, spacing: 4) {
                 Label("40% commits", systemImage: "circle.fill")
@@ -600,7 +600,7 @@ private struct HelpPopover: View {
             Text("Merge commits aren't counted. People who commit under several emails are combined by name. With the switch on, lockfiles, minified files, snapshots, protobuf output and vendor, dist and node_modules folders are left out of line counts.")
                 .foregroundStyle(Theme.dim)
         }
-        .font(.system(size: 12.5)).padding(16).frame(width: 340)
+        .font(.scaled(size: 12.5)).padding(16).frame(width: 340)
     }
 }
 
@@ -651,20 +651,20 @@ private struct AgentInvolvement: View {
                             Text(verbatim: Fmt.n(sl.count)).foregroundStyle(Theme.dim).monospacedDigit()
                             Text(verbatim: "\(Int((Double(sl.count) / Double(total) * 100).rounded()))%").frame(width: 38, alignment: .trailing)
                                 .foregroundStyle(Theme.faint).monospacedDigit()
-                        }.font(.system(size: 12.5))
+                        }.font(.scaled(size: 12.5))
                     }
                 }
             }
             let models = VStack(alignment: .leading, spacing: 8) {
-                Text("Models named as co-authors").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
-                if top.isEmpty { Text("No model names in the commit messages.").font(.system(size: 12.5)).foregroundStyle(Theme.faint) }
+                Text("Models named as co-authors").font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+                if top.isEmpty { Text("No model names in the commit messages.").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint) }
                 ForEach(top, id: \.model) { m in
                     HStack(spacing: 10) {
-                        Text(verbatim: m.model).font(.system(size: 12.5)).lineLimit(1).frame(width: 150, alignment: .leading)
+                        Text(verbatim: m.model).font(.scaled(size: 12.5)).lineLimit(1).frame(width: 150, alignment: .leading)
                         GeometryReader { g in
                             Capsule().fill(Theme.done.opacity(0.85)).frame(width: max(4, g.size.width * CGFloat(Double(m.commits) / topMax)))
                         }.frame(height: 6)
-                        Text(verbatim: Fmt.n(m.commits)).font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.dim)
+                        Text(verbatim: Fmt.n(m.commits)).font(.scaled(size: 12.5).monospacedDigit()).foregroundStyle(Theme.dim)
                             .frame(width: 50, alignment: .trailing)
                     }
                 }

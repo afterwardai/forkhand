@@ -12,8 +12,8 @@ struct InsightsView: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("Insights").font(.system(size: 20, weight: .semibold))
-                    Text("What the factory costs and what it gets you").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                    Text("Insights").font(.scaled(size: 20, weight: .semibold))
+                    Text("What the factory costs and what it gets you").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
                     Spacer()
                     SegmentedTabs(items: [(7, "7 days"), (30, "30 days"), (90, "90 days")], selection: $days)
                 }
@@ -25,7 +25,7 @@ struct InsightsView: View {
                     KPITile(label: "Busiest task", value: s.byKind.first?.kind.title ?? "–", note: s.byKind.first.map { "\($0.runs) runs" } ?? "", icon: "chart.bar")
                 }
                 Adaptive(width: width, breakpoint: 820, side: nil) {
-                    Box(title: "Spend by task", icon: "chart.bar", trailing: AnyView(Text(MissionControlView.money(s.cost)).font(.system(size: 12)).foregroundStyle(Theme.faint))) {
+                    Box(title: "Spend by task", icon: "chart.bar", trailing: AnyView(Text(MissionControlView.money(s.cost)).font(.scaled(size: 12)).foregroundStyle(Theme.faint))) {
                         if s.byKind.isEmpty { empty("No runs in this period.") } else {
                             let top = max(s.byKind.first?.cost ?? 1, 0.0001)
                             VStack(spacing: 10) {
@@ -40,7 +40,7 @@ struct InsightsView: View {
                         }
                     }
                 } second: {
-                    Box(title: "Runs and failures", icon: "waveform.path.ecg", trailing: AnyView(Text("weekly").font(.system(size: 12)).foregroundStyle(Theme.faint))) {
+                    Box(title: "Runs and failures", icon: "waveform.path.ecg", trailing: AnyView(Text("weekly").font(.scaled(size: 12)).foregroundStyle(Theme.faint))) {
                         VStack(alignment: .leading, spacing: 8) {
                             WeeklyChart(weeks: s.weeks).frame(height: 150)
                             HStack(spacing: 16) {
@@ -50,15 +50,15 @@ struct InsightsView: View {
                         }.padding(16)
                     }
                 }
-                Box(title: "What the numbers suggest", icon: "lightbulb", trailing: AnyView(Text("from the run ledger").font(.system(size: 12)).foregroundStyle(Theme.faint))) {
+                Box(title: "What the numbers suggest", icon: "lightbulb", trailing: AnyView(Text("from the run ledger").font(.scaled(size: 12)).foregroundStyle(Theme.faint))) {
                     if s.suggestions.isEmpty { empty(s.runs < 5 ? "Suggestions appear once there are a few runs to learn from." : "Nothing stands out. The runs look healthy.") } else {
                         VStack(spacing: 0) {
                             ForEach(s.suggestions, id: \.self) { sg in
                                 HStack(alignment: .top, spacing: 14) {
                                     Chip(text: tone(sg.tone), tone: sg.tone == .save ? .good : sg.tone == .fix ? .warn : .accent).frame(width: 52, alignment: .leading)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(sg.title).font(.system(size: 13, weight: .semibold))
-                                        Text(sg.detail).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                                        Text(sg.title).font(.scaled(size: 13, weight: .semibold))
+                                        Text(sg.detail).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer(minLength: 8)
                                     Button(sg.tone == .fix ? "Open runs" : "Open Factory") { state.section = sg.tone == .fix ? .jobs : .factory }.buttonStyle(PrimerButtonStyle()).lineLimit(1).fixedSize()
@@ -75,7 +75,7 @@ struct InsightsView: View {
     private func tone(_ t: InsightsSummary.Suggestion.Tone) -> String { switch t { case .save: "Save"; case .fix: "Fix"; case .learn: "Learn" } }
     private func color(_ t: InsightsSummary.Suggestion.Tone) -> Color { switch t { case .save: Theme.good; case .fix: Theme.warn; case .learn: Theme.accent } }
 
-    private func empty(_ t: String) -> some View { Text(t).font(.system(size: 12.5)).foregroundStyle(Theme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+    private func empty(_ t: String) -> some View { Text(t).font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
 }
 
 /// Runs per week as columns of dots, with the failed ones drawn beneath in amber.

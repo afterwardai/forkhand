@@ -120,8 +120,8 @@ struct OwnerList: View {
         return Button { selected = name } label: {
             HStack(spacing: 8) {
                 if let name { Avatar(login: name, size: 20) }
-                else { Image(systemName: "person.2.fill").font(.system(size: 11)).foregroundStyle(Theme.dim).frame(width: 20, height: 20) }
-                Text(verbatim: title).font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                else { Image(systemName: "person.2.fill").font(.scaled(size: 11)).foregroundStyle(Theme.dim).frame(width: 20, height: 20) }
+                Text(verbatim: title).font(.scaled(size: 13, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 if blocked > 0 { Circle().fill(Theme.bad).frame(width: 7, height: 7).help("\(blocked) blocked") }
@@ -215,7 +215,7 @@ struct OwnerDetail: View {
     private var header: some View {
         HStack(spacing: 10) {
             if let owner { Avatar(login: owner, size: 28) }
-            Text(verbatim: stacksFilter != nil ? "Stacks" : (owner ?? "Everyone")).font(.system(size: 20, weight: .semibold)).lineLimit(1)
+            Text(verbatim: stacksFilter != nil ? "Stacks" : (owner ?? "Everyone")).font(.scaled(size: 20, weight: .semibold)).lineLimit(1)
             if showPicker {
                 Menu {
                     Button("Everyone") { selected = nil }
@@ -258,7 +258,7 @@ struct OwnerDetail: View {
             if busy { HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Scanning \(state.agentScanning.count)…") } }
             else { Label("Risk scan", systemImage: "sparkle") }
         }
-        .menuStyle(.borderlessButton).fixedSize().font(.system(size: 13))
+        .menuStyle(.borderlessButton).fixedSize().font(.scaled(size: 13))
         .confirmationDialog("Scan \(todo.count) pull request\(todo.count == 1 ? "" : "s") with an agent?", isPresented: $confirmScan, titleVisibility: .visible) {
             Button("Scan \(todo.count)") { let n = todo.map(\.number); Task { await state.scanPRs(n) } }
             Button("Cancel", role: .cancel) {}
@@ -274,7 +274,7 @@ struct OwnerDetail: View {
             Label { Text(verbatim: "\(prs.count) Open").fontWeight(.semibold) } icon: {
                 PRIcon(color: Theme.good, size: 16)
             }
-            .font(.system(size: 13))
+            .font(.scaled(size: 13))
             Spacer(minLength: 8)
             if count(.blocked) > 0 { Pill(text: "\(count(.blocked)) blocked", color: Theme.bad) }
             if count(.waiting) > 0 { Pill(text: "\(count(.waiting)) waiting", color: Theme.warn) }
@@ -330,7 +330,7 @@ struct OwnerDetail: View {
                      count(.ready) > 0 ? "\(count(.ready)) ready" : nil, count(.draft) > 0 ? "\(count(.draft)) draft" : nil,
                      clashes > 0 ? "\(clashes) may conflict" : nil].compactMap { $0 }
         return HStack(spacing: 8) {
-            Image(systemName: "square.stack.3d.up").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
+            Image(systemName: "square.stack.3d.up").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground)
             Text("Stack of \(n)").font(Theme.Font.bodyStrong)
             Text(parts.joined(separator: " · ")).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
             Spacer(minLength: 8)
@@ -365,7 +365,7 @@ struct OwnerDetail: View {
             if c.author { head("Author", .author).frame(width: 140, alignment: .leading) }
             Color.clear.frame(width: 60)
         }
-        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+        .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
         .padding(.horizontal, 16).frame(height: 34)
         .background(Theme.panel)
     }
@@ -377,7 +377,7 @@ struct OwnerDetail: View {
         } label: {
             HStack(spacing: 3) {
                 Text(title)
-                if sort == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.system(size: 8, weight: .bold)) }
+                if sort == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.scaled(size: 8, weight: .bold)) }
             }
             .foregroundStyle(sort == key ? Theme.text : Theme.dim)
         }
@@ -392,14 +392,14 @@ struct OwnerDetail: View {
                 PRIcon(color: pr.isDraft ? Theme.faint : Theme.good, size: 16).frame(width: 18).padding(.top, 2)
                     .help(pr.isDraft ? "Draft pull request" : "Open pull request")
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: pr.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(verbatim: pr.title).font(.scaled(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                     HStack(spacing: 8) {
-                        Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
+                        Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
                         BranchRef(name: pr.head)
                         if let k = pr.agent { AgentTag(kind: k) }
-                        PostedIcons(pr: pr.number)
+                        PostedIcons(pr: pr.number); FeedbackBadges(pr: pr)
                         if !c.updated, let d = pr.updatedAt {
-                            Text(verbatim: shortAge(d)).font(.system(size: 12)).foregroundStyle(Theme.faint)
+                            Text(verbatim: shortAge(d)).font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                         }
                     }
                     // What a dropped column would have said.
@@ -409,7 +409,7 @@ struct OwnerDetail: View {
                             if !c.risk { RiskLabel(risk: state.prRisks[pr.number], scanning: state.riskScanning) }
                             if !c.changes {
                                 HStack(spacing: 4) { Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good); Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad) }
-                                    .font(.system(size: 12).monospacedDigit())
+                                    .font(.scaled(size: 12).monospacedDigit())
                             }
                             if !c.checks { checksCell(pr) }
                         }
@@ -425,12 +425,12 @@ struct OwnerDetail: View {
                     HStack(spacing: 4) {
                         Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good)
                         Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
-                    }.font(.system(size: 12).monospacedDigit())
+                    }.font(.scaled(size: 12).monospacedDigit())
                     if !c.compact { DiffStat(add: pr.additions, del: pr.deletions) }
                 }.frame(width: c.compact ? 92 : 150, alignment: .trailing)
             }
             if c.updated {
-                Text(pr.updatedAt.map(shortAge) ?? "—").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.dim)
+                Text(pr.updatedAt.map(shortAge) ?? "—").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.dim)
                     .frame(width: 84, alignment: .trailing)
             }
             if c.stack {
@@ -442,7 +442,7 @@ struct OwnerDetail: View {
             if c.author {
                 HStack(spacing: 6) {
                     Avatar(login: pr.author, size: 20)
-                    Text(verbatim: pr.author).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                    Text(verbatim: pr.author).font(.scaled(size: 13)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
                 }.frame(width: 140, alignment: .leading)
             }
             actionsCell(pr)
@@ -503,9 +503,9 @@ struct OwnerDetail: View {
 
     @ViewBuilder private func checksCell(_ pr: PullRequest) -> some View {
         switch pr.checks {
-        case .passing: Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.good).help("All checks passed")
-        case .failing: Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.bad).help("Some checks failed")
-        case .pending: Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(Theme.warn).help("Checks are running")
+        case .passing: Image(systemName: "checkmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.good).help("All checks passed")
+        case .failing: Image(systemName: "xmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.bad).help("Some checks failed")
+        case .pending: Image(systemName: "circle.fill").font(.scaled(size: 8)).foregroundStyle(Theme.warn).help("Checks are running")
         case .none: Text("—").foregroundStyle(Theme.faint)
         }
     }

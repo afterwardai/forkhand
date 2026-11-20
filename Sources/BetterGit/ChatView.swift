@@ -83,7 +83,7 @@ struct ChatView: View {
             }
         } else if m.isError {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2)
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: m.text).font(Theme.Font.body).foregroundStyle(Theme.foreground).fixedSize(horizontal: false, vertical: true)
                     if let q = lastQuestion(before: m) {
@@ -94,11 +94,11 @@ struct ChatView: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
-                    Image(systemName: "sparkles").font(.system(size: 10)).foregroundStyle(Theme.agent)
+                    Image(systemName: "sparkles").font(.scaled(size: 10)).foregroundStyle(Theme.agent)
                     Text("Agent").font(Theme.Font.micro).foregroundStyle(Theme.mutedForeground)
                     if let c = m.costUSD { Text(String(format: "$%.2f", c)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }
                 }
-                MarkdownView(text: m.text).font(.system(size: 13)).textSelection(.enabled)
+                MarkdownView(text: m.text).font(.scaled(size: 13)).textSelection(.enabled)
                 HStack(spacing: 10) {
                     Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(m.text, forType: .string) } label: { Label("Copy", systemImage: "doc.on.doc") }
                     if let runID, canReplace {
@@ -132,7 +132,7 @@ struct ChatView: View {
                 Button { rerun(draft); draft = "" } label: { Label("Run again with this", systemImage: "arrow.clockwise") }
                     .buttonStyle(PrimerButtonStyle(variant: .outline, size: .md)).help("Run the job again with this added to its instructions. This result is kept.")
             }
-            Button { send(draft) } label: { Image(systemName: busy ? "ellipsis" : "arrow.up").font(.system(size: 12, weight: .bold)) }
+            Button { send(draft) } label: { Image(systemName: busy ? "ellipsis" : "arrow.up").font(.scaled(size: 12, weight: .bold)) }
                 .buttonStyle(PrimerButtonStyle(variant: .default, size: .icon))
                 .disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.scanProvider.ready)
                 .help(state.scanProvider.ready ? "Send (Return). Shift-Return adds a line." : "Add an API key in Settings first")

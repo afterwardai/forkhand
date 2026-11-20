@@ -25,8 +25,8 @@ enum Theme {
     static let sidebar = Color(hex: 0x0D0D0F)
     // text
     static let foreground = Color(hex: 0xFAFAFA)
-    static let mutedForeground = Color(hex: 0xA1A1AA)
-    static let faint = Color(hex: 0x6B6B75)               // tertiary text; not in tokens.json
+    static let mutedForeground = Color(hex: 0xB4B4BD)
+    static let faint = Color(hex: 0x8C8C97)               // tertiary text; not in tokens.json
     // lines
     static let border = Color.white.opacity(0.10)
     static let borderMuted = Color.white.opacity(0.06)
@@ -75,16 +75,21 @@ enum Theme {
     /// Control heights.
     enum Control { static let xs: CGFloat = 22, sm: CGFloat = 26, md: CGFloat = 30, lg: CGFloat = 36 }
     /// Type scale.
+    /// How big all text is. 1 is the design size; the Settings page changes it, and the whole window redraws.
+    nonisolated(unsafe) static var textScale: Double = {
+        let v = UserDefaults.standard.double(forKey: "textScale"); return v == 0 ? 1.08 : min(max(v, 0.9), 1.4)
+    }()
+
     enum Font {
-        static let display = SwiftUI.Font.system(size: 28, weight: .semibold).monospacedDigit()
-        static let title = SwiftUI.Font.system(size: 20, weight: .semibold)
-        static let headline = SwiftUI.Font.system(size: 14, weight: .semibold)
-        static let body = SwiftUI.Font.system(size: 13)
-        static let bodyStrong = SwiftUI.Font.system(size: 13, weight: .medium)
-        static let caption = SwiftUI.Font.system(size: 12)
-        static let micro = SwiftUI.Font.system(size: 11.5, weight: .medium)
-        static let mono = SwiftUI.Font.system(size: 12, design: .monospaced)
-        static let group = SwiftUI.Font.system(size: 11, weight: .medium, design: .monospaced)
+        static let display = SwiftUI.Font.scaled(size: 28, weight: .semibold).monospacedDigit()
+        static let title = SwiftUI.Font.scaled(size: 20, weight: .semibold)
+        static let headline = SwiftUI.Font.scaled(size: 14, weight: .semibold)
+        static let body = SwiftUI.Font.scaled(size: 13)
+        static let bodyStrong = SwiftUI.Font.scaled(size: 13, weight: .medium)
+        static let caption = SwiftUI.Font.scaled(size: 12)
+        static let micro = SwiftUI.Font.scaled(size: 11.5, weight: .medium)
+        static let mono = SwiftUI.Font.scaled(size: 12, design: .monospaced)
+        static let group = SwiftUI.Font.scaled(size: 11, weight: .medium, design: .monospaced)
     }
 
     /// Deterministic hue. (`hashValue` is re-seeded every launch, which made avatars change colour.)
@@ -137,7 +142,7 @@ struct Chip: View {
     var body: some View {
         HStack(spacing: 5) {
             if dot { Circle().fill(tone.color).frame(width: 5, height: 5) }
-            if let icon { Image(systemName: icon).font(.system(size: 9, weight: .semibold)) }
+            if let icon { Image(systemName: icon).font(.scaled(size: 9, weight: .semibold)) }
             Text(verbatim: text).lineLimit(1)
         }
         .font(Theme.Font.micro)
@@ -154,7 +159,7 @@ struct Counter: View {
     let n: Int
     var body: some View {
         Text(verbatim: String(n))
-            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+            .font(.scaled(size: 11.5, weight: .medium).monospacedDigit())
             .foregroundStyle(Theme.dim)
             .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: 5))
@@ -168,7 +173,7 @@ struct NavBadge: View {
     var tone: Chip.Tone = .neutral
     var body: some View {
         let c = tone == .neutral ? Theme.mutedForeground : tone.color
-        Text(verbatim: String(n)).font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(c)
+        Text(verbatim: String(n)).font(.scaled(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(c)
             .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
             .background(tone == .neutral ? Theme.muted : c.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(tone == .neutral ? Theme.border : c.opacity(0.28)))
@@ -192,7 +197,7 @@ struct IconButton: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(hover ? Theme.text : Theme.dim)
+            Image(systemName: symbol).font(.scaled(size: 11, weight: .medium)).foregroundStyle(hover ? Theme.text : Theme.dim)
                 .frame(width: 26, height: 26)
                 .background(hover ? Theme.raised : Color.clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.line))
@@ -211,7 +216,7 @@ struct KPITile<Extra: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(Theme.faint) }
+                if let icon { Image(systemName: icon).font(.scaled(size: 11)).foregroundStyle(Theme.faint) }
                 Text(label).font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(1)
             }
             Text(value).font(Theme.Font.display).tracking(-0.4).foregroundStyle(tone).lineLimit(1).minimumScaleFactor(0.6)
@@ -314,7 +319,7 @@ struct BranchRef: View {
     let name: String
     var body: some View {
         Text(verbatim: name)
-            .font(.system(size: 12, design: .monospaced))
+            .font(.scaled(size: 12, design: .monospaced))
             .foregroundStyle(Theme.dim)
             .lineLimit(1).truncationMode(.middle)
     }
@@ -347,7 +352,7 @@ struct DiffStat: View {
 struct HoverLink: View {
     let text: String
     let url: URL?
-    var font: Font = .system(size: 13)
+    var font: Font = .scaled(size: 13)
     var color: Color = Theme.text
     @State private var hover = false
 
@@ -402,7 +407,7 @@ private struct FButtonBody: View {
         let pressed = configuration.isPressed
         let (fill, fg, stroke) = colors(pressed: pressed)
         configuration.label
-            .font(.system(size: size == .xs ? 12 : 13, weight: variant == .secondary || variant == .ghost || variant == .outline ? .regular : .medium))
+            .font(.scaled(size: size == .xs ? 12 : 13, weight: variant == .secondary || variant == .ghost || variant == .outline ? .regular : .medium))
             .foregroundStyle(fg)
             .padding(.horizontal, variant == .link ? 0 : size == .icon ? 0 : size == .xs ? 8 : size == .sm ? 10 : size == .lg ? 16 : 12)
             .frame(width: size == .icon ? height : nil, height: variant == .link ? nil : height)
@@ -435,7 +440,7 @@ extension ButtonStyle where Self == PrimerButtonStyle {
 struct Kbd: View {
     let keys: String
     var body: some View {
-        Text(verbatim: keys).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(Theme.mutedForeground)
+        Text(verbatim: keys).font(.scaled(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(Theme.mutedForeground)
             .padding(.horizontal, 5).padding(.vertical, 3)
             .background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(Theme.border))
@@ -451,7 +456,7 @@ struct SegmentedTabs<T: Hashable>: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let on = item.value == selection
                 Button { selection = item.value } label: {
-                    Text(item.title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
+                    Text(item.title).font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
                         .padding(.horizontal, 12).frame(height: 24)
                         .background(on ? Theme.background : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md - 2))
                         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md - 2).strokeBorder(on ? Theme.border : .clear))
@@ -506,7 +511,7 @@ struct UnderlineTabs<T: Hashable>: View {
                             .foregroundStyle(selected ? Theme.text : Theme.dim)
                         if let n = item.count { Counter(n: n) }
                     }
-                    .font(.system(size: 13))
+                    .font(.scaled(size: 13))
                     .padding(.horizontal, 10).padding(.vertical, 9)
                     .overlay(alignment: .bottom) {
                         if selected { Rectangle().fill(Theme.tab).frame(height: 1.5) }
@@ -567,5 +572,12 @@ struct ResizeHandle: View {
                             .onEnded { _ in start = nil }
                     )
             }
+    }
+}
+
+extension SwiftUI.Font {
+    /// A system font at the design size times the user's text size. Every fixed size in the app goes through here.
+    static func scaled(size: CGFloat, weight: Weight = .regular, design: Design = .default) -> SwiftUI.Font {
+        .system(size: (size * Theme.textScale * 2).rounded() / 2, weight: weight, design: design)
     }
 }

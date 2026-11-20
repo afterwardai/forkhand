@@ -17,8 +17,8 @@ struct MissionControlView: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("Mission Control").font(.system(size: 20, weight: .semibold))
-                    Text("\(state.repoDisplayName) · \(running.count) running, \(total) need you").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                    Text("Mission Control").font(.scaled(size: 20, weight: .semibold))
+                    Text("\(state.repoDisplayName) · \(running.count) running, \(total) need you").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
                     Spacer()
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 12)], spacing: 12) {
@@ -59,7 +59,7 @@ struct MissionControlView: View {
     // MARK: needs you
 
     private func needsBox(_ plans: [JobRun], _ items: [InboxItem]) -> some View {
-        Box(title: "Needs you", icon: "hand.raised", count: plans.count + items.count, trailing: AnyView(Button("Open Review") { state.section = .inbox }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.accent))) {
+        Box(title: "Needs you", icon: "hand.raised", count: plans.count + items.count, trailing: AnyView(Button("Open Review") { state.section = .inbox }.buttonStyle(.plain).font(.scaled(size: 12)).foregroundStyle(Theme.accent))) {
             if plans.isEmpty && items.isEmpty {
                 empty("Nothing is waiting on you.")
             } else {
@@ -93,8 +93,8 @@ struct MissionControlView: View {
         HStack(spacing: 12) {
             Chip(text: tag, tone: tagColor == Theme.bad ? .bad : .warn).frame(minWidth: 84, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13)).lineLimit(1)
-                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
+                Text(title).font(.scaled(size: 13)).lineLimit(1)
+                Text(detail).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
             }
             Spacer(minLength: 8)
             Button(action, action: perform).buttonStyle(PrimerButtonStyle(variant: action == "Fix with agent" ? .agent : action == "Review plan" ? .default : .outline, size: .sm)).lineLimit(1).fixedSize()
@@ -110,7 +110,7 @@ struct MissionControlView: View {
     // MARK: running, queue, activity, spend
 
     private func runningBox(_ runs: [JobRun]) -> some View {
-        Box(title: "Running", icon: "bolt", count: runs.count, trailing: AnyView(Text("\(runs.count) of \(state.factory.slots) slots").font(.system(size: 12)).foregroundStyle(Theme.faint))) {
+        Box(title: "Running", icon: "bolt", count: runs.count, trailing: AnyView(Text("\(runs.count) of \(state.factory.slots) slots").font(.scaled(size: 12)).foregroundStyle(Theme.faint))) {
             if runs.isEmpty {
                 empty("No agents running. Start a job from Runs, or run Fix CI from a card above.")
             } else {
@@ -120,13 +120,13 @@ struct MissionControlView: View {
                             HStack(spacing: 10) {
                                 ProgressView().controlSize(.small).tint(Theme.agent)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(r.title).font(.system(size: 13)).lineLimit(1)
-                                    Text(r.events.last(where: { $0.kind != .toolResult })?.text ?? "Starting…").font(.system(size: 12, design: r.events.isEmpty ? .default : .monospaced)).foregroundStyle(Theme.dim).lineLimit(1)
+                                    Text(r.title).font(.scaled(size: 13)).lineLimit(1)
+                                    Text(r.events.last(where: { $0.kind != .toolResult })?.text ?? "Starting…").font(.scaled(size: 12, design: r.events.isEmpty ? .default : .monospaced)).foregroundStyle(Theme.dim).lineLimit(1)
                                 }
                                 Spacer(minLength: 8)
                                 VStack(alignment: .trailing, spacing: 1) {
                                     Text(r.startedAt, style: .timer).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.agent)
-                                    Text("\(r.events.filter { $0.kind == .tool }.count) tool call\(r.events.filter { $0.kind == .tool }.count == 1 ? "" : "s")").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                                    Text("\(r.events.filter { $0.kind == .tool }.count) tool call\(r.events.filter { $0.kind == .tool }.count == 1 ? "" : "s")").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)
                                 }
                             }
                             .padding(.horizontal, 16).padding(.vertical, 9).contentShape(Rectangle())
@@ -139,18 +139,18 @@ struct MissionControlView: View {
     }
 
     private func queueBox(_ queued: [JobRun], _ inUse: Int) -> some View {
-        Box(title: "Queue", icon: "clock", count: queued.count, trailing: AnyView(Text("slots \(inUse) / \(state.factory.slots)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint))) {
+        Box(title: "Queue", icon: "clock", count: queued.count, trailing: AnyView(Text("slots \(inUse) / \(state.factory.slots)").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint))) {
             if queued.isEmpty { empty("Nothing is waiting for a slot.") } else {
                 VStack(spacing: 0) {
                     ForEach(Array(queued.prefix(6).enumerated()), id: \.element.id) { i, r in
                         HStack(spacing: 8) {
-                            Text("\(i + 1)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 16)
-                            Text(r.title).font(.system(size: 12.5)).lineLimit(1)
+                            Text("\(i + 1)").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 16)
+                            Text(r.title).font(.scaled(size: 12.5)).lineLimit(1)
                             Spacer(minLength: 6)
-                            Button("Cancel") { state.cancelQueued(r.id) }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                            Button("Cancel") { state.cancelQueued(r.id) }.buttonStyle(.plain).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                         }.padding(.horizontal, 16).padding(.vertical, 7)
                     }
-                    if queued.count > 6 { Text("\(queued.count - 6) more…").font(.system(size: 12)).foregroundStyle(Theme.faint).padding(.horizontal, 16).padding(.bottom, 8) }
+                    if queued.count > 6 { Text("\(queued.count - 6) more…").font(.scaled(size: 12)).foregroundStyle(Theme.faint).padding(.horizontal, 16).padding(.bottom, 8) }
                 }
             }
         }
@@ -173,7 +173,7 @@ struct MissionControlView: View {
                     ForEach(Array(rows.prefix(6).enumerated()), id: \.offset) { _, row in
                         HStack(spacing: 8) {
                             Circle().fill(row.2).frame(width: 6, height: 6)
-                            Text(row.1).font(.system(size: 12.5)).lineLimit(1)
+                            Text(row.1).font(.scaled(size: 12.5)).lineLimit(1)
                             Spacer(minLength: 6)
                             Text(Ago.short(row.0)).font(Theme.Font.mono).foregroundStyle(Theme.faint)
                         }.padding(.horizontal, 16).padding(.vertical, 6)
@@ -209,6 +209,6 @@ struct MissionControlView: View {
     }
 
     private func empty(_ text: String) -> some View {
-        Text(text).font(.system(size: 12.5)).foregroundStyle(Theme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+        Text(text).font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(16)
     }
 }

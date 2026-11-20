@@ -11,7 +11,7 @@ struct PipelineView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("Pipeline").font(Theme.Font.title)
-                Text("Work moves left to right. A card waits only where a person or a check is needed.").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                Text("Work moves left to right. A card waits only where a person or a check is needed.").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
                 Spacer()
             }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 14)
             GeometryReader { g in
@@ -30,7 +30,7 @@ struct PipelineView: View {
     private func column(_ stage: PipelineStage, _ prs: [PullRequest], working: [FleetEntry]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
-                Image(systemName: icon(stage)).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Image(systemName: icon(stage)).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                 Text(stage.title).font(Theme.Font.headline)
                 Counter(n: prs.count + working.count)
                 Spacer(minLength: 4)
@@ -40,7 +40,7 @@ struct PipelineView: View {
                 ForEach(working, id: \.path) { w in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) { Chip(text: "Agent working", tone: .agent, dot: true); Spacer(minLength: 0) }
-                        Text(w.name).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                        Text(w.name).font(.scaled(size: 12.5, weight: .medium)).lineLimit(1)
                         Text(w.lastSubject ?? "Working").font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(2)
                     }.card()
                 }
@@ -71,12 +71,12 @@ struct PipelineView: View {
                              tone: pr.checks == .pending && pr.mergeable != .conflicting ? .neutral : .bad, dot: true)
                     }
                 }
-                Text(pr.title).font(.system(size: 12.5)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(pr.title).font(.scaled(size: 12.5)).lineLimit(2).multilineTextAlignment(.leading)
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
                 HStack(spacing: 8) {
                     Text(pr.author).font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(1)
                     Spacer(minLength: 4)
-                    PostedIcons(pr: pr.number)
+                    PostedIcons(pr: pr.number); FeedbackBadges(pr: pr)
                     if cc > 0 { Label("\(cc)", systemImage: "arrow.triangle.merge").labelStyle(.titleAndIcon).font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.warn).help("May conflict with \(cc) other open PRs") }
                     Text("+\(pr.additions)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.good)
                     Text("−\(pr.deletions)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.bad)

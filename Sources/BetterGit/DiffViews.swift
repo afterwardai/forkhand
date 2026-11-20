@@ -47,18 +47,18 @@ struct CommitDetail: View {
 
     private func header(_ c: Commit) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: c.subject).font(.system(size: 15, weight: .semibold)).lineLimit(3).textSelection(.enabled)
+            Text(verbatim: c.subject).font(.scaled(size: 15, weight: .semibold)).lineLimit(3).textSelection(.enabled)
             HStack(spacing: 8) {
                 Avatar(login: c.author, email: c.email, size: 22)
-                Text(verbatim: c.author).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Text(c.date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Text(verbatim: c.author).font(.scaled(size: 13, weight: .medium)).lineLimit(1)
+                Text(c.date.formatted(date: .abbreviated, time: .shortened)).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             }
             attributionLine(c.attribution)
             HStack(spacing: 8) {
-                Text(verbatim: c.shortHash).font(.system(size: 12, design: .monospaced))
+                Text(verbatim: c.shortHash).font(.scaled(size: 12, design: .monospaced))
                 if let p = c.parents.first {
                     Text("parent").foregroundStyle(Theme.faint)
-                    Text(verbatim: String(p.prefix(7))).font(.system(size: 12, design: .monospaced))
+                    Text(verbatim: String(p.prefix(7))).font(.scaled(size: 12, design: .monospaced))
                 }
                 Spacer()
                 if !files.isEmpty {
@@ -67,7 +67,7 @@ struct CommitDetail: View {
                     Text(verbatim: "−\(files.reduce(0) { $0 + $1.deletions })").foregroundStyle(Theme.bad)
                 }
             }
-            .font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.dim).textSelection(.enabled)
+            .font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.dim).textSelection(.enabled)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,15 +101,15 @@ struct FileList: View {
                     StatusBadge(status: f.status)
                     (Text(verbatim: f.directory.isEmpty ? "" : f.directory + "/").foregroundStyle(Theme.dim)
                      + Text(verbatim: f.name).foregroundStyle(Theme.text).fontWeight(isSelected ? .semibold : .medium))
-                        .font(.system(size: 13)).lineLimit(1).truncationMode(.head)
+                        .font(.scaled(size: 13)).lineLimit(1).truncationMode(.head)
                     Spacer(minLength: 6)
-                    if f.isBinary { Text("binary").font(.system(size: 11)).foregroundStyle(Theme.faint) }
+                    if f.isBinary { Text("binary").font(.scaled(size: 11)).foregroundStyle(Theme.faint) }
                     else {
                         Text(verbatim: "+\(f.additions)").foregroundStyle(Theme.good)
                         Text(verbatim: "−\(f.deletions)").foregroundStyle(Theme.bad)
                     }
                 }
-                .font(.system(size: 12).monospacedDigit())
+                .font(.scaled(size: 12).monospacedDigit())
                 .padding(.horizontal, 12).frame(height: 30)
                 .actionRow(selected: isSelected, radius: 0)
                 .contentShape(Rectangle())

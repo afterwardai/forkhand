@@ -54,7 +54,7 @@ struct Avatar: View {
     var body: some View {
         ZStack {
             Text(Theme.initials(login))
-                .font(.system(size: size * 0.40, weight: .bold, design: .rounded))
+                .font(.scaled(size: size * 0.40, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(Theme.personColor(login), in: shape)

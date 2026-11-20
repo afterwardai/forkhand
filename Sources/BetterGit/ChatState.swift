@@ -88,7 +88,34 @@ extension AppState {
     }
 }
 
-/// Small icons for what has been posted to a PR, for cards and table rows. Each says what it is on hover.
+extension AppState {
+    /// Where the latest post of this kind is on GitHub: the comment or review itself where we know it, else the pull request.
+    func postURL(pr n: Int, kind: PostKind) -> URL? {
+        let posts = jobRuns.filter { $0.prNumber == n }.flatMap(\.posts).filter { $0.kind == kind.rawValue }.sorted { $0.at > $1.at }
+        return posts.compactMap { postLink($0, pr: n) }.first ?? (posted(pr: n).contains(kind) ? prURL(n) : nil)
+    }
+
+    /// Where a post is on GitHub. Previews posted by older versions recorded the image's address, which isn't the comment, so those open the pull request.
+    func postLink(_ p: JobRun.Post, pr n: Int?) -> URL? {
+        if p.kind == "preview", !(p.url ?? "").contains("#issuecomment") { return n.flatMap(prURL) }
+        return p.url.flatMap(URL.init(string:)) ?? n.flatMap(prURL)
+    }
+}
+
+/// A "posted" mark that opens what was posted on GitHub when clicked.
+struct PostedLink<Content: View>: View {
+    let url: URL?
+    let label: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        if let url {
+            Button { NSWorkspace.shared.open(url) } label: { content }
+                .buttonStyle(.plain).help("\(label). Open it on GitHub").onHover { $0 ? NSCursor.pointingHand.push() : NSCursor.pop() }
+        } else { content.help(label) }
+    }
+}
+
+/// Small icons for what has been posted to a PR, for cards and table rows. Each opens it on GitHub, and says what it is on hover.
 struct PostedIcons: View {
     @Environment(AppState.self) private var state
     let pr: Int
@@ -97,9 +124,11 @@ struct PostedIcons: View {
         if !kinds.isEmpty {
             HStack(spacing: 4) {
                 ForEach(kinds, id: \.self) { k in
-                    Image(systemName: k.icon).font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.success)
-                        .frame(width: 18, height: 18).background(Theme.success.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.success.opacity(0.3))).help(k.label)
+                    PostedLink(url: state.postURL(pr: pr, kind: k), label: k.label) {
+                        Image(systemName: k.icon).font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.success)
+                            .frame(width: 18, height: 18).background(Theme.success.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.success.opacity(0.3)))
+                    }
                 }
             }
         }
@@ -111,7 +140,23 @@ struct PostedChips: View {
     @Environment(AppState.self) private var state
     let pr: Int
     var body: some View {
-        ForEach(state.posted(pr: pr), id: \.self) { k in Chip(text: k.label, tone: .good, icon: k.icon) }
+        ForEach(state.posted(pr: pr), id: \.self) { k in
+            let url = state.postURL(pr: pr, kind: k)
+            PostedLink(url: url, label: k.label) { Chip(text: k.label + (url == nil ? "" : " ↗"), tone: .good, icon: k.icon) }
+        }
+    }
+}
+
+/// One post of a run, as a chip that opens it on GitHub.
+struct PostChip: View {
+    @Environment(AppState.self) private var state
+    let post: JobRun.Post
+    var pr: Int?
+    var body: some View {
+        if let k = PostKind(rawValue: post.kind) {
+            let url = state.postLink(post, pr: pr)
+            PostedLink(url: url, label: k.label) { Chip(text: k.label + (url == nil ? "" : " ↗"), tone: .good, icon: k.icon) }
+        }
     }
 }
 
@@ -126,8 +171,8 @@ extension AppState {
         guard let slug = githubSlug else { return "This repository has no GitHub remote." }
         let gh = GitHubClient(repoURL: repo.url)
         do {
-            try await gh.postReview(number: n, slug: slug, body: body, event: event, comments: comments)
-            record(run.id, .init(kind: "review", url: prURL(n)?.absoluteString))
+            let link = try await gh.postReview(number: n, slug: slug, body: body, event: event, comments: comments)
+            record(run.id, .init(kind: "review", url: link ?? prURL(n)?.absoluteString))
             toast(.success, "Review posted", comments.isEmpty ? "On \(Theme.prNumber(n))." : "With \(comments.count) comment\(comments.count == 1 ? "" : "s") on the lines they are about.")
             return nil
         } catch {
@@ -137,8 +182,8 @@ extension AppState {
             }
             let listed = comments.map { "- `\($0.path):\($0.line)` \($0.body.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n")
             do {
-                try await gh.postReview(number: n, body: body + "\n\n**Comments that couldn't be placed on a line**\n" + listed, event: event)
-                record(run.id, .init(kind: "review", url: prURL(n)?.absoluteString))
+                let link = try await gh.postReview(number: n, slug: slug, body: body + "\n\n**Comments that couldn't be placed on a line**\n" + listed, event: event, comments: [])
+                record(run.id, .init(kind: "review", url: link ?? prURL(n)?.absoluteString))
                 toast(.warning, "Review posted without line comments", "GitHub couldn't place them, so they are in the review text.")
                 return nil
             } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the review.") }

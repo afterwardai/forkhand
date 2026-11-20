@@ -53,6 +53,14 @@ struct BetterGitApp: App {
                 Button("Command Palette…") { state.showCommand.toggle() }.keyboardShortcut("k", modifiers: .command)
                 Button("Find or Open a Pull Request…") { state.showCommand = true }.keyboardShortcut("f", modifiers: .command)
             }
+            CommandMenu("Drawer") {
+                Button(state.drawers.isEmpty ? "Open Pull Request Drawer" : state.drawerHidden ? "Show Drawer" : "Hide Drawer") { state.toggleDrawer() }
+                    .keyboardShortcut("\\", modifiers: .command)
+                Button(state.drawerDocked ? "Float Drawer Over the Page" : "Dock Drawer Beside the Page") { withAnimation(.snappy(duration: 0.22)) { state.drawerDocked.toggle() } }
+                    .keyboardShortcut("\\", modifiers: [.command, .shift])
+                Button("Close All Panels") { state.closeAllDrawers() }.disabled(state.drawers.isEmpty)
+                    .keyboardShortcut("w", modifiers: [.command, .option])
+            }
             CommandMenu("Go") {
                 ForEach(Array(Section.allCases.prefix(9).enumerated()), id: \.element) { i, sec in
                     Button(sec.rawValue) { state.section = sec }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
@@ -85,6 +93,17 @@ enum Entry {
             }
             RunLoop.main.run()
         }
+        // `--wiki-plan /path/to/repo`: print what the wiki would cover (packages found, pages planned), without running any agent.
+        if let i = args.firstIndex(of: "--wiki-plan"), args.count > i + 1 {
+            let url = URL(fileURLWithPath: args[i + 1])
+            Task {
+                let inv = await RepoInventory.scan(repo: url, repoName: url.lastPathComponent)
+                print(JobPrompts.brief(inv, repoName: url.lastPathComponent))
+                for it in WikiPlan.items(inv) { print("PAGE \(it.group) / \(it.title): \(it.modules.joined(separator: ", "))") }
+                exit(0)
+            }
+            RunLoop.main.run()
+        }
         // `--wiki-html pages.json out.html`: render the wiki site from a model answer, for checking it by hand.
         if let i = args.firstIndex(of: "--wiki-html"), args.count > i + 2 {
             do {
@@ -92,6 +111,41 @@ enum Entry {
                 try WikiSite.html(repo: "better-git-desktop", pages: pages, model: "sample").write(toFile: args[i + 2], atomically: true, encoding: .utf8)
                 print("wrote \(args[i + 2])")
             } catch { print("wiki failed: \(error)") }
+            exit(0)
+        }
+        // `--visualize-html answer.json out.html`: render the Visualize report from a model answer on made-up facts (a stack of three), for checking it by hand.
+        if let i = args.firstIndex(of: "--visualize-html"), args.count > i + 2 {
+            do {
+                var f = PRReportFacts(number: 3557, title: "feat(x402): price floor", author: "tin", base: "main", head: "x402/price-floor", additions: 48, deletions: 6, commits: 3)
+                f.stack = [("feat(x402): price floor", true), ("docs(x402): spec for credit", false), ("feat(x402): store balances", false)].enumerated().map { .init(number: 3557 + $0.offset, title: $0.element.0, current: $0.element.1) }
+                let ins = try PRInsights.parse(try String(contentsOfFile: args[i + 1], encoding: .utf8), facts: f)
+                try PRReportRenderer.html(facts: f, insights: ins).write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+                print("wrote \(args[i + 2])")
+            } catch { print("visualize failed: \(error)") }
+            exit(0)
+        }
+        // `--review-html out.html`: render a sample three-reviewer report (risk, tests and hygiene findings), for checking it by hand.
+        if let i = args.firstIndex(of: "--review-html"), args.count > i + 1 {
+            func f(_ cat: String, _ kind: String, _ sev: String, _ title: String, _ detail: String, _ file: String, _ line: Int, _ fix: String) -> String {
+                #"{"category":"\#(cat)","kind":"\#(kind)","severity":"\#(sev)","title":"\#(title)","detail":"\#(detail)","file":"\#(file)","line":\#(line),"fix":"\#(fix)"}"#
+            }
+            func ans(_ v: String, _ s: String, _ fs: [String]) -> String { #"{"verdict":"\#(v)","summary":"\#(s)","findings":[\#(fs.joined(separator: ","))],"checked":["the diff","callers of price()"],"notChecked":["the importer"]}"# }
+            let co = ReviewReport.parse(lane: "Correctness", text: ans("block", "Two things change for existing callers.", [
+                f("risk", "api", "high", "Seller::price now returns nano-USD", "Callers in router-gateway read it as micro-USD, so every quote is 1000x too high until they are updated together.", "rs/sdk-internal/x402/src/sale.rs", 173, "Add price_nano and keep price in micro-USD for one release."),
+                f("risk", "deployment", "high", "New required env var BOOK_URL", "The service refuses to boot without it and the Helm chart does not set it, so the rollout restarts into a crash loop.", "deploy/book/values.yaml", 12, "Set a default in the chart before this merges."),
+                f("risk", "bug", "medium", "Cap can exceed the paid amount", "At price_bps below 10,000 the floored price gives a cap twice the payment.", "rs/sdk-internal/x402/src/sale.rs", 180, "Clamp the cap to min(amount, cost-based cap).")]))
+            let qa = ReviewReport.parse(lane: "QA", text: ans("concerns", "Good unit tests; the floored path has no integration test.", [
+                f("tests", "missing", "medium", "No test for price_bps below 10,000", "The unit test uses 5,000 bps but never checks the cap.", "rs/sdk-internal/x402/tests/sale.rs", 40, "Add a case at 4,000 bps asserting cap <= paid."),
+                f("tests", "weak", "low", "Test mirrors the implementation", "It recomputes the formula instead of asserting a known price.", "rs/sdk-internal/x402/tests/sale.rs", 22, "Assert literal expected prices.")]))
+            let hy = ReviewReport.parse(lane: "Hygiene", text: ans("pass", "Mostly tidy. One wrapper adds nothing.", [
+                f("hygiene", "deepen", "medium", "quote() only forwards to price()", "It has the same signature as price(); deleting it concentrates nothing because callers already import price. A shallow pass-through.", "rs/sdk-internal/x402/src/sale.rs", 60, "Delete quote() and call price() directly."),
+                f("hygiene", "simplify", "low", "Three nested ifs decide the floor", "Guard clauses flatten it to one level with the same behaviour.", "rs/sdk-internal/x402/src/sale.rs", 150, "Return early for each case."),
+                f("hygiene", "rename", "nit", "Local named d", "Name it floored_cap.", "rs/sdk-internal/x402/src/sale.rs", 171, "Rename d.")]))
+            var facts = PRReportFacts(number: 3557, title: "fix(x402): price each call at $0.001 or more", author: "loc-nguyen", base: "main", head: "loc/x402-price-floor", additions: 32, deletions: 10, commits: 2)
+            facts.date = .now
+            let s = ReviewReport.synthesize([co, qa, hy])
+            try? ReviewReport.html(s, facts: facts, cost: 0.29, model: "sonnet").write(toFile: args[i + 1], atomically: true, encoding: .utf8)
+            print("wrote \(args[i + 1]) (\(s.recommendation.title))")
             exit(0)
         }
         // Offscreen render mode: no window server connection needed.

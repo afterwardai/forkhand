@@ -30,7 +30,7 @@ enum Snapshot {
                 UserDefaults.standard.set(view == "shell-review-tree", forKey: "reviewFilesAsTree")
                 state.section = .pipeline; state.injectSamplePRs(); injectReview(state)
                 if view == "shell-review-full" || view == "shell-review-tree" { state.fullReview = FullReview(pr: 101, path: nil) } else { state.openPR(101) }
-            case "shell-drawer": state.section = .pipeline; state.injectSamplePRs(); var rr = JobRun(kind: .visualizePR, prNumber: 101, title: "Visualize PR · #101"); rr.status = .done; rr.costUSD = 0.12; rr.model = "cc.anthropic/sonnet-5-5"; rr.finishedAt = .now; rr.output = "<html><body>x</body></html>"; rr.posts = [.init(kind: "preview", url: nil)]
+            case "shell-drawer": state.section = .pipeline; state.injectSamplePRs(); injectFeedback(state); var rr = JobRun(kind: .visualizePR, prNumber: 101, title: "Visualize PR · #101"); rr.status = .done; rr.costUSD = 0.12; rr.model = "cc.anthropic/sonnet-5-5"; rr.finishedAt = .now; rr.output = "<html><body>x</body></html>"; rr.posts = [.init(kind: "preview", url: nil)]
             rr.pr = PRSummary(number: 101, title: "refactor(router): read tenant visibility through a trait of buyer facts", author: "tin-chung-architect", head: "tin/tenant-book-facts", base: "main", additions: 167, deletions: 30, url: nil)
             rr.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "a.rs")]
             state.jobRuns = [rr]
@@ -487,4 +487,22 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
         "diff --git a/\(path) b/\(path)\n--- a/\(path)\n+++ b/\(path)\n@@ -10,7 +10,8 @@ impl Sessions {\n     fn open(&self, id: Id) -> Result<Session> {\n-        let conn = self.pool.get(id)?;\n+        let conn = self.pool.get_or_connect(id)?;\n+        conn.set_timeout(self.timeout);\n         Ok(Session::new(conn))\n     }\n \n     fn close(&self, id: Id) {\n"
     }
     state.prPatches[101] = names.map { DiffParser.parse(patch($0)).first.map { FileDiff(path: $0.path.isEmpty ? "" : $0.path, additions: $0.additions, deletions: $0.deletions, text: $0.text) } }.compactMap { $0 }.enumerated().map { FileDiff(path: names[$0.offset], additions: $0.element.additions, deletions: $0.element.deletions, text: $0.element.text) }
+}
+
+
+@MainActor private func injectFeedback(_ state: AppState) {
+    let json = #"""
+    {"data":{"repository":{"pullRequest":{"reviewDecision":"CHANGES_REQUESTED",
+     "reviewRequests":{"nodes":[{"requestedReviewer":{"login":"zed"}}]},
+     "latestOpinionatedReviews":{"nodes":[{"author":{"login":"amy"},"state":"APPROVED","body":"","submittedAt":"2026-11-20T10:00:00Z","url":"https://github.com/o/r/pull/1"},
+        {"author":{"login":"bob"},"state":"CHANGES_REQUESTED","body":"The cap is computed before the floor, so it can exceed what the agent paid.","submittedAt":"2026-11-20T11:00:00Z","url":"https://github.com/o/r/pull/1"}]},
+     "reviewThreads":{"nodes":[
+      {"id":"T1","isResolved":false,"isOutdated":false,"path":"rs/ledger/src/schema.rs","line":41,"comments":{"nodes":[{"author":{"login":"bob"},"body":"This adds tenant_id as required, but the migration doesn't backfill existing rows. Old writers will fail on insert.","createdAt":"2026-11-20T11:00:00Z","url":"https://github.com/o/r/pull/1#d1","diffHunk":"@@ -1 +1 @@\n-a\n+b"},{"author":{"login":"ann"},"body":"Good catch, I'll add a default.","createdAt":"2026-11-20T11:05:00Z","url":null,"diffHunk":""}]}},
+      {"id":"T2","isResolved":false,"isOutdated":true,"path":"rs/ledger/src/writer.rs","line":8,"comments":{"nodes":[{"author":{"login":"zed"},"body":"Rename this to match the trait.","createdAt":"2026-11-20T11:30:00Z","url":"https://github.com/o/r/pull/1#d2","diffHunk":""}]}},
+      {"id":"T3","isResolved":true,"isOutdated":false,"path":"rs/ledger/src/lib.rs","line":3,"comments":{"nodes":[{"author":{"login":"bob"},"body":"Nit.","createdAt":"2026-11-19T11:00:00Z","url":"https://github.com/o/r/pull/1#d3","diffHunk":""}]}}]},
+     "comments":{"nodes":[]}}}}}
+    """#
+    if let f = PRFeedback.parse(Data(json.utf8)) {
+        for n in [101, 102] { state.feedback[n] = f; state.feedbackSummaries[n] = f.summary }
+    }
 }

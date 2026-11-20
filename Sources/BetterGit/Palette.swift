@@ -16,7 +16,7 @@ struct ToasterView: View {
                         if let d = t.detail { Text(d).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true) }
                     }
                     Spacer(minLength: 8)
-                    Button { state.dismissToast(t.id) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .medium)) }
+                    Button { state.dismissToast(t.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .medium)) }
                         .buttonStyle(.plain).foregroundStyle(Theme.faint).help("Dismiss")
                 }
                 .padding(12).frame(width: 360, alignment: .leading)
@@ -90,8 +90,8 @@ struct CommandPalette: View {
             Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { state.showCommand = false }
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Theme.mutedForeground)
-                    TextField("Paste a pull request link, or type a command or page…", text: $query).textFieldStyle(.plain).font(.system(size: 14)).focused($focused)
+                    Image(systemName: "magnifyingglass").font(.scaled(size: 13)).foregroundStyle(Theme.mutedForeground)
+                    TextField("Paste a pull request link, or type a command or page…", text: $query).textFieldStyle(.plain).font(.scaled(size: 14)).focused($focused)
                         .onSubmit { run(list) }
                     Kbd(keys: "esc")
                 }.padding(.horizontal, 14).frame(height: Theme.Control.lg + 8)
@@ -128,7 +128,7 @@ struct CommandPalette: View {
 
     private func row(_ item: PaletteItem, active: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: item.icon).font(.system(size: 12)).foregroundStyle(Theme.mutedForeground).frame(width: 16)
+            Image(systemName: item.icon).font(.scaled(size: 12)).foregroundStyle(Theme.mutedForeground).frame(width: 16)
             Text(item.title).font(Theme.Font.body).lineLimit(1)
             Spacer(minLength: 8)
             if let k = item.shortcut { Kbd(keys: k) }

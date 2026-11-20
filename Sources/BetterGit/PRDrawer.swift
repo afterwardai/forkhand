@@ -14,8 +14,8 @@ struct PRDrawer: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 PRIcon(color: pr.isDraft ? Theme.mutedForeground : Theme.success, size: 15)
-                Text("Pull request").font(Theme.Font.bodyStrong).foregroundStyle(Theme.mutedForeground)
-                Text(verbatim: Theme.prNumber(pr.number)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
+                Text("Pull request").font(Theme.Font.bodyStrong).foregroundStyle(Theme.mutedForeground).lineLimit(1).fixedSize().layoutPriority(0)
+                Text(verbatim: Theme.prNumber(pr.number)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint).lineLimit(1).fixedSize()
                 PostedIcons(pr: pr.number)
                 Spacer(minLength: 8)
                 if let u = pr.url ?? state.prURL(pr.number) {

@@ -83,8 +83,11 @@ extension GitHubClient {
         }
     }
 
-    public func comment(number: Int, body: String) async throws {
-        _ = try await gh(["pr", "comment", String(number), "--body-file", "-"], body)
+    /// Posts a comment and returns its address on GitHub (`gh` prints it).
+    @discardableResult
+    public func comment(number: Int, body: String) async throws -> String? {
+        let out = try await gh(["pr", "comment", String(number), "--body-file", "-"], body)
+        return out.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { $0.hasPrefix("https://") }
     }
 
     public func setBody(number: Int, body: String) async throws {

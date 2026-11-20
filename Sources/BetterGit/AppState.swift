@@ -151,6 +151,22 @@ final class AppState {
     var fullReview: FullReview?
     /// The width of the whole drawer, set by dragging its left edge. nil: it grows with the panels (520 each) up to what the window allows.
     var drawerTotal: Double?
+    /// Docked: the drawer takes its own strip and the page shrinks to the rest, so both can be read. Floating: it covers the page.
+    var drawerDocked: Bool = UserDefaults.standard.object(forKey: "drawerDocked") as? Bool ?? false { didSet { UserDefaults.standard.set(drawerDocked, forKey: "drawerDocked") } }
+    /// Slid out of the way with its panels kept, so it can come straight back.
+    var drawerHidden = false
+    /// Text size, as a multiple of the design size. Changing it redraws the whole window.
+    var textScale: Double = Theme.textScale {
+        didSet { Theme.textScale = textScale; UserDefaults.standard.set(textScale, forKey: "textScale") }
+    }
+    /// The pull request most recently opened in the drawer, which the shortcut reopens when the drawer is empty.
+    var lastOpenedPR: Int?
+
+    /// ⌘\: hides the drawer or brings it back; with nothing open, opens the last pull request (or this branch's, or the first in the list).
+    func toggleDrawer() {
+        if !drawers.isEmpty { withAnimation(.snappy(duration: 0.22)) { drawerHidden.toggle() }; return }
+        if let n = lastOpenedPR.flatMap({ pullRequest($0) })?.number ?? currentPR?.number ?? pullRequests.first?.number { openPR(n) }
+    }
     /// Pull requests opened from a link that the open-PR list doesn't hold (merged, closed, or not loaded yet).
     var linkedPRs: [Int: PullRequest] = [:]
     func pullRequest(_ n: Int) -> PullRequest? { pullRequests.first { $0.number == n } ?? linkedPRs[n] }
@@ -163,6 +179,8 @@ final class AppState {
     func openRun(_ id: String, from parent: UUID? = nil) -> UUID { pushDrawer(.run(id), from: parent) }
 
     private func pushDrawer(_ kind: DrawerItem.Kind, from parent: UUID?) -> UUID {
+        drawerHidden = false
+        if case .pr(let n) = kind { lastOpenedPR = n }
         if let existing = drawers.first(where: { $0.kind == kind }) { drawerFocus = DrawerFocus(id: existing.id, tick: (drawerFocus?.tick ?? 0) + 1); return existing.id }
         let item = DrawerItem(kind: kind)
         var list = drawers
@@ -176,7 +194,7 @@ final class AppState {
     func closeDrawer(_ id: UUID) {
         withAnimation(.snappy(duration: 0.2)) { drawers.removeAll { $0.id == id } }
     }
-    func closeAllDrawers() { withAnimation(.snappy(duration: 0.2)) { drawers = [] } }
+    func closeAllDrawers() { withAnimation(.snappy(duration: 0.2)) { drawers = []; drawerHidden = false } }
 
     /// Opens a pasted link in the drawer. A link to another repository says so instead of opening the wrong PR.
     func openPullRequest(_ link: PRLink) async {
@@ -321,6 +339,11 @@ final class AppState {
     }()
     var prDetails: [Int: PRDetail] = [:]
     var prComments: [Int: [InlineComment]] = [:]
+    /// Who approved, who was asked and which comment threads are still open, per PR. The summaries are for the list; the full feedback loads when a PR is opened.
+    var feedback: [Int: PRFeedback] = [:]
+    var feedbackSummaries: [Int: FeedbackSummary] = [:]
+    var feedbackLoading: Set<Int> = []
+    var feedbackError: [Int: String] = [:]
     var prPatches: [Int: [FileDiff]] = [:]
     var prDetailLoading: Set<Int> = []
     var prDetailError: [Int: String] = [:]
@@ -517,6 +540,26 @@ final class AppState {
             prPatches[number] = DiffParser.parse(try await patch)
             prComments[number] = await comments
         } catch { prDetailError[number] = String(error.localizedDescription.split(separator: "\n").first ?? "Couldn't load this pull request") }
+    }
+
+    func loadFeedback(_ number: Int, force: Bool = false) async {
+        guard let repo, !feedbackLoading.contains(number), force || feedback[number] == nil else { return }
+        feedbackLoading.insert(number); feedbackError[number] = nil
+        defer { feedbackLoading.remove(number) }
+        if githubSlug == nil { githubSlug = await repo.remoteSlug().flatMap(GitHubClient.slug(fromRemote:)) }
+        guard let slug = githubSlug else { feedbackError[number] = "This repository has no GitHub remote."; return }
+        do {
+            let f = try await GitHubClient(repoURL: repo.url).feedback(number: number, slug: slug)
+            feedback[number] = f; feedbackSummaries[number] = f.summary
+        } catch { feedbackError[number] = String(error.localizedDescription.split(separator: "\n").first ?? "Couldn't read the feedback.") }
+    }
+
+    func refreshFeedbackSummaries() async {
+        guard let repo else { return }
+        if githubSlug == nil { githubSlug = await repo.remoteSlug().flatMap(GitHubClient.slug(fromRemote:)) }
+        guard let slug = githubSlug else { return }
+        let found = await GitHubClient(repoURL: repo.url).feedbackSummaries(slug: slug)
+        if !found.isEmpty { feedbackSummaries = found.merging(feedbackSummaries.filter { found[$0.key] == nil }) { a, _ in a } }
     }
 
     // MARK: Toasts
@@ -747,6 +790,19 @@ final class AppState {
                     let r = try await JobRunner.run(JobPrompts.plan(task: task, wiki: wiki).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, onEvent: emit)
                     updateRun(id) { $0.status = .awaitingApproval; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost }
                     agentSpend += r.cost ?? 0
+                case .resolveFeedback:
+                    guard let pr else { throw AgentScanError.failed("Choose a pull request to resolve feedback on.") }
+                    await loadFeedback(pr.number, force: true)
+                    guard let fb = feedback[pr.number], fb.hasOpenFeedback else { throw AgentScanError.failed("There is no unresolved feedback on this pull request.") }
+                    ctx.feedback = fb.briefing()
+                    _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url)
+                    let base = try await Shell.run("git", ["rev-parse", "FETCH_HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let wt = try await JobWorktree.make(repo: repo.url, name: "feedback-\(pr.number)-\(id.prefix(6))", from: base)
+                    updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                    let r = try await JobRunner.run(JobPrompts.resolveFeedback(ctx, runID: "r-" + String(id.prefix(6))).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
+                    let made = await JobWorktree.result(at: wt.path, base: base)
+                    updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                    agentSpend += r.cost ?? 0
                 case .fixCI:
                     guard let pr else { throw AgentScanError.failed("Choose a pull request to fix.") }
                     var det = prDetails[pr.number]
@@ -830,6 +886,9 @@ final class AppState {
         f.review = switch pr.review { case .approved: "Approved"; case .changesRequested: "Changes requested"; case .required: "Review required"; case .none: "No review yet" }
         f.isDraft = pr.isDraft
         f.risk = prRisks[pr.number]
+        if let st = stacks.first(where: { $0.isStacked && $0.entries.contains { $0.pr.number == pr.number } }) {
+            f.stack = st.entries.map { .init(number: $0.pr.number, title: $0.pr.title, current: $0.pr.number == pr.number) }
+        }
         // The code shown in the report comes from the diff, so make sure it is here.
         if let patches = prPatches[pr.number], !patches.isEmpty { f.diffs = patches }
         else if let text = try? await GitHubClient(repoURL: repoURL).patch(number: pr.number) { f.diffs = DiffParser.parse(text); prPatches[pr.number] = f.diffs }
@@ -852,8 +911,8 @@ final class AppState {
         guard let repo, let n = run.prNumber, !jobPosting.contains(run.id) else { return nil }
         jobPosting.insert(run.id); defer { jobPosting.remove(run.id) }
         do {
-            try await GitHubClient(repoURL: repo.url).comment(number: n, body: Redactor.redact(body))
-            record(run.id, .init(kind: "comment", url: prURL(n)?.absoluteString)); toast(.success, "Comment posted", "On \(Theme.prNumber(n))."); return nil
+            let link = try await GitHubClient(repoURL: repo.url).comment(number: n, body: Redactor.redact(body))
+            record(run.id, .init(kind: "comment", url: link ?? prURL(n)?.absoluteString)); toast(.success, "Comment posted", "On \(Theme.prNumber(n))."); return nil
         } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the comment.") }
     }
 
@@ -878,8 +937,8 @@ final class AppState {
         do {
             let url = try await PreviewPublisher.publish(png: png, path: PreviewPublisher.path(prNumber: n), slug: slug,
                                                          message: "Preview of #\(n)", gh: gh.gh)
-            try await gh.comment(number: n, body: PreviewPublisher.commentBody(title: "PR preview", text: text, image: url))
-            record(run.id, .init(kind: "preview", url: url.absoluteString)); toast(.success, "Preview posted", "On \(Theme.prNumber(n))."); return nil
+            let link = try await gh.comment(number: n, body: PreviewPublisher.commentBody(title: "PR preview", text: text, image: url))
+            record(run.id, .init(kind: "preview", url: link ?? prURL(n)?.absoluteString)); toast(.success, "Preview posted", "On \(Theme.prNumber(n))."); return nil
         } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the preview.") }
     }
 
@@ -1172,6 +1231,7 @@ final class AppState {
             pullRequests = pullRequests.map { p in byNumber[p.number].map { p.withChecks($0.checks, mergeable: $0.mergeable) } ?? p }
             stacks = StackDetector.stacks(from: pullRequests)
         }
+        Task { await refreshFeedbackSummaries() }
         Task { await scanRisk(); await scanWithAgents() }
     }
 

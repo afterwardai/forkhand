@@ -135,7 +135,7 @@ struct StatusBadge: View {
         case .renamed: ("R", Theme.accent)
         case .modified: ("M", Theme.warn)
         }
-        Text(letter).font(.system(size: 10, weight: .bold, design: .monospaced))
+        Text(letter).font(.scaled(size: 10, weight: .bold, design: .monospaced))
             .foregroundStyle(color).frame(width: 18, height: 18)
             .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color.opacity(0.45)))
@@ -186,7 +186,7 @@ struct DiffViewer: View {
             StatusBadge(status: file.status)
             (Text(verbatim: file.directory.isEmpty ? "" : file.directory + "/").foregroundStyle(Theme.dim)
              + Text(verbatim: file.name).foregroundStyle(Theme.text).fontWeight(.semibold))
-                .font(.system(size: 13)).lineLimit(1).truncationMode(.head)
+                .font(.scaled(size: 13)).lineLimit(1).truncationMode(.head)
             Spacer(minLength: 8)
             Text(verbatim: "+\(file.additions)").foregroundStyle(Theme.good)
             Text(verbatim: "−\(file.deletions)").foregroundStyle(Theme.bad)
@@ -195,14 +195,14 @@ struct DiffViewer: View {
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(file.path, forType: .string)
             }
         }
-        .font(.system(size: 12).monospacedDigit())
+        .font(.scaled(size: 12).monospacedDigit())
         .padding(.horizontal, 12).frame(height: 38)
         .background(Theme.panel)
     }
 
     private func iconButton(_ icon: String, help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 24, height: 24)
+            Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.dim).frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(help)
     }
@@ -249,7 +249,7 @@ struct DiffViewer: View {
     @ViewBuilder private func footer(_ doc: DiffDocument) -> some View {
         if doc.truncated > 0 {
             Text(verbatim: "\(doc.truncated) more changed lines not shown. Open the file in your editor to see everything.")
-                .font(.system(size: 12)).foregroundStyle(Theme.dim).padding(12)
+                .font(.scaled(size: 12)).foregroundStyle(Theme.dim).padding(12)
         }
     }
 }
@@ -270,11 +270,11 @@ private struct DiffRowView: View {
                 if !row.context.isEmpty { Text(verbatim: row.context).foregroundStyle(Theme.dim).lineLimit(1) }
                 Spacer(minLength: 0)
             }
-            .font(.system(size: 12, design: .monospaced))
+            .font(.scaled(size: 12, design: .monospaced))
             .padding(.leading, selector == nil ? DiffMetrics.gutter * 2 + 8 : 8).frame(minWidth: minWidth, minHeight: 28, alignment: .leading)
             .background(DiffPalette.hunk)
         case .note:
-            Text(verbatim: String(row.text.characters)).font(.system(size: 11, design: .monospaced).italic())
+            Text(verbatim: String(row.text.characters)).font(.scaled(size: 11, design: .monospaced).italic())
                 .foregroundStyle(Theme.faint)
                 .padding(.leading, DiffMetrics.gutter * 2 + DiffMetrics.marker + 4 + lead)
                 .frame(minWidth: minWidth, minHeight: DiffMetrics.rowHeight, alignment: .leading)
@@ -299,7 +299,7 @@ private struct DiffRowView: View {
                     Spacer(minLength: 24)
                 }
             }
-            .font(.system(size: 12, design: .monospaced))
+            .font(.scaled(size: 12, design: .monospaced))
             .frame(minWidth: minWidth, minHeight: DiffMetrics.rowHeight, alignment: .leading)
             // Gutter tint is a background so it follows the row's height (wrapped rows grow) without forcing it.
             .background(alignment: .leading) {
@@ -330,8 +330,8 @@ struct LineCheck: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 3.5).fill(state == .none ? Color.clear : Theme.primary)
                 RoundedRectangle(cornerRadius: 3.5).strokeBorder(state == .none ? Theme.input : Theme.primary, lineWidth: 1)
-                if state == .all { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) }
-                if state == .some { Image(systemName: "minus").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) }
+                if state == .all { Image(systemName: "checkmark").font(.scaled(size: 8, weight: .bold)).foregroundStyle(.white) }
+                if state == .some { Image(systemName: "minus").font(.scaled(size: 8, weight: .bold)).foregroundStyle(.white) }
             }
             .frame(width: 14, height: 14).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }.buttonStyle(.plain).help(state == .none ? "Include this in the commit" : "Leave this out of the commit")

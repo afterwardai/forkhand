@@ -69,7 +69,7 @@ struct InboxView: View {
     private func list(_ items: [InboxItem]) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("Inbox").font(.system(size: 20, weight: .semibold))
+                Text("Inbox").font(.scaled(size: 20, weight: .semibold))
                 if !items.isEmpty { Counter(n: items.count) }
                 if state.inboxLoading || state.fleetLoading { ProgressView().controlSize(.small) }
                 Spacer()
@@ -113,10 +113,10 @@ struct InboxView: View {
             if open { collapsed.insert(kind) } else { collapsed.remove(kind) }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
                     .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 12)
-                Image(systemName: kind.icon).font(.system(size: 12)).foregroundStyle(kind.color)
-                Text(kind.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
+                Image(systemName: kind.icon).font(.scaled(size: 12)).foregroundStyle(kind.color)
+                Text(kind.title).font(.scaled(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
                 Spacer()
                 Counter(n: count)
             }
@@ -129,18 +129,18 @@ struct InboxView: View {
         return Button { selectedID = item.id; if let pr = item.pr { state.openPR(pr.number) } } label: {
             HStack(alignment: .top, spacing: 10) {
                 if let pr = item.pr { Avatar(login: pr.author, size: 22).padding(.top, 1) }
-                else { Image(systemName: "cpu").font(.system(size: 12)).foregroundStyle(Theme.done).frame(width: 22, height: 22) }
+                else { Image(systemName: "cpu").font(.scaled(size: 12)).foregroundStyle(Theme.done).frame(width: 22, height: 22) }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(verbatim: item.detail).font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(verbatim: item.title).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(verbatim: item.detail).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 3) {
                     if let pr = item.pr {
-                        Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.faint)
+                        Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 11.5, design: .monospaced)).foregroundStyle(Theme.faint)
                         RiskLabel(risk: state.prRisks[pr.number], scanning: false)
                     }
-                    if let d = item.date { Text(verbatim: shortAge(d)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint) }
+                    if let d = item.date { Text(verbatim: shortAge(d)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint) }
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
@@ -160,7 +160,7 @@ struct InboxView: View {
                 if showBack {
                     HStack {
                         Button { selectedID = nil } label: { Label("Inbox", systemImage: "chevron.left") }.buttonStyle(.plain)
-                            .foregroundStyle(Theme.accent).font(.system(size: 13))
+                            .foregroundStyle(Theme.accent).font(.scaled(size: 13))
                         Spacer()
                     }.padding(.horizontal, 14).frame(height: 36).background(Theme.panel)
                     Rectangle().fill(Theme.line).frame(height: 1)
@@ -203,6 +203,7 @@ struct PRDetailPane: View {
             VStack(alignment: .leading, spacing: 16) {
                 header(detail)
                 if item != nil { why }
+                FeedbackCard(pr: pr, drawerID: drawerID)
                 RiskCard(number: pr.number)
                 IntentCard(sessions: SessionLinker.sessions(in: state.sessions, forPR: pr.number, branch: pr.head),
                            loading: state.sessionsLoading || !state.sessionsLoaded, prFiles: detail?.files.map(\.path))
@@ -211,34 +212,33 @@ struct PRDetailPane: View {
                 if let e = state.prDetailError[pr.number] { errorBox(e) }
                 if let d = detail {
                     if !d.failing.isEmpty { failingBox(d.failing) }
-                    if !(d.changesRequested.isEmpty && comments.isEmpty) { feedbackBox(d, comments) }
                     filesBox(risk, selected: path)
                 }
             }.padding(16)
         }
-        .task(id: pr.number) { if !Snapshot.active { await state.loadPRDetail(pr.number) } }
+        .task(id: pr.number) { if !Snapshot.active { await state.loadPRDetail(pr.number); await state.loadFeedback(pr.number) } }
     }
 
     // MARK: pieces
 
     private func header(_ d: PRDetail?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HoverLink(text: pr.title, url: pr.url, font: .system(size: 18, weight: .semibold), color: Theme.text)
+            HoverLink(text: pr.title, url: pr.url, font: .scaled(size: 18, weight: .semibold), color: Theme.text)
             HStack(spacing: 8) {
-                Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Theme.dim)
+                Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.dim)
                 BranchRef(name: pr.head)
-                Text("into").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                Text("into").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                 BranchRef(name: pr.base)
                 if let k = pr.agent { AgentTag(kind: k) }
                 PRBadges(pr: pr)
             }
             HStack(spacing: 8) {
                 Avatar(login: pr.author, size: 20)
-                Text(verbatim: pr.author).font(.system(size: 13)).foregroundStyle(Theme.dim)
+                Text(verbatim: pr.author).font(.scaled(size: 13)).foregroundStyle(Theme.dim)
                 Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good)
                 Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
                 if let d = d { Text(verbatim: "\(d.files.count) files").foregroundStyle(Theme.dim) }
-            }.font(.system(size: 12.5).monospacedDigit())
+            }.font(.scaled(size: 12.5).monospacedDigit())
         }
     }
 
@@ -247,8 +247,8 @@ struct PRDetailPane: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: item.kind.icon).foregroundStyle(item.kind.color)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.kind.title).font(.system(size: 13, weight: .semibold))
-                    Text(verbatim: item.detail).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    Text(item.kind.title).font(.scaled(size: 13, weight: .semibold))
+                    Text(verbatim: item.detail).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -290,13 +290,13 @@ struct PRDetailPane: View {
 
     private var loadingBox: some View {
         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the pull request…").foregroundStyle(Theme.dim) }
-            .font(.system(size: 13)).padding(14)
+            .font(.scaled(size: 13)).padding(14)
     }
 
     private func errorBox(_ e: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
-            Text(verbatim: e).font(.system(size: 12.5))
+            Text(verbatim: e).font(.scaled(size: 12.5))
             Spacer()
             Button("Try again") { Task { await state.loadPRDetail(pr.number) } }.buttonStyle(PrimerButtonStyle())
         }.padding(12).background(Theme.warn.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
@@ -308,7 +308,7 @@ struct PRDetailPane: View {
                 ForEach(f, id: \.name) { c in
                     HStack(spacing: 10) {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.bad)
-                        HoverLink(text: c.name, url: c.url, font: .system(size: 13), color: Theme.text)
+                        HoverLink(text: c.name, url: c.url, font: .scaled(size: 13), color: Theme.text)
                         Spacer()
                     }
                     .padding(.horizontal, 14).frame(height: 36)
@@ -318,42 +318,11 @@ struct PRDetailPane: View {
         }
     }
 
-    private func feedbackBox(_ d: PRDetail, _ comments: [InlineComment]) -> some View {
-        Box(title: "Review feedback", count: d.changesRequested.count + comments.count) {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(d.changesRequested, id: \.author) { r in
-                    HStack(alignment: .top, spacing: 10) {
-                        Avatar(login: r.author, size: 22)
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(verbatim: r.author).font(.system(size: 13, weight: .semibold))
-                                Pill(text: "Changes requested", color: Theme.bad)
-                            }
-                            Text(verbatim: r.body.isEmpty ? "No summary." : r.body).font(.system(size: 12.5)).foregroundStyle(Theme.text)
-                                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        }
-                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
-                }
-                ForEach(Array(comments.prefix(12).enumerated()), id: \.offset) { _, c in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: (c.line.map { "\(c.path):\($0)" } ?? c.path)).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Theme.accent)
-                        Text(verbatim: "@\(c.author)  \(c.body)").font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
-                }
-                if comments.count > 12 {
-                    Text(verbatim: "\(comments.count - 12) more inline comments on GitHub.").font(.system(size: 12)).foregroundStyle(Theme.dim).padding(12)
-                }
-            }
-        }
-    }
 
     /// The files in reading order and the diff of the chosen one, side by side, with a button to give it the whole window.
     private func filesBox(_ risk: [RiskFile], selected: String?) -> some View {
         Box(title: "Files", count: risk.count, trailing: AnyView(HStack(spacing: 8) {
-            Text("Riskiest first").font(.system(size: 12)).foregroundStyle(Theme.dim)
+            Text("Riskiest first").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             IconButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Read the code full screen") { state.fullReview = FullReview(pr: pr.number, path: selected) }
         })) {
             ReviewSplit(pr: pr, selected: $chosenPath, listDefault: 200).frame(height: 560)
@@ -362,7 +331,7 @@ struct PRDetailPane: View {
 
     private func readingOrder(_ risk: [RiskFile], selected: String?) -> some View {
         Box(title: "Reading order", count: risk.count, trailing: AnyView(
-            Text("Riskiest first").font(.system(size: 12)).foregroundStyle(Theme.dim))) {
+            Text("Riskiest first").font(.scaled(size: 12)).foregroundStyle(Theme.dim))) {
             VStack(spacing: 0) {
                 ForEach(risk.prefix(Snapshot.active ? 8 : 400)) { r in
                     let isSel = r.path == selected
@@ -371,15 +340,15 @@ struct PRDetailPane: View {
                         Pill(text: r.category.rawValue, color: r.category == .generated ? Theme.faint : Theme.dim)
                         (Text(verbatim: (r.path as NSString).deletingLastPathComponent.isEmpty ? "" : (r.path as NSString).deletingLastPathComponent + "/").foregroundStyle(Theme.dim)
                          + Text(verbatim: (r.path as NSString).lastPathComponent).foregroundStyle(Theme.text).fontWeight(.medium))
-                            .font(.system(size: 12.5)).lineLimit(1).truncationMode(.head)
+                            .font(.scaled(size: 12.5)).lineLimit(1).truncationMode(.head)
                         Spacer(minLength: 6)
                         ForEach(r.reasons.filter { !["Generated", r.category.rawValue].contains($0) }.prefix(1), id: \.self) { why in
-                            Text(verbatim: why).font(.system(size: 11.5)).foregroundStyle(Theme.warn).lineLimit(1)
+                            Text(verbatim: why).font(.scaled(size: 11.5)).foregroundStyle(Theme.warn).lineLimit(1)
                         }
                         Text(verbatim: "+\(r.additions)").foregroundStyle(Theme.good)
                         Text(verbatim: "−\(r.deletions)").foregroundStyle(Theme.bad)
                     }
-                    .font(.system(size: 12).monospacedDigit())
+                    .font(.scaled(size: 12).monospacedDigit())
                     .padding(.horizontal, 14).frame(height: 34)
                     .background(isSel ? Theme.accent.opacity(0.12) : .clear)
 
@@ -397,7 +366,7 @@ struct PRDetailPane: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
         } else if loading {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading the diff…").foregroundStyle(Theme.dim) }.font(.system(size: 13)).padding(14)
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading the diff…").foregroundStyle(Theme.dim) }.font(.scaled(size: 13)).padding(14)
         }
     }
 }
@@ -428,21 +397,21 @@ struct WorktreeDetailPane: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: item.title).font(.system(size: 18, weight: .semibold))
+                    Text(verbatim: item.title).font(.scaled(size: 18, weight: .semibold))
                     HStack(spacing: 8) {
                         if let b = entry?.branch { BranchRef(name: b) }
                         if let k = entry?.agent { AgentTag(kind: k) }
                         if let e = entry { StatusPill(status: state.fleetStatus(e), running: state.runningAgent(in: e)?.kind) }
                     }
                     if let e = entry, !e.lastSubject.isEmpty {
-                        Text(verbatim: "Last commit: " + e.lastSubject).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                        Text(verbatim: "Last commit: " + e.lastSubject).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                     }
                 }
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: item.kind.icon).foregroundStyle(item.kind.color)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.kind.title).font(.system(size: 13, weight: .semibold))
-                        Text(verbatim: item.detail).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                        Text(item.kind.title).font(.scaled(size: 13, weight: .semibold))
+                        Text(verbatim: item.detail).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                     }
                 }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -477,7 +446,7 @@ struct WorktreeDetailPane: View {
                     Box(title: "Uncommitted files", count: e.dirtyFiles.count) {
                         VStack(spacing: 0) {
                             ForEach(e.dirtyFiles.prefix(40), id: \.self) { f in
-                                Text(verbatim: f).font(.system(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                                Text(verbatim: f).font(.scaled(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
                                     .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                             }

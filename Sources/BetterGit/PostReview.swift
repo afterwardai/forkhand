@@ -33,7 +33,7 @@ struct ReviewPostSheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Review summary").font(Theme.Font.bodyStrong)
-                            TextEditor(text: $body_).font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(8).frame(height: 150)
+                            TextEditor(text: $body_).font(.scaled(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(8).frame(height: 150)
                                 .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md)).overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
                                 .onChange(of: body_) { _, v in if v != lastAuto { edited = true } }
                         }
@@ -87,16 +87,16 @@ struct ReviewPostSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 10) {
                                 FileCheck(state: d.include ? .all : .none) { d.include.toggle() }
-                                Chip(text: d.severity.title, tone: d.severity >= .high ? .bad : d.severity == .medium ? .warn : d.severity == .low ? .accent : .neutral)
+                                Chip(text: d.badge, tone: d.category == .tests ? .accent : d.category == .hygiene ? .neutral : d.severity >= .high ? .bad : d.severity == .medium ? .warn : .accent)
                                 Text(verbatim: d.title).font(Theme.Font.body).lineLimit(1)
                                 Spacer(minLength: 6)
                                 Text(verbatim: "\((d.path as NSString).lastPathComponent):\(d.line)").font(Theme.Font.mono).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-                                Button { if open.contains(d.id) { open.remove(d.id) } else { open.insert(d.id) } } label: { Image(systemName: open.contains(d.id) ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .bold)) }
+                                Button { if open.contains(d.id) { open.remove(d.id) } else { open.insert(d.id) } } label: { Image(systemName: open.contains(d.id) ? "chevron.up" : "chevron.down").font(.scaled(size: 10, weight: .bold)) }
                                     .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).help("Read or edit the comment")
                             }
                             if open.contains(d.id) {
                                 Text(verbatim: d.path + ":" + String(d.line)).font(Theme.Font.mono).foregroundStyle(Theme.faint)
-                                TextEditor(text: $d.body).font(.system(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 110)
+                                TextEditor(text: $d.body).font(.scaled(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 110)
                                     .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md)).overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
                             }
                         }

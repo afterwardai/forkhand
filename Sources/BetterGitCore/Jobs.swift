@@ -5,7 +5,7 @@ import Foundation
 // show-me skill it credits. Every job is read-only: the agent can read and search the repository, and run read-only git commands.
 
 public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
-    case reviewPR, visualizePR, writeDescription, improveArchitecture, implement, fixCI, wiki
+    case reviewPR, visualizePR, writeDescription, improveArchitecture, implement, fixCI, resolveFeedback, wiki
     /// A job someone wrote, kept as a file in `.factory/tasks/`. Its name, scope and tools come from the run, not from the kind.
     case custom
     /// The background risk scan of a PR. It has its own path and is recorded in the ledger; it isn't offered as a job to start.
@@ -27,6 +27,7 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .improveArchitecture: "Improve codebase architecture"
         case .implement: "Implement"
         case .fixCI: "Fix CI"
+        case .resolveFeedback: "Resolve feedback"
         case .wiki: "Wiki"
         case .custom: "Custom job"
         }
@@ -34,12 +35,13 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var summary: String {
         switch self {
         case .riskScan: "An agent reads the diff and says how risky merging is."
-        case .reviewPR: "Three reviewers read the PR in parallel: QA, clean code and correctness. A report with a merge recommendation, as a page and as text you can copy."
+        case .reviewPR: "Three reviewers read the PR in parallel: correctness, QA (tests) and hygiene. Risks are graded and decide the merge recommendation; test gaps and hygiene have their own badges. A report, as a page and as text you can copy."
         case .visualizePR: "A single HTML page: what changed as a diagram, before and after, merge danger, blast radius and where to read first."
         case .writeDescription: "A PR body from the diff: a summary as a diagram or tree, evidence, and how dangerous the merge is."
         case .improveArchitecture: "Scans recently changed code for shallow modules and shows the deepening candidates as a visual report."
         case .implement: "Plans a change, waits for your approval, then writes it in its own worktree and commits. Nothing is pushed."
         case .fixCI: "Reads the failing checks of a PR, fixes the cause in a worktree on its branch and commits. Nothing is pushed."
+        case .resolveFeedback: "Reads the reviewers' unresolved comments and requested changes, fixes each in a worktree on the PR's branch, and commits. Nothing is pushed or replied."
         case .wiki: "Writes the architecture, glossary and package pages from the code, for people and for agents to read."
         case .custom: "A job defined in .factory/tasks/."
         }
@@ -53,13 +55,14 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .improveArchitecture: "building.columns"
         case .implement: "hammer"
         case .fixCI: "wrench.and.screwdriver"
+        case .resolveFeedback: "text.bubble"
         case .wiki: "books.vertical"
         case .custom: "slider.horizontal.3"
         }
     }
     public var scope: Scope { [.improveArchitecture, .implement, .wiki].contains(self) ? .repository : .pullRequest }
     /// Writes files, so it runs in its own worktree and never in the main checkout.
-    public var writes: Bool { self == .implement || self == .fixCI }
+    public var writes: Bool { self == .implement || self == .fixCI || self == .resolveFeedback }
     public var output: Output { self == .visualizePR || self == .improveArchitecture || self == .reviewPR ? .html : .markdown }
     public var isPR: Bool { scope == .pullRequest }
     /// Reports and visuals are long; the others are short.
@@ -82,6 +85,7 @@ public struct JobContext: Sendable {
     /// The numbers behind a PR visual, computed by the app. The agent explains them; it does not make them up.
     public var report: PRReportFacts?
     public var failing: [String] = []           // names of the failing checks, for Fix CI
+    public var feedback = ""                    // the unresolved review threads, for Resolve feedback
     public var task = ""                        // what to build, for Implement
     public init() {}
 }
@@ -160,6 +164,7 @@ public enum JobPrompts {
         var lines = ["Changed files (path, lines added and removed, kind):"]
         lines += f.files.sorted { $0.churn > $1.churn }.prefix(60).map { "- \($0.path) +\($0.additions) -\($0.deletions) (\($0.category.rawValue.lowercased()))" }
         if let r = f.risk { lines.append("File-level risk: \(r.tier.title) (score \(r.score)). " + r.signals.prefix(4).map { "\($0.title)" }.joined(separator: "; ")) }
+        if f.stack.count > 1 { lines.append("This PR is \(f.stackPosition ?? 1) of \(f.stack.count) in a stack, bottom first:\n" + f.stack.enumerated().map { "\($0 + 1). #\($1.number) \($1.title)\($1.current ? " (this PR)" : "")" }.joined(separator: "\n")) }
         if !f.clashes.isEmpty { lines.append("Other open PRs that change the same files: " + f.clashes.map { "#\($0.number)" }.joined(separator: ", ")) }
         return lines.joined(separator: "\n")
     }
@@ -180,8 +185,11 @@ public enum JobPrompts {
           "problem": "two or three sentences: what was wrong or missing before, who runs into it, and what it cost them. This is the motivation: be concrete, use the issue or PR description if there is one",
           "purpose": "one sentence: why it is worth doing now",
           "scenarios": [ { "title": "a concrete situation, 3 to 7 words", "trigger": "what happens to start it, one short sentence",
-                           "before": { "steps": ["2 to 4 words each, 2 to 4 steps"], "outcome": "what the user or system ends up with", "tone": "bad|neutral|good" },
-                           "after":  { "steps": ["..."], "outcome": "...", "tone": "bad|neutral|good" } } ],
+                           "before": { "rule": "the rule or formula in force before, e.g. price = cap x markup (optional)",
+                                       "steps": [ { "text": "2 to 6 words", "value": "the concrete value shown at that step, e.g. $0.000043 or amount_too_low (optional)", "tone": "bad|neutral|good" } ],
+                                       "outcome": "what the user or system ends up with", "note": "one or two sentences with the real figures: what this cost or what happened", "tone": "bad|neutral|good" },
+                           "after":  { "rule": "...", "steps": [ { "text": "...", "value": "...", "tone": "..." } ], "outcome": "...", "note": "...", "tone": "bad|neutral|good" } } ],
+          "placement": { "title": "Why this PR sits where it does, e.g. Why this is the bottom of the stack", "body": "two or three sentences: how it relates to the other PRs in the stack, or why it comes first or last, and what depends on it. Leave out when the PR stands alone" },
           "breaking": [ { "title": "short", "detail": "what stops working or behaves differently, one or two sentences", "who": "who or what is affected: callers, a config, a deployed service",
                           "severity": "breaking|risky" } ],
           "breakingNote": "one sentence on how you checked for breaking changes (what you searched), used when the list is empty",
@@ -195,7 +203,7 @@ public enum JobPrompts {
           "watchFor": [ {"title":"short","detail":"one or two sentences with the reason","file":"a changed file","severity":"low|medium|high"} ],
           "readingOrder": [ {"file":"a changed file","why":"one sentence"} ]
         }
-        Rules: scenarios has up to 4 entries, each a real situation the code now handles differently (a request, a user action, an event, a failure); leave out ones the PR does not change. \
+        Rules: scenarios has up to 4 entries; the first is the most important one and is drawn large, so give it 3 to 5 steps with concrete values taken from the code or tests (real numbers, error codes, names), the same steps on both sides so the reader sees where they diverge, and mark the step where it goes wrong as bad and where it is fixed as good. Each is a real situation the code now handles differently (a request, a user action, an event, a failure); leave out ones the PR does not change. \
         breaking lists only what you verified would break or change for existing callers, data or deployments, and is empty when nothing does. api lists changes to the public surface (exported functions and types, endpoints, CLI flags, config keys, wire formats, database columns); empty when none. \
         snippets has 3 to 5 spans of at most 12 lines, the core lines that make the change work and not boilerplate; start and end are line numbers in the NEW version of the file as shown in the diff; at most 3 notes per span, each explaining why rather than restating the code. \
         flow has 4 to 10 nodes drawn left to right in the order data or control moves, mixing new, changed and existing nodes. watchFor has 3 to 6 items ordered by severity, each naming a file the PR changes. \
@@ -537,12 +545,11 @@ public enum JobRunner {
             return (html, nil, nil, r.model, r.cost ?? 0)
         case .riskScan:
             throw AgentScanError.failed("Risk scans run in the background, not as a job.")
-        case .implement, .fixCI, .custom:
+        case .implement, .fixCI, .resolveFeedback, .custom:
             throw AgentScanError.failed("This job runs through its own steps.")
         case .wiki:
-            let r = try await run(n(JobPrompts.wiki(repoName: repoName)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
-            let pages = try WikiPages.parse(r.text)
-            return (WikiPages.encode(pages), nil, nil, r.model, r.cost ?? 0)
+            let built = try await WikiBuilder.build(repo: repo, repoName: repoName, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
+            return (WikiPages.encode(built.pages), nil, nil, built.model, built.cost)
         case .improveArchitecture:
             let r = try await run(n(JobPrompts.architecture(repoName: repoName)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
             let insights = try ArchitectureInsights.parse(r.text)

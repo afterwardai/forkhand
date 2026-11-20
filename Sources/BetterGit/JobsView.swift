@@ -66,7 +66,7 @@ struct JobsView: View {
     private var list: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Runs").font(.system(size: 20, weight: .semibold))
+                Text("Runs").font(.scaled(size: 20, weight: .semibold))
                 Spacer()
                 if state.selectedJobID != nil { Button { state.selectedJobID = nil } label: { Label("New", systemImage: "plus") }.buttonStyle(PrimerButtonStyle()) }
             }.padding(.horizontal, 16).frame(height: 56)
@@ -74,10 +74,10 @@ struct JobsView: View {
             Rectangle().fill(Theme.line).frame(height: 1)
             let shown = state.jobRuns.filter { filter.matches($0) }
             if state.jobRuns.isEmpty {
-                Text("Nothing run yet.").font(.system(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Nothing run yet.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
             } else if shown.isEmpty {
-                Text("No runs match.").font(.system(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                Text("No runs match.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
             } else {
                 SnapScroll(spacing: 0) { ForEach(shown) { runRow($0) } }
@@ -89,11 +89,11 @@ struct JobsView: View {
         let selected = state.selectedJobID == r.id
         return Button { state.selectedJobID = r.id } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: r.icon).font(.system(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2)
+                Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: r.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(verbatim: r.title).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     if let pr = state.prSummary(for: r) {
-                        Text(verbatim: pr.title).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail)
+                        Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail)
                     }
                     FlowLayout(spacing: 6) {
                         switch r.status {
@@ -103,10 +103,10 @@ struct JobsView: View {
                         case .queued: Chip(text: "Queued", tone: .neutral)
                         case .awaitingApproval: Chip(text: "Needs approval", tone: .warn, dot: true)
                         }
-                        if let p = r.posts.last, let k = PostKind(rawValue: p.kind) { Chip(text: k.label, tone: .good, icon: k.icon) }
+                        if let p = r.posts.last { PostChip(post: p, pr: r.prNumber) }
                         Text(verbatim: r.startedAt.formatted(.relative(presentation: .named))).lineLimit(1).fixedSize()
                         if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit().lineLimit(1).fixedSize() }
-                    }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    }.font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                 }
                 Spacer(minLength: 0)
             }
@@ -124,23 +124,23 @@ struct JobsView: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Run a job").font(.system(size: 20, weight: .semibold))
+                    Text("Run a job").font(.scaled(size: 20, weight: .semibold))
                     Text("An agent reads the repository and does one defined piece of work. Nothing reaches GitHub until you post it.")
-                        .font(.system(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                        .font(.scaled(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(JobKind.listed) { kind in card(.builtin(kind)) }
                 HStack {
-                    Text("Your jobs").font(.system(size: 15, weight: .semibold))
+                    Text("Your jobs").font(.scaled(size: 15, weight: .semibold))
                     Spacer()
                     Button { state.showJobEditor = true } label: { Label("Create or edit jobs", systemImage: "slider.horizontal.3") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
                 }.padding(.top, 8)
                 if state.customJobs.isEmpty {
                     Text("Start from a template (security audit, release notes, write tests…) or write your own. They are saved in .factory/tasks/ so the team shares them.")
-                        .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                        .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(state.customJobs) { t in card(.custom(t)) }
                 if !state.scanProvider.ready {
-                    Label("Add an API key in Settings to run jobs.", systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5)).foregroundStyle(Theme.warn)
+                    Label("Add an API key in Settings to run jobs.", systemImage: "exclamationmark.triangle.fill").font(.scaled(size: 12.5)).foregroundStyle(Theme.warn)
                 }
             }.padding(24).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
         }
@@ -150,13 +150,13 @@ struct JobsView: View {
         let kind: JobKind = { if case .builtin(let k) = choice { return k }; return .custom }()
         return Box {
             HStack(alignment: .top, spacing: 14) {
-                Image(systemName: choice.icon).font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2)
+                Image(systemName: choice.icon).font(.scaled(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Text(choice.title).font(.system(size: 14, weight: .semibold))
-                        Text(kind.output == .html ? "visual report" : choice.writes ? "edits in a worktree" : "markdown").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                        Text(choice.title).font(.scaled(size: 14, weight: .semibold))
+                        Text(kind.output == .html ? "visual report" : choice.writes ? "edits in a worktree" : "markdown").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)
                     }
-                    Text(choice.summary).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    Text(choice.summary).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         if kind == .implement {
                             TextField("What should it build or change?", text: $taskText, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...3)
@@ -216,16 +216,16 @@ struct JobResultView: View {
             case .running: EmptyView()
             case .queued:
                 VStack(spacing: 12) {
-                    Image(systemName: "clock").font(.system(size: 24)).foregroundStyle(Theme.dim)
-                    Text("Every agent slot is busy. This starts when one is free.").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                    Image(systemName: "clock").font(.scaled(size: 24)).foregroundStyle(Theme.dim)
+                    Text("Every agent slot is busy. This starts when one is free.").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
                     Button("Cancel") { state.cancelQueued(live.id) }.buttonStyle(PrimerButtonStyle())
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             case .awaitingApproval:
                 PlanApprovalView(run: live)
             case .failed:
                 VStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 24)).foregroundStyle(Theme.warn)
-                    Text(verbatim: live.error ?? "The job failed.").font(.system(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
+                    Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 24)).foregroundStyle(Theme.warn)
+                    Text(verbatim: live.error ?? "The job failed.").font(.scaled(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
                     HStack {
                         Button("Settings") { state.section = .settings }.buttonStyle(PrimerButtonStyle())
                         Button { rerun(live) } label: { Label("Run again", systemImage: "arrow.clockwise") }.buttonStyle(PrimerButtonStyle(accent: true))
@@ -260,21 +260,23 @@ struct JobResultView: View {
     }
     private func meta(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(k).font(.system(size: 11)).foregroundStyle(Theme.faint)
-            Text(verbatim: v).font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
+            Text(k).font(.scaled(size: 11)).foregroundStyle(Theme.faint)
+            Text(verbatim: v).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
         }
     }
 
     private func header(_ r: JobRun) -> some View {
         let titleBlock = VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: r.title).font(.system(size: 15, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: r.title).font(.scaled(size: 15, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             FlowLayout(spacing: 10) {
                 if let m = r.model { Text(verbatim: m.replacingOccurrences(of: "claude-", with: "")) }
                 if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
                 ForEach(Array(r.posts.enumerated()), id: \.offset) { _, p in
-                    Label("Posted \(p.kind) \(p.at.formatted(.relative(presentation: .named)))", systemImage: "paperplane.fill").foregroundStyle(Theme.good)
+                    PostedLink(url: state.postLink(p, pr: r.prNumber), label: "Posted \(p.kind)") {
+                        Label("Posted \(p.kind) \(p.at.formatted(.relative(presentation: .named)))" + " ↗", systemImage: "paperplane.fill").foregroundStyle(Theme.good)
+                    }
                 }
-            }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+            }.font(.scaled(size: 12)).foregroundStyle(Theme.dim)
         }
         return VStack(alignment: .leading, spacing: 0) {
             // Side by side when there is room; otherwise the buttons wrap onto their own rows under the title.
@@ -296,16 +298,16 @@ struct JobResultView: View {
 
     /// Which pull request this is: its title (a link), who wrote it, the branches, and how big it is.
     private func prLine(_ pr: PRSummary) -> some View {
-        let title = Text(verbatim: pr.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+        let title = Text(verbatim: pr.title).font(.scaled(size: 13, weight: .medium)).foregroundStyle(Theme.text)
         let facts = FlowLayout(spacing: 8) {
             Avatar(login: pr.author, size: 16)
-            Text(verbatim: pr.author).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
+            Text(verbatim: pr.author).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
             BranchRef(name: pr.head)
-            Text("into").font(.system(size: 12)).foregroundStyle(Theme.faint)
+            Text("into").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
             BranchRef(name: pr.base)
             Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good)
             Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
-        }.font(.system(size: 12.5).monospacedDigit())
+        }.font(.scaled(size: 12.5).monospacedDigit())
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) { title.lineLimit(1); Spacer(minLength: 8); facts.fixedSize() }
             VStack(alignment: .leading, spacing: 6) { title.lineLimit(2).fixedSize(horizontal: false, vertical: true); facts }
@@ -382,9 +384,9 @@ struct PostPreviewSheet: View {
     var body: some View {
         let busy = state.jobPosting.contains(run.id)
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "Post a preview on \(Theme.prNumber(run.prNumber ?? 0))").font(.system(size: 15, weight: .semibold))
+            Text(verbatim: "Post a preview on \(Theme.prNumber(run.prNumber ?? 0))").font(.scaled(size: 15, weight: .semibold))
             Text("The page is captured as an image and saved on a branch called better-git-previews in this repository, then shown in a comment on the pull request. Anyone who can see the repository can see it.")
-                .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             Group {
                 if let png, let image = NSImage(data: png) {
                     // The page is tall, so it scrolls at a readable width instead of shrinking to a thumbnail.
@@ -394,15 +396,15 @@ struct PostPreviewSheet: View {
                     .frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
                 } else if let failure {
-                    Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn).font(.system(size: 12.5))
+                    Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn).font(.scaled(size: 12.5))
                 } else {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Capturing the page…").foregroundStyle(Theme.dim) }
                 }
             }.frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
-            Text("Comment text (optional)").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.dim)
-            TextEditor(text: $text).font(.system(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 70)
+            Text("Comment text (optional)").font(.scaled(size: 12, weight: .medium)).foregroundStyle(Theme.dim)
+            TextEditor(text: $text).font(.scaled(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 70)
                 .background(Theme.inset, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
-            if let error { Text(verbatim: error).font(.system(size: 12.5)).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(verbatim: error).font(.scaled(size: 12.5)).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.buttonStyle(PrimerButtonStyle())
@@ -435,15 +437,15 @@ struct PostTextSheet: View {
     var body: some View {
         let busy = state.jobPosting.contains(run.id)
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: (isDescription ? "Replace the description of " : "Post a comment on ") + Theme.prNumber(run.prNumber ?? 0)).font(.system(size: 15, weight: .semibold))
+            Text(verbatim: (isDescription ? "Replace the description of " : "Post a comment on ") + Theme.prNumber(run.prNumber ?? 0)).font(.scaled(size: 15, weight: .semibold))
             Text(isDescription ? "This overwrites the current description. Anything not copied here is lost." : "This is written on the pull request from your GitHub account. Edit it first if you like.")
-                .font(.system(size: 12.5)).foregroundStyle(isDescription ? Theme.warn : Theme.dim).fixedSize(horizontal: false, vertical: true)
-            TextEditor(text: $text).font(.system(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(8).frame(minHeight: 300)
+                .font(.scaled(size: 12.5)).foregroundStyle(isDescription ? Theme.warn : Theme.dim).fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $text).font(.scaled(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(8).frame(minHeight: 300)
                 .background(Theme.inset, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
             if run.kind == .writeDescription {
-                Toggle("Post as a comment instead", isOn: $asComment).toggleStyle(.switch).controlSize(.small).font(.system(size: 12.5))
+                Toggle("Post as a comment instead", isOn: $asComment).toggleStyle(.switch).controlSize(.small).font(.scaled(size: 12.5))
             }
-            if let error { Text(verbatim: error).font(.system(size: 12.5)).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
+            if let error { Text(verbatim: error).font(.scaled(size: 12.5)).foregroundStyle(Theme.bad).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.buttonStyle(PrimerButtonStyle())
@@ -466,7 +468,7 @@ struct TextResult: View {
     let text: String
     var body: some View {
         PageScroll {
-            Text(verbatim: text).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Theme.foreground).textSelection(.enabled)
+            Text(verbatim: text).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.foreground).textSelection(.enabled)
                 .padding(24).frame(maxWidth: 860, alignment: .leading).frame(maxWidth: .infinity)
         }
     }
@@ -522,13 +524,13 @@ struct MarkdownView: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { b in
                 switch b.kind {
-                case .h1: inline(b.text).font(.system(size: 20, weight: .semibold)).padding(.top, 6)
-                case .h2: inline(b.text).font(.system(size: 17, weight: .semibold)).padding(.top, 10)
-                case .h3: inline(b.text).font(.system(size: 14.5, weight: .semibold)).padding(.top, 4)
-                case .bullet: HStack(alignment: .top, spacing: 8) { Text("•").foregroundStyle(Theme.faint); inline(b.text).font(.system(size: 13)) }
-                case .code: Text(verbatim: b.text).font(.system(size: 12, design: .monospaced)).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                case .h1: inline(b.text).font(.scaled(size: 20, weight: .semibold)).padding(.top, 6)
+                case .h2: inline(b.text).font(.scaled(size: 17, weight: .semibold)).padding(.top, 10)
+                case .h3: inline(b.text).font(.scaled(size: 14.5, weight: .semibold)).padding(.top, 4)
+                case .bullet: HStack(alignment: .top, spacing: 8) { Text("•").foregroundStyle(Theme.faint); inline(b.text).font(.scaled(size: 13)) }
+                case .code: Text(verbatim: b.text).font(.scaled(size: 12, design: .monospaced)).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6))
-                case .para: inline(b.text).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                case .para: inline(b.text).font(.scaled(size: 13)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }.textSelection(.enabled)
@@ -556,7 +558,7 @@ struct JobConversationView: View {
                 VStack(spacing: 10) {
                     ProgressView()
                     Text("Starting the agent…").foregroundStyle(Theme.dim)
-                    Text("The first steps appear here as soon as it begins.").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    Text("The first steps appear here as soon as it begins.").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if Snapshot.active {
                 VStack(alignment: .leading, spacing: 0) { rows }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -579,11 +581,11 @@ struct JobConversationView: View {
             let tools = run.events.filter { $0.kind == .tool }.count
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("Working").font(.system(size: 12.5, weight: .medium))
-                Text(verbatim: String(format: "%d:%02d", secs / 60, secs % 60)).font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.dim)
-                Text(verbatim: "\(tools) tool call\(tools == 1 ? "" : "s")").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                Text("Working").font(.scaled(size: 12.5, weight: .medium))
+                Text(verbatim: String(format: "%d:%02d", secs / 60, secs % 60)).font(.scaled(size: 12.5).monospacedDigit()).foregroundStyle(Theme.dim)
+                Text(verbatim: "\(tools) tool call\(tools == 1 ? "" : "s")").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                 Spacer()
-                Text("The page or report is written at the end, so the last step can take a few minutes.").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                Text("The page or report is written at the end, so the last step can take a few minutes.").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
             }.padding(.horizontal, 16).frame(height: 36).background(Theme.panel)
         }
     }
@@ -597,28 +599,28 @@ struct JobConversationView: View {
             icon(e).frame(width: 18).padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    if lanes.count > 1, let lane = e.lane { Text(verbatim: lane).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.accent) }
-                    if e.kind == .tool { Text(verbatim: e.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim) }
-                    Text(verbatim: upTo == nil ? e.at.formatted(date: .omitted, time: .standard) : Self.clock(e.at.timeIntervalSince(run.startedAt))).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.faint)
+                    if lanes.count > 1, let lane = e.lane { Text(verbatim: lane).font(.scaled(size: 11, weight: .medium)).foregroundStyle(Theme.accent) }
+                    if e.kind == .tool { Text(verbatim: e.title).font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim) }
+                    Text(verbatim: upTo == nil ? e.at.formatted(date: .omitted, time: .standard) : Self.clock(e.at.timeIntervalSince(run.startedAt))).font(.scaled(size: 11).monospacedDigit()).foregroundStyle(Theme.faint)
                 }
                 switch e.kind {
                 case .started:
-                    Text(verbatim: e.text).font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                    Text(verbatim: e.text).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                 case .said:
                     VStack(alignment: .leading, spacing: 4) {
                         MarkdownView(text: expanded.contains(e.id) || e.characters == 0 ? e.text : String(e.text.prefix(600)) + (e.text.count > 600 ? "…" : ""))
-                            .font(.system(size: 13))
-                        if e.characters > 0 { Text(verbatim: "\(e.characters) characters").font(.system(size: 11.5)).foregroundStyle(Theme.faint) }
+                            .font(.scaled(size: 13))
+                        if e.characters > 0 { Text(verbatim: "\(e.characters) characters").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
                         if e.text.count > 600 { expandButton(e) }
                     }
                 case .tool:
-                    Text(verbatim: e.text).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Theme.text).lineLimit(2).truncationMode(.middle)
+                    Text(verbatim: e.text).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.text).lineLimit(2).truncationMode(.middle)
                 case .toolResult:
                     let open = expanded.contains(e.id)
                     let lines = e.text.split(separator: "\n", omittingEmptySubsequences: false)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: open ? e.text : String(lines.first ?? "").prefix(160) + (lines.count > 1 ? "  …" : ""))
-                            .font(.system(size: 12, design: .monospaced)).foregroundStyle(e.isError ? Theme.bad : Theme.faint)
+                            .font(.scaled(size: 12, design: .monospaced)).foregroundStyle(e.isError ? Theme.bad : Theme.faint)
                             .lineLimit(open ? nil : 1).textSelection(.enabled)
                         if lines.count > 1 || e.characters > 0 { expandButton(e) }
                     }
@@ -633,7 +635,7 @@ struct JobConversationView: View {
     private func expandButton(_ e: JobEvent) -> some View {
         Button(expanded.contains(e.id) ? "Show less" : "Show more") {
             if expanded.contains(e.id) { expanded.remove(e.id) } else { expanded.insert(e.id) }
-        }.buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(Theme.accent)
+        }.buttonStyle(.plain).font(.scaled(size: 11.5)).foregroundStyle(Theme.accent)
     }
 
     @ViewBuilder private func icon(_ e: JobEvent) -> some View {
@@ -662,9 +664,9 @@ struct ReplayView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text(ReplayClock.format(t)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 40, alignment: .trailing)
+                Text(ReplayClock.format(t)).font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 40, alignment: .trailing)
                 Slider(value: $t, in: 0...length)
-                Text(ReplayClock.format(length)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 40, alignment: .leading)
+                Text(ReplayClock.format(length)).font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 40, alignment: .leading)
             }.padding(.horizontal, 16).frame(height: 40).background(Theme.panel)
             Rectangle().fill(Theme.line).frame(height: 1)
             JobConversationView(run: run, upTo: t)
@@ -687,15 +689,15 @@ struct PlanApprovalView: View {
             HStack(spacing: 10) {
                 Image(systemName: "hand.raised.fill").foregroundStyle(Theme.warn)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Approve the plan").font(.system(size: 13.5, weight: .semibold))
-                    Text("No code is written until you approve. Edit the plan if it needs changing; the agent will follow your version.").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    Text("Approve the plan").font(.scaled(size: 13.5, weight: .semibold))
+                    Text("No code is written until you approve. Edit the plan if it needs changing; the agent will follow your version.").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                 }
                 Spacer()
                 Button("Decline") { state.rejectPlan(run.id) }.buttonStyle(PrimerButtonStyle())
                 Button { state.approvePlan(run.id, plan: plan) } label: { Label("Approve and run", systemImage: "checkmark") }.buttonStyle(PrimerButtonStyle(accent: true))
             }.padding(.horizontal, 16).padding(.vertical, 10).background(Theme.panel)
             Rectangle().fill(Theme.line).frame(height: 1)
-            TextEditor(text: $plan).font(.system(size: 13, design: .monospaced)).scrollContentBackground(.hidden).padding(12).background(Theme.inset)
+            TextEditor(text: $plan).font(.scaled(size: 13, design: .monospaced)).scrollContentBackground(.hidden).padding(12).background(Theme.inset)
         }
         .onAppear { if !loaded { plan = run.output ?? ""; loaded = true } }
     }
