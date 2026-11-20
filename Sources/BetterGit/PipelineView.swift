@@ -4,16 +4,23 @@ import BetterGitCore
 /// Open work as a board: each pull request sits in the column that says what it waits for.
 struct PipelineView: View {
     @Environment(AppState.self) private var state
+    @AppStorage("pipelineMode") private var mode = "prs"
+    @State private var composing = false
 
     var body: some View {
         let board = PipelineStage.board(state.pullRequests, risk: state.prRisks.mapValues(\.tier))
         let working = state.fleet.filter { state.fleetStatus($0) == .running && !$0.isMain }
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            HStack(alignment: .center, spacing: 12) {
                 Text("Pipeline").font(Theme.Font.title)
-                Text("Work moves left to right. A card waits only where a person or a check is needed.").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
+                SegmentedTabs(items: [("prs", "Pull requests"), ("tasks", "Tasks" + (state.heldTasks.isEmpty ? "" : " · \(state.heldTasks.count) need you"))], selection: $mode)
+                Text(mode == "tasks" ? "What agents were asked to do, what each waits for, and what is held for you." : "Work moves left to right. A card waits only where a person or a check is needed.")
+                    .font(.scaled(size: 13)).foregroundStyle(Theme.dim).lineLimit(1)
                 Spacer()
+                if mode == "tasks" { Button { composing = true } label: { Label("New task", systemImage: "plus") }.buttonStyle(PrimerButtonStyle(variant: .default, size: .sm)) }
             }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 14)
+            .sheet(isPresented: $composing) { TaskComposer() }
+            if mode == "tasks" { BoardStrip(); TaskBoardView() } else {
             GeometryReader { g in
                 let cols = HStack(alignment: .top, spacing: 12) {
                     ForEach(PipelineStage.allCases) { stage in
@@ -22,6 +29,7 @@ struct PipelineView: View {
                 }.padding(.horizontal, 24).padding(.bottom, 20)
                 if Snapshot.active { cols.frame(width: g.size.width, height: g.size.height, alignment: .top) }
                 else { ScrollView(.horizontal) { cols.frame(minWidth: g.size.width, minHeight: g.size.height, maxHeight: g.size.height) } }
+            }
             }
         }
         .task(id: state.repo?.url.path ?? "") { if !Snapshot.active { await state.loadFleet() } }

@@ -287,12 +287,40 @@ public struct JobEvent: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
+/// A tool call the agent was refused because it needs a person's approval, and a headless run has nobody to ask.
+public struct PermissionDenial: Codable, Sendable, Hashable, Identifiable {
+    public var tool: String            // "Bash", "Edit", ...
+    public var command: String         // the command or file, in one line
+    public var id: String { tool + "\u{1}" + command }
+    public init(tool: String, command: String) { self.tool = tool; self.command = command }
+
+    /// The `--allowedTools` rule that would let this through: `Bash(git merge:*)` for a command, the tool's name otherwise.
+    public var rule: String {
+        guard tool == "Bash" else { return tool }
+        var words = [String]()
+        for w in command.split(separator: " ", omittingEmptySubsequences: true).prefix(2) {
+            if w.hasPrefix("-") || w.hasPrefix("\"") || w.hasPrefix("'") || w.contains("|") || w.contains(";") || w.contains("&") { break }
+            words.append(String(w))
+        }
+        return words.isEmpty ? "Bash" : "Bash(\(words.joined(separator: " ")):*)"
+    }
+}
+
+/// What a person has agreed to let a run do beyond its defaults.
+public struct JobGrants: Codable, Sendable, Hashable {
+    public var allow: [String] = []    // extra `--allowedTools` rules
+    public var yolo = false            // skip every permission check
+    public init(allow: [String] = [], yolo: Bool = false) { self.allow = allow; self.yolo = yolo }
+    public static let none = JobGrants()
+    public var isEmpty: Bool { allow.isEmpty && !yolo }
+}
+
 /// Reads `claude -p --output-format stream-json --verbose`: one JSON object per line.
 public enum JobStream {
     public static let maxText = 1500
     public static let maxEvents = 600
 
-    public struct Final: Sendable { public let text: String; public let isError: Bool; public let cost: Double?; public let model: String? }
+    public struct Final: Sendable { public let text: String; public let isError: Bool; public let cost: Double?; public let model: String?; public var denials: [PermissionDenial] = [] }
 
     static func clip(_ s: String, _ n: Int) -> (String, Int) { s.count > n ? (String(s.prefix(n)), s.count) : (s, 0) }
 
@@ -348,8 +376,15 @@ public enum JobStream {
 
     public static func final(fromLine line: String) -> Final? {
         guard let data = line.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], o["type"] as? String == "result" else { return nil }
-        return Final(text: (o["result"] as? String) ?? "", isError: (o["is_error"] as? Bool) ?? false,
-                     cost: o["total_cost_usd"] as? Double, model: (o["modelUsage"] as? [String: Any])?.keys.first)
+        var f = Final(text: (o["result"] as? String) ?? "", isError: (o["is_error"] as? Bool) ?? false,
+                      cost: o["total_cost_usd"] as? Double, model: (o["modelUsage"] as? [String: Any])?.keys.first)
+        f.denials = ((o["permission_denials"] as? [[String: Any]]) ?? []).compactMap { d in
+            guard let tool = d["tool_name"] as? String else { return nil }
+            let input = (d["tool_input"] as? [String: Any]) ?? [:]
+            let full = tool == "Bash" ? ((input["command"] as? String) ?? "").replacingOccurrences(of: "\n", with: " ") : summarize(tool: tool, input: input)
+            return PermissionDenial(tool: tool, command: String(full.prefix(400)))
+        }
+        return f
     }
 }
 
@@ -393,10 +428,13 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
     public var pushTo: String?              // the PR branch its commits belong on
     public var custom: CustomJobInfo?       // for a custom job: what it was called and what it could do when it ran
     public var note: String?                // what the person asked to change when they ran it again
+    public var taskID: String?              // the task on the board this run is an attempt at
     public var text: String?                // a text version of an HTML result, to copy or post
     public var review: ReviewRecord?        // for a review: the findings, so they can be posted on the lines they are about
+    public var denials: [PermissionDenial] = []   // what the agent was refused for want of approval, waiting for a decision
+    public var grants = JobGrants.none      // what the person allowed this run to do beyond the defaults
 
-    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, base, pushTo, custom, note, text, review }
+    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, base, pushTo, taskID, custom, note, text, review, denials, grants }
 
     /// Runs saved by an older version, without a conversation or posts, still load.
     public init(from d: Decoder) throws {
@@ -414,8 +452,11 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
         base = try? c.decodeIfPresent(String.self, forKey: .base); pushTo = try? c.decodeIfPresent(String.self, forKey: .pushTo)
         custom = try? c.decodeIfPresent(CustomJobInfo.self, forKey: .custom)
         note = try? c.decodeIfPresent(String.self, forKey: .note)
+        taskID = try? c.decodeIfPresent(String.self, forKey: .taskID)
         text = try? c.decodeIfPresent(String.self, forKey: .text)
         review = try? c.decodeIfPresent(ReviewRecord.self, forKey: .review)
+        denials = (try? c.decodeIfPresent([PermissionDenial].self, forKey: .denials)) ?? []
+        grants = (try? c.decodeIfPresent(JobGrants.self, forKey: .grants)) ?? .none
     }
 
     public init(kind: JobKind, prNumber: Int?, title: String) {
@@ -466,13 +507,13 @@ public enum JobStore {
 // MARK: Running a job
 
 public enum JobRunner {
-    public struct Result: Sendable { public let text: String; public let model: String?; public let cost: Double? }
+    public struct Result: Sendable { public let text: String; public let model: String?; public let cost: Double?; public var denials: [PermissionDenial] = [] }
 
     /// Runs one prompt with a read-only agent (`claude -p`) pointed at the repository, reporting each step through `onEvent` as it
     /// happens, and returns its final text. User-level Claude settings (hooks, plugins) are left out so they can't change the answer;
     /// the repository's own settings and CLAUDE.md still apply.
     public static func run(_ prompt: JobPrompts.Prompt, kind: JobKind, repo: URL, provider: ScanProvider, budgetUSD: Double, timeout: TimeInterval = 900,
-                           lane: String? = nil, cwd: URL? = nil, write: Bool = false, onEvent: @escaping @Sendable (JobEvent) -> Void = { _ in }) async throws -> Result {
+                           lane: String? = nil, cwd: URL? = nil, write: Bool = false, grants: JobGrants = .none, onEvent: @escaping @Sendable (JobEvent) -> Void = { _ in }) async throws -> Result {
         guard provider.ready else { throw AgentScanError.noKey }
         var env = provider.environment
         if provider.kind == .endpoint { env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = String(kind.maxOutputTokens) }
@@ -480,12 +521,16 @@ public enum JobRunner {
         let editing = ["Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)", "Bash(git restore:*)", "Bash(swift build:*)", "Bash(swift test:*)", "Bash(cargo:*)", "Bash(npm test:*)",
                        "Bash(npm run:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(make:*)", "Bash(go test:*)", "Bash(pytest:*)", "Bash(python -m pytest:*)", "Bash(gh run view:*)", "Bash(gh pr checks:*)"]
         let args = ["-p", prompt.instructions, "--output-format", "stream-json", "--verbose", "--tools", write ? "Read,Grep,Glob,Edit,Write,Bash" : "Read,Grep,Glob,Bash",
-                    "--allowedTools"] + gitReadOnly + (write ? editing + ["Edit", "Write"] : []) + ["--setting-sources", "project,local", "--no-session-persistence", "--disable-slash-commands",
+                    "--allowedTools"] + gitReadOnly + (write ? editing + ["Edit", "Write"] : []) + grants.allow
+                    + (grants.yolo ? ["--permission-mode", "bypassPermissions"] : []) + ["--setting-sources", "project,local", "--no-session-persistence", "--disable-slash-commands",
                     "--model", provider.modelFlag, "--max-budget-usd", String(format: "%.2f", budgetUSD)]
         let box = FinalBox()
         let out = await Shell.stream("claude", args, cwd: cwd ?? repo, stdin: prompt.stdin.isEmpty ? nil : prompt.stdin, timeout: timeout, env: env) { line in
             if let f = JobStream.final(fromLine: line) { box.set(f); return }
-            for e in JobStream.events(fromLine: line, lane: lane) { onEvent(e) }
+            for e in JobStream.events(fromLine: line, lane: lane) {
+                box.see(e)
+                onEvent(e)
+            }
         }
         if out.timedOut { throw AgentScanError.timedOut }
         if out.status == 127 || (out.stdout.isEmpty && (out.stderr.contains("not found") || out.stderr.contains("No such file"))) { throw AgentScanError.notInstalled }
@@ -498,13 +543,24 @@ public enum JobRunner {
             throw AgentScanError.failed(String(final.text.prefix(240)))
         }
         guard !final.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentScanError.badOutput("empty answer") }
-        return Result(text: final.text, model: final.model, cost: final.cost)
+        return Result(text: final.text, model: final.model, cost: final.cost, denials: final.denials.isEmpty ? box.refused() : final.denials)
     }
 
     final class FinalBox: @unchecked Sendable {
         private let lock = NSLock(); private var value: JobStream.Final?
+        private var lastTool: JobEvent?; private var seenRefusals = [PermissionDenial]()
         func set(_ f: JobStream.Final) { lock.lock(); value = f; lock.unlock() }
         func get() -> JobStream.Final? { lock.lock(); defer { lock.unlock() }; return value }
+        /// Remembers tool calls the shell refused for approval, in case the final line doesn't list them.
+        func see(_ e: JobEvent) {
+            lock.lock(); defer { lock.unlock() }
+            if e.kind == .tool { lastTool = e }
+            else if e.kind == .toolResult, e.isError, e.text.localizedCaseInsensitiveContains("requires approval"), let t = lastTool {
+                let d = PermissionDenial(tool: t.title, command: t.text)
+                if !seenRefusals.contains(d) { seenRefusals.append(d) }
+            }
+        }
+        func refused() -> [PermissionDenial] { lock.lock(); defer { lock.unlock() }; return seenRefusals }
     }
 
     /// Runs a whole job and returns the finished text. The review job is two fresh runs, Standards and Spec, kept separate as in the skill.

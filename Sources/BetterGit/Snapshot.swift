@@ -26,6 +26,9 @@ enum Snapshot {
             case "shell-owners": state.section = .owners; state.injectSamplePRs()
             case "shell-stacks": state.section = .owners; state.injectSamplePRs()
             case "shell-changes": state.section = .changes
+            case "shell-tasks", "shell-tasks-thread":
+                state.section = .pipeline; state.injectSamplePRs(); UserDefaults.standard.set("tasks", forKey: "pipelineMode"); injectTasks(state)
+                if view == "shell-tasks-thread" { state.openTaskID = state.heldTasks.first?.id }
             case "shell-review", "shell-review-full", "shell-review-tree":
                 UserDefaults.standard.set(view == "shell-review-tree", forKey: "reviewFilesAsTree")
                 state.section = .pipeline; state.injectSamplePRs(); injectReview(state)
@@ -68,6 +71,7 @@ enum Snapshot {
         if view == "missionfx" { await state.loadInbox() }
 
         let content: AnyView = switch view {
+        case "patterns": AnyView(PatternsGallery())
         case "toolbar": AnyView(HStack(spacing: 18) {
             ToolbarSegment(icon: "folder", label: "Current repository", value: state.repoDisplayName) { _ in EmptyView() }
             ToolbarSegment(icon: "rectangle.stack", label: "Current worktree", value: state.worktreeName) { _ in EmptyView() }
@@ -513,5 +517,100 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
     """#
     if let f = PRFeedback.parse(Data(json.utf8)) {
         for n in [101, 102] { state.feedback[n] = f; state.feedbackSummaries[n] = f.summary }
+    }
+}
+
+
+@MainActor private func injectTasks(_ state: AppState) {
+    var fix = FactoryTask(title: "Resolve feedback · #101", job: "resolveFeedback", prNumber: 101, brief: .init(what: "Address bob's two open threads."))
+    var review = FactoryTask(title: "Review PR · #101", job: "reviewPR", prNumber: 101, brief: .init(what: "Review again once the feedback is addressed."), needs: [fix.id])
+    var ask = FactoryTask(title: "Implement · rate limiter for checkout", job: "implement",
+                          brief: .init(what: "Add a rate limiter to the checkout API.", owns: ["apps/api/checkout/"], outOfScope: "the store client", doneWhen: "pnpm test apps/api/checkout passes"))
+    let ready = FactoryTask(title: "Write PR description · #103", job: "writeDescription", prNumber: 103, brief: .init(what: ""))
+    var ci = FactoryTask(title: "Check CI on #102 after the push", job: "follow-up", prNumber: 102, brief: .init(what: "Look at the checks a few minutes after the push."))
+    var done = FactoryTask(title: "Visualize PR · #104", job: "visualizePR", prNumber: 104, brief: .init(what: ""))
+    var failed = FactoryTask(title: "Fix CI · #104", job: "fixCI", prNumber: 104, brief: .init(what: "The lint check fails."))
+    var all = [fix, review, ask, ready, ci, done, failed]
+    TaskBoard.claim(fix.id, run: "r1", in: &all)
+    TaskBoard.claim(ask.id, run: "r2", in: &all)
+    TaskBoard.block(ask.id, .needsInput, question: "Ship the limiter at 100 or 500 requests a minute? I recommend 100, because the store is untested above it.", in: &all)
+    TaskBoard.change(ci.id, in: &all) { $0.followUp = .init(action: "check-ci", due: .now.addingTimeInterval(240)) }
+    TaskBoard.claim(done.id, run: "r3", in: &all); TaskBoard.complete(done.id, result: "Finished: the report is in the run.", in: &all)
+    TaskBoard.claim(failed.id, run: "r4", in: &all); TaskBoard.fail(failed.id, reason: "Today's budget of $20.00 is spent.", in: &all)
+    _ = (fix, review, ask, ci, done, failed); fix = all[0]; review = all[1]; ask = all[2]; ci = all[4]; done = all[5]; failed = all[6]
+    state.tasks = all
+}
+
+
+/// The traces-style reference rebuilt from the design system's pattern components. Rendered by `--snapshot . out.png W H patterns`.
+struct PatternsGallery: View {
+    @State private var tab = 0
+    @State private var filter = 0
+    private let rows: [(String, String, Int, String, String, String, VisibilityPill.Kind, String)] = [
+        ("5:00 PM", "Ship onboarding checklist for agent sessions", 184, "Maya Chen", "Claude Opus 4.1", "", .public, "40m ago"),
+        ("2:53 PM", "Refactor billing webhooks for idempotency", 342, "Jordan Lee", "GPT 5", "", .direct, "2h ago"),
+        ("12:46 PM", "Design review: namespace analytics cards", 58, "Sam Ortiz", "Claude Sonnet 4.5", "", .private, "4h ago"),
+        ("9:39 AM", "Investigate flaky CI on Windows runners", 611, "Alex Kim", "Claude Sonnet 4.5", "", .public, "7h ago")]
+    private var bars: [[Double]] {
+        var out = [[Double]]()
+        for i in 0..<90 {
+            var row = [Double]()
+            for k in 0..<8 { let base = Double((i * 7 + k * 13) % 9 + 1); row.append(base * (i % 11 == 0 ? 0.2 : 1.0) / Double(k + 2)) }
+            out.append(row)
+        }
+        return out
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 24) {
+                IdentityHeader(name: "Orchard Atlas", handle: "@orchardatlas", kind: "Org", blurb: "Agent sessions from product, platform, and design, shared in one org namespace.") {
+                    Image(systemName: "leaf.fill").font(.system(size: 44)).foregroundStyle(Theme.success)
+                }
+            }.padding(28).frame(width: 340, alignment: .topLeading)
+            Rectangle().fill(Theme.border).frame(width: 1)
+            VStack(spacing: 0) {
+                IconTabs(items: [(0, "Traces", "list.bullet"), (1, "Surfaces", "square.stack.3d.up"), (2, "Settings", "gearshape")], selection: $tab)
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack { StatLine("**362,269** messages across **9,148** traces in last 90 days"); Spacer(); SegmentedTabs(items: [(0, "By Agent"), (1, "By Person")], selection: $filter) }
+                        StackedBars(values: bars, markers: [(6, "Aug 16"), (28, "Sep 1"), (50, "Sep 16"), (73, "Oct 1")])
+                        ChartLegend(items: ["Pi", "Claude Code", "Codex", "Cline", "Amp", "GitHub Copilot", "OpenClaw", "Droid"].enumerated().map { ($0.element, Theme.series($0.offset)) })
+                    }.padding(18).panel()
+                    HStack(spacing: 10) {
+                        FilterMenu(options: [(0, "Everyone")], selection: .constant(0)); FilterMenu(options: [(0, "All agents")], selection: .constant(0))
+                        FilterMenu(options: [(0, "All visibility")], selection: .constant(0)); FilterMenu(options: [(0, "All time")], selection: .constant(0))
+                        Spacer(); Text("9,148 traces").font(.scaled(size: 13.5)).foregroundStyle(Theme.mutedForeground)
+                    }
+                    HStack(spacing: 0) {
+                        SortHeader(title: "Started at", sorted: true).frame(width: 110, alignment: .leading)
+                        SortHeader(title: "Title").frame(maxWidth: .infinity, alignment: .leading)
+                        SortHeader(title: "Messages").frame(width: 100, alignment: .trailing)
+                        SortHeader(title: "User").frame(width: 170, alignment: .leading).padding(.leading, 30)
+                        SortHeader(title: "Model").frame(width: 150, alignment: .leading)
+                        SortHeader(title: "Visibility").frame(width: 110, alignment: .leading)
+                        SortHeader(title: "Updated at").frame(width: 90, alignment: .trailing)
+                    }.padding(.horizontal, 4)
+                }.padding(20)
+                Rectangle().fill(Theme.border).frame(height: 1)
+                GroupRow(title: "Today")
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                        HStack(spacing: 0) {
+                            Text(verbatim: r.0).foregroundStyle(Theme.mutedForeground).frame(width: 110, alignment: .leading)
+                            Text(verbatim: r.1).foregroundStyle(Theme.foreground).frame(maxWidth: .infinity, alignment: .leading)
+                            Label(String(r.2), systemImage: "bubble.left").foregroundStyle(Theme.mutedForeground).frame(width: 100, alignment: .trailing)
+                            HStack(spacing: 10) { Avatar(login: r.3, size: 20); Text(verbatim: r.3).foregroundStyle(Theme.foreground) }.frame(width: 170, alignment: .leading).padding(.leading, 30)
+                            Text(verbatim: r.4).foregroundStyle(Theme.mutedForeground).frame(width: 150, alignment: .leading)
+                            VisibilityPill(kind: r.6).frame(width: 110, alignment: .leading)
+                            Text(verbatim: r.7).foregroundStyle(Theme.mutedForeground).frame(width: 90, alignment: .trailing)
+                        }.font(.scaled(size: 14.5)).padding(.horizontal, 24).frame(height: Theme.Space.rowRoomy)
+                        .overlay(alignment: .top) { Rectangle().fill(Theme.borderMuted).frame(height: 1) }
+                    }
+                }.fadeBottom(90)
+                Spacer(minLength: 0)
+            }.frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background).dotGrid()
     }
 }

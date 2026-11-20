@@ -161,13 +161,30 @@ extension AppState {
 
     /// Starts the same job again with the same input.
     @discardableResult
-    func rerun(_ r: JobRun, pr: PullRequest?, note: String? = nil) -> String? {
+    func rerun(_ r: JobRun, pr: PullRequest?, note: String? = nil, grants: JobGrants = .none) -> String? {
         if r.kind == .custom {
             guard let t = customJobs.first(where: { $0.id == r.custom?.templateID }) else { toast(.error, "That job no longer exists", "Its file in .factory/tasks/ was deleted."); return nil }
-            return runJob(.custom, pr: pr, template: t, note: note ?? r.note)
+            return runJob(.custom, pr: pr, template: t, note: note ?? r.note, grants: grants)
         }
-        return runJob(r.kind, pr: pr, task: r.task ?? "", note: note ?? r.note)
+        return runJob(r.kind, pr: pr, task: r.task ?? "", note: note ?? r.note, grants: grants)
     }
+
+    /// The agent was refused commands that need approval, and a background run can't ask. This is the person's answer: allow just those
+    /// (`yolo: false`), or run with every permission check off (`yolo: true`). Either way the job runs again as a new run, keeping this one.
+    @discardableResult
+    func resolveDenials(_ r: JobRun, pr: PullRequest?, yolo: Bool) -> String? {
+        var grants = r.grants
+        if yolo { grants.yolo = true }
+        else { for d in r.denials where !grants.allow.contains(d.rule) { grants.allow.append(d.rule) } }
+        let note = yolo ? "Every permission check is off for this run, so commands that were refused before will now run. Carry on from the start and finish the job."
+                        : "These commands were refused last time and are now approved: " + r.denials.map { "`\($0.command)`" }.joined(separator: "; ") + ". Use them to finish the job."
+        let id = rerun(r, pr: pr, note: [r.note, note].compactMap { $0 }.joined(separator: "\n\n"), grants: grants)
+        if id != nil { updateRun(r.id) { $0.denials = [] } }
+        return id
+    }
+
+    /// Leaves the refusals as they are: the person will do those steps themselves.
+    func dismissDenials(_ id: String) { updateRun(id) { $0.denials = [] } }
 
     func saveJob(_ t: JobTemplate) {
         saveFactoryFile(t.path, JobTemplates.serialize(t))

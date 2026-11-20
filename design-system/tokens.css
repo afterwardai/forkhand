@@ -111,6 +111,21 @@
   --radius-lg: 10px;
   --radius-xl: 14px;
   --radius-2xl: 18px;
+  --radius-panel: 16px;
+  --series-1: #a855f7;
+  --series-2: #ff7a3d;
+  --series-3: #7c83ff;
+  --series-4: #b07cff;
+  --series-5: #22c3ee;
+  --series-6: #3dd68c;
+  --series-7: #f5606a;
+  --series-8: #ff5a36;
+  --series-9: #4c8dff;
+  --series-10: #5b9dff;
+  --series-11: #8c8c97;
+  --radius-pill: 9999px;
+  --row-compact: 40px;
+  --row-roomy: 54px;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }

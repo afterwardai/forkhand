@@ -2841,3 +2841,152 @@ final class ReviewInlineTests: XCTestCase {
         XCTAssertEqual(back.review, rec); XCTAssertEqual(back.review?.findings.first?.severity, .high); XCTAssertEqual(back.review?.reviewers.first?.counts, [0, 1, 0, 0, 0])
     }
 }
+
+
+final class PermissionDenialTests: XCTestCase {
+    func testFinalLineListsRefusedCalls() {
+        let line = #"{"type":"result","is_error":false,"result":"stopped","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"git merge origin/main --no-edit"}},{"tool_name":"Edit","tool_input":{"file_path":"a.rs"}}]}"#
+        let f = JobStream.final(fromLine: line)
+        XCTAssertEqual(f?.denials.map(\.tool), ["Bash", "Edit"])
+        XCTAssertEqual(f?.denials.first?.command, "git merge origin/main --no-edit")
+        XCTAssertEqual(JobStream.final(fromLine: #"{"type":"result","is_error":false,"result":"ok"}"#)?.denials, [])
+    }
+
+    func testRuleAllowsTheCommandNotEverything() {
+        XCTAssertEqual(PermissionDenial(tool: "Bash", command: "git merge origin/main --no-edit").rule, "Bash(git merge:*)")
+        XCTAssertEqual(PermissionDenial(tool: "Bash", command: "git merge origin/main -m \"x\" 2>&1 | tail -8").rule, "Bash(git merge:*)")
+        XCTAssertEqual(PermissionDenial(tool: "Bash", command: "make").rule, "Bash(make:*)")
+        XCTAssertEqual(PermissionDenial(tool: "Bash", command: "rm -rf build").rule, "Bash(rm:*)")
+        XCTAssertEqual(PermissionDenial(tool: "Edit", command: "a.rs").rule, "Edit")
+    }
+
+    func testRunsSavedBeforeApprovalsStillLoad() throws {
+        let old = #"[{"id":"1","kind":"fixCI","title":"t","startedAt":"2026-01-01T00:00:00Z","status":"done"}]"#
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let r = try dec.decode([JobRun].self, from: Data(old.utf8))
+        XCTAssertTrue(r[0].denials.isEmpty); XCTAssertTrue(r[0].grants.isEmpty)
+    }
+}
+
+final class TaskBoardTests: XCTestCase {
+    func task(_ title: String, needs: [String] = []) -> FactoryTask { FactoryTask(title: title, job: "fixCI", prNumber: 1, brief: .init(what: title), needs: needs) }
+
+    func test_aTaskWaitsForWhatItNeeds() {
+        let fix = task("fix"); let review = task("review", needs: [fix.id])
+        var all = [fix, review]
+        XCTAssertEqual(TaskBoard.next(all).map(\.title), ["fix"])
+        XCTAssertEqual(TaskBoard.column(review, in: all), .waiting); XCTAssertEqual(TaskBoard.column(fix, in: all), .ready)
+        TaskBoard.claim(fix.id, run: "r1", in: &all)
+        XCTAssertEqual(TaskBoard.column(all[0], in: all), .running); XCTAssertTrue(TaskBoard.next(all).isEmpty)
+        TaskBoard.complete(fix.id, result: "ok", in: &all)
+        XCTAssertEqual(TaskBoard.next(all).map(\.title), ["review"])                       // the review is free once its fix is done
+        XCTAssertEqual(all[0].thread.map(\.kind), [.brief, .started, .result])
+    }
+    func test_aFailedNeedLeavesTheNextTaskStuckUntilRetried() {
+        let fix = task("fix"); let review = task("review", needs: [fix.id])
+        var all = [fix, review]
+        TaskBoard.claim(fix.id, run: "r1", in: &all); TaskBoard.fail(fix.id, reason: "boom", in: &all)
+        XCTAssertTrue(TaskBoard.isStuck(all[1], in: all)); XCTAssertTrue(TaskBoard.next(all).isEmpty)
+        TaskBoard.retry(fix.id, in: &all)
+        XCTAssertEqual(TaskBoard.next(all).map(\.title), ["fix"]); XCTAssertFalse(TaskBoard.isStuck(all[1], in: all))
+    }
+    func test_aQuestionHoldsTheTaskAndTheAnswerReturnsIt() {
+        var all = [task("fix")]; let id = all[0].id
+        TaskBoard.claim(id, run: "r1", in: &all)
+        TaskBoard.block(id, .needsInput, question: "100 or 500 a minute?", in: &all)
+        XCTAssertEqual(TaskBoard.column(all[0], in: all), .needsYou); XCTAssertEqual(all[0].question, "100 or 500 a minute?"); XCTAssertTrue(TaskBoard.next(all).isEmpty)
+        TaskBoard.answer(id, "100", in: &all)
+        XCTAssertEqual(all[0].state, .ready); XCTAssertNil(all[0].question)
+        XCTAssertEqual(all[0].answers, "You asked: 100 or 500 a minute?\nThe person answered: 100")
+        TaskBoard.claim(id, run: "r2", in: &all)
+        XCTAssertEqual(all[0].runIDs, ["r1", "r2"]); XCTAssertTrue(all[0].thread.last!.text.contains("attempt 2"))
+        TaskBoard.answer(id, "ignored", in: &all); XCTAssertEqual(all[0].state, .claimed)   // only a held task takes an answer
+    }
+    func test_loopsAreRefused() {
+        let a = task("a"); let b = task("b", needs: [a.id]); let c = task("c", needs: [b.id])
+        let all = [a, b, c]
+        XCTAssertTrue(TaskBoard.wouldLoop(a.id, needing: c.id, in: all)); XCTAssertTrue(TaskBoard.wouldLoop(a.id, needing: a.id, in: all))
+        XCTAssertFalse(TaskBoard.wouldLoop(c.id, needing: a.id, in: all))
+    }
+    func test_followUpsWaitForTheirTime() {
+        var t = task("check"); t.followUp = .init(action: "check-ci", due: Date(timeIntervalSince1970: 1000))
+        let all = [t]
+        XCTAssertTrue(TaskBoard.next(all).isEmpty)                                          // the app does it; no agent takes it
+        XCTAssertEqual(TaskBoard.column(t, in: all), .waiting)
+        XCTAssertTrue(TaskBoard.due(all, now: Date(timeIntervalSince1970: 999)).isEmpty); XCTAssertEqual(TaskBoard.due(all, now: Date(timeIntervalSince1970: 1001)).count, 1)
+    }
+    func test_questionIsReadFromTheEndOfAnAnswer() {
+        let out = "I changed the limiter.\n\nNEEDS_INPUT: Ship at 100 or 500 requests a minute? I recommend 100,\nbecause the store is untested above it.\n\n---\n\n**Branch** `factory/x`"
+        let q = JobQuestion.extract(out)
+        XCTAssertEqual(q?.question, "Ship at 100 or 500 requests a minute? I recommend 100, because the store is untested above it.")
+        XCTAssertEqual(q?.rest, "I changed the limiter.")
+        XCTAssertEqual(JobQuestion.extract("**NEEDS_INPUT:** which one?")?.question, "which one?")
+        XCTAssertNil(JobQuestion.extract("All done. Nothing needs input.")); XCTAssertNil(JobQuestion.extract("NEEDS_INPUT:"))
+        XCTAssertTrue(JobKind.fixCI.canAsk); XCTAssertFalse(JobKind.reviewPR.canAsk)
+        let p = JobPrompts.Prompt(instructions: "Do it.", stdin: "").answered("You asked: a?\nThe person answered: b").asking()
+        XCTAssertTrue(p.instructions.contains("The person answered: b") && p.instructions.contains("NEEDS_INPUT:"))
+        let again = JobPrompts.Prompt(instructions: "Do it.", stdin: "").answered("", resumed: true)
+        XCTAssertTrue(again.instructions.contains("same worktree") && !again.instructions.contains("stopped for a decision"))
+        XCTAssertEqual(JobPrompts.Prompt(instructions: "Do it.", stdin: "").answered("").instructions, "Do it.")
+    }
+    func test_briefAndStore() throws {
+        let b = FactoryTask.Brief(what: "Add a rate limiter.", owns: ["apps/api/checkout/"], outOfScope: "the store", doneWhen: "pnpm test passes")
+        XCTAssertEqual(b.text, "Add a rate limiter.\nFiles you own (change nothing outside them): apps/api/checkout/\nOut of scope: the store\nDone when: pnpm test passes")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tasks-\(UUID().uuidString)")
+        let url = TaskStore.fileURL(forRepoRoot: "/a/b", base: dir)
+        var all = (0..<5).map { task("t\($0)") }
+        TaskBoard.claim(all[0].id, run: "r", in: &all); TaskBoard.complete(all[0].id, result: "ok", in: &all)
+        TaskStore.save(all, to: url)
+        let back = TaskStore.load(from: url)
+        XCTAssertEqual(back.count, 5); XCTAssertEqual(back.filter { $0.state == .done }.count, 1); XCTAssertEqual(back.first { $0.state == .done }?.thread.count, 3)
+        try? FileManager.default.removeItem(at: dir)
+    }
+}
+
+final class BoardMirrorTests: XCTestCase {
+    func test_configIsOffUnlessTheFileTurnsItOn() {
+        XCTAssertFalse(BoardConfig.parse(BoardConfig.starter).config.enabled); XCTAssertTrue(BoardConfig.parse(BoardConfig.starter).problems.isEmpty)
+        let (c, p) = BoardConfig.parse("enabled: true\nchannel: dev/tasks   # where\nprofile: fx-1\nname: \"Security\"\nscope: acme\nshare_to_platforms: true\nnope: 1\n")
+        XCTAssertTrue(c.enabled); XCTAssertEqual(c.channel, "dev/tasks"); XCTAssertEqual(c.profile, "fx-1"); XCTAssertEqual(c.name, "Security"); XCTAssertEqual(c.scope, "acme"); XCTAssertTrue(c.shareToPlatforms)
+        XCTAssertEqual(p, ["Unknown setting: nope"])
+        let bad = BoardConfig.parse("profile: 9lives\nchannel: two words\n")
+        XCTAssertEqual(bad.problems.count, 2); XCTAssertEqual(bad.config.profile, "better-git"); XCTAssertEqual(bad.config.channel, "factory")
+    }
+    func test_commandsAreWrittenAsTheProfileAndKeptOffOtherPlatforms() {
+        var c = BoardConfig(); c.channel = "factory"
+        let create = BoardCommand.args(.create(key: "k1", text: "Fix CI · #3\n\nThe lint check fails.", labels: ["job": "fixCI", "pr": "3"], needs: ["msg_a"], claim: true), c)
+        XCTAssertEqual(create, ["board", "tasks", "create", "factory", "Fix CI · #3\n\nThe lint check fails.", "--label", "job=fixCI", "--label", "pr=3", "--needs", "msg_a", "--claim", "--lease", "30m",
+                                "--idempotency-key", "k1", "--json", "--no-sync", "--as", "better-git"])
+        XCTAssertEqual(BoardCommand.args(.claim("812"), c), ["board", "tasks", "claim", "812", "--lease", "30m", "--as", "better-git"])
+        XCTAssertEqual(BoardCommand.args(.block("msg_1", question: "100 or 500?", kind: "needs_input"), c), ["board", "tasks", "block", "msg_1", "100 or 500?", "--kind", "needs_input", "--as", "better-git"])
+        XCTAssertEqual(BoardCommand.args(.reply("msg_1", text: "100"), c), ["board", "reply", "msg_1", "100", "--no-sync", "--as", "better-git"])
+        c.shareToPlatforms = true; c.name = "Security"; c.scope = "acme"
+        XCTAssertEqual(BoardCommand.args(.reply("msg_1", text: "100"), c), ["board", "reply", "msg_1", "100", "--name", "Security", "--scope", "acme", "--as", "better-git"])
+        XCTAssertEqual(BoardCommand.args(.whoami, c).prefix(3), ["board", "whoami", "--json"])
+        XCTAssertEqual(BoardCommand.args(.complete("m", result: "ok"), BoardConfig()).prefix(5), ["board", "tasks", "complete", "m", "ok"])
+    }
+    func test_textIsRedactedAndCapped() {
+        var t = FactoryTask(title: "Implement · limiter", job: "implement", brief: .init(what: "Use key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789 for it.", doneWhen: "tests pass"))
+        let text = BoardCommand.text(for: t)
+        XCTAssertTrue(text.hasPrefix("Implement · limiter\n\n")); XCTAssertFalse(text.contains("abcdefghijklmnopqrstuvwxyz0123456789")); XCTAssertTrue(text.contains("Done when: tests pass"))
+        XCTAssertEqual(BoardCommand.clean(String(repeating: "a", count: 12000)).count, BoardCommand.limit)
+        t.prNumber = 7
+        XCTAssertEqual(BoardCommand.labels(for: t, repo: "inferx"), ["job": "implement", "pr": "7", "repo": "inferx", "source": "better-git"])
+    }
+    func test_readsWhatTheCliPrints() {
+        XCTAssertEqual(BoardCommand.taskID(fromOutput: "created msg_01HZX9 in factory\n"), "msg_01HZX9")
+        XCTAssertEqual(BoardCommand.taskID(fromOutput: "{\"id\":\"msg_abc\",\"state\":\"ready\"}"), "msg_abc")
+        XCTAssertEqual(BoardCommand.taskID(fromOutput: "\n812\n"), "812")
+        XCTAssertNil(BoardCommand.taskID(fromOutput: "something went wrong here"))
+        XCTAssertEqual(BoardCommand.identity(fromWhoami: #"{"board":{"name":"General"},"actor":{"handle":"ada/better-git"}}"#), "Board General, writing as ada/better-git")
+        XCTAssertNil(BoardCommand.identity(fromWhoami: "nope"))
+        XCTAssertEqual(BoardCommand.failure("", #"{"reason":"board_not_found","next":[]}"#), "The board wasn't found. Check `name` and `scope` in .factory/board.yml.")
+        XCTAssertEqual(BoardCommand.failure(#"{"reason":"task_waiting"}"#, ""), "The board refused it: task waiting.")
+        // What the real CLI prints when signed out: JSON on stdout, a banner on stderr.
+        XCTAssertEqual(BoardCommand.failure("Vercel CLI 66.5.0", #"{"status":"error","reason":"login_required","message":"You're not logged in to Vercel."}"#), "Not signed in to Vercel. Run `vercel login` in a terminal.")
+        XCTAssertNil(BoardCommand.taskID(fromOutput: #"{"status":"error","reason":"login_required"}"#))
+        XCTAssertEqual(BoardCommand.taskID(fromOutput: #"{"status":"ok","data":{"message":{"id":"812"}}}"#), "812")
+        XCTAssertEqual(BoardCommand.taskID(fromOutput: #"{"id":813}"#), "813")
+        XCTAssertTrue(BoardCommand.failure("Error: Not logged in. Run vercel login", "").contains("vercel login"))
+    }
+}

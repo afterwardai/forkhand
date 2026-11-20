@@ -57,7 +57,7 @@ struct Avatar: View {
                 .font(.scaled(size: size * 0.40, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Theme.personColor(login), in: shape)
+                .background(LinearGradient(colors: Theme.personGradient(login), startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
             if let image {
                 Image(nsImage: image).resizable().scaledToFill()
                     .frame(width: size, height: size).clipShape(shape)

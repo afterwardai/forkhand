@@ -350,6 +350,10 @@ final class AppState {
     /// Where each write job's worktree stands: commits, files not yet committed, whether the branch was pushed.
     var worktreeInfo: [String: JobWorktree.Info] = [:]
     var worktreeBusy: Set<String> = []
+    /// The board: what was asked for, what waits on what, and what is held for a person.
+    var tasks: [FactoryTask] = []
+    var followUpLoop: Task<Void, Never>?
+    var openTaskID: String?
     var prPatches: [Int: [FileDiff]] = [:]
     var prDetailLoading: Set<Int> = []
     var prDetailError: [Int: String] = [:]
@@ -582,12 +586,13 @@ final class AppState {
 
     // MARK: Jobs
 
-    private var jobsURL: URL? { (worktrees.first?.path ?? repo?.url.path).map { JobStore.fileURL(forRepoRoot: $0) } }
+    var jobsURL: URL? { (worktrees.first?.path ?? repo?.url.path).map { JobStore.fileURL(forRepoRoot: $0) } }
 
     func loadJobs() {
         guard !jobsLoaded, !Snapshot.active, let url = jobsURL else { return }
         jobsLoaded = true
         jobRuns = JobStore.load(from: url)
+        loadTasks()
         loadFactory()
     }
 
@@ -678,7 +683,9 @@ final class AppState {
 
     func updateRun(_ id: String, _ change: (inout JobRun) -> Void) {
         guard let i = jobRuns.firstIndex(where: { $0.id == id }) else { return }
+        let before = jobRuns[i].status
         change(&jobRuns[i]); saveJobs()
+        if jobRuns[i].status != before { runStatusChanged(jobRuns[i]) }
     }
 
     /// The PR a run is about: the one saved with it, or, for runs saved before that, the open PR with that number.
@@ -708,7 +715,7 @@ final class AppState {
     /// Starts a job and returns its run id at once; the run fills in when the agent finishes. If every slot is busy it waits in the queue,
     /// and if today's budget is spent it is refused. The result opens in the Runs tab.
     @discardableResult
-    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil, note: String? = nil) -> String? {
+    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil, note: String? = nil, taskID: String? = nil, grants: JobGrants = .none) -> String? {
         guard repo != nil else { return nil }
         loadJobs()
         let isPR = template.map { $0.scope == .pullRequest } ?? (kind.scope == .pullRequest)
@@ -716,14 +723,15 @@ final class AppState {
         let title = isPR ? "\(label) · \(Theme.prNumber(pr?.number ?? 0))" : "\(label) · \(repoDisplayName)"
         var run = JobRun(kind: kind, prNumber: pr?.number, title: title)
         if let template { run.custom = CustomJobInfo(template) }
-        run.note = note
+        run.note = note; run.grants = grants
         if isPR { run.pr = pr.map(PRSummary.init) }
         if kind == .implement { run.task = task; run.title = "Implement · " + String(task.prefix(48)) }
-        selectedJobID = run.id
+        if taskID == nil { selectedJobID = run.id }             // a task started by the board doesn't steal the selection
+        run.taskID = taskID ?? adoptTask(for: run, choice: template.map { "custom:" + $0.id } ?? kind.rawValue, text: task)
         if spentToday >= factory.dailyUSD {
             run.status = .failed; run.finishedAt = .now
             run.error = "Today's budget of \(MissionControlView.money(factory.dailyUSD)) is spent. Raise daily_usd in .factory/budgets.yml to run more."
-            jobRuns.insert(run, at: 0); saveJobs(); return run.id
+            jobRuns.insert(run, at: 0); saveJobs(); runStatusChanged(run); return run.id
         }
         if runningCount >= factory.slots {
             run.status = .queued; queuedJobs[run.id] = (kind, pr)
@@ -753,6 +761,8 @@ final class AppState {
         let budget = factoryHasBudgets ? factory.perRunUSD : max(agentScanBudget * 2, 1.0)
         let task = jobRun(id)?.task ?? ""
         let note = jobRun(id)?.note
+        let grants = jobRun(id)?.grants ?? .none
+        let qa = self.task(forRun: id)?.answers ?? ""
         let wiki = WikiPages.context(wikiPages)
         let emit: @Sendable (JobEvent) -> Void = { event in Task { @MainActor in self.appendJobEvent(id, event) } }
         let isPR = jobRun(id)?.isPRScope ?? (kind.scope == .pullRequest)
@@ -770,57 +780,50 @@ final class AppState {
                 case .custom:
                     guard let t = template else { throw AgentScanError.failed("This job's file in .factory/tasks/ was deleted or can't be read.") }
                     let runID = "r-" + String(id.prefix(6))
-                    var prompt = JobPrompts.custom(t, context: ctx, runID: runID).with(note)
+                    var prompt = JobPrompts.custom(t, context: ctx, runID: runID).with(note).answered(qa).asking()
                     if !wiki.isEmpty { prompt = JobPrompts.Prompt(instructions: prompt.instructions + "\n\nWiki context:\n" + wiki, stdin: prompt.stdin) }
                     let jobBudget = t.budget ?? budget
                     if !t.canEdit {
-                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, onEvent: emit)
-                        updateRun(id) { $0.status = .done; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, grants: grants, onEvent: emit)
+                        updateRun(id) { $0.status = .done; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials; $0.finishedAt = .now }
                         agentSpend += r.cost ?? 0
                     } else {
                         // A job that edits works in its own worktree, from the PR's head or from where the repository is now. Nothing is pushed.
-                        var base = "HEAD", head: String?
-                        if let pr, isPR {
-                            _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url); base = "FETCH_HEAD"; head = pr.head
-                        }
-                        let sha = try await Shell.run("git", ["rev-parse", base], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
-                        let wt = try await JobWorktree.make(repo: repo.url, name: "\(t.id)-\(id.prefix(6))", from: sha)
+                        let head: String? = isPR ? pr?.head : nil
+                        let (wt, sha, resumed) = try await worktreeForRun(id, name: "\(t.id)-\(id.prefix(6))", pr: isPR ? pr?.number : nil)
+                        if resumed { prompt = prompt.answered("", resumed: true) }
                         updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = sha; $0.pushTo = head }
-                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, cwd: wt.path, write: true, onEvent: emit)
+                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, cwd: wt.path, write: true, grants: grants, onEvent: emit)
                         let made = await JobWorktree.result(at: wt.path, base: sha)
-                        updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                        updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, head); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials; $0.finishedAt = .now }
                         agentSpend += r.cost ?? 0
                     }
                 case .implement:
                     // Step one is read-only: a plan. Nothing is written until the person approves it.
-                    let r = try await JobRunner.run(JobPrompts.plan(task: task, wiki: wiki).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, onEvent: emit)
-                    updateRun(id) { $0.status = .awaitingApproval; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost }
+                    let r = try await JobRunner.run(JobPrompts.plan(task: task, wiki: wiki).with(note).answered(qa).asking(), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, grants: grants, onEvent: emit)
+                    updateRun(id) { $0.status = .awaitingApproval; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials }
                     agentSpend += r.cost ?? 0
                 case .resolveFeedback:
                     guard let pr else { throw AgentScanError.failed("Choose a pull request to resolve feedback on.") }
                     await loadFeedback(pr.number, force: true)
                     guard let fb = feedback[pr.number], fb.hasOpenFeedback else { throw AgentScanError.failed("There is no unresolved feedback on this pull request.") }
                     ctx.feedback = fb.briefing()
-                    _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url)
-                    let base = try await Shell.run("git", ["rev-parse", "FETCH_HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let wt = try await JobWorktree.make(repo: repo.url, name: "feedback-\(pr.number)-\(id.prefix(6))", from: base)
+                    let (wt, base, resumed) = try await worktreeForRun(id, name: "feedback-\(pr.number)-\(id.prefix(6))", pr: pr.number)
                     updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = base; $0.pushTo = pr.head }
-                    let r = try await JobRunner.run(JobPrompts.resolveFeedback(ctx, runID: "r-" + String(id.prefix(6))).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
+                    let r = try await JobRunner.run(JobPrompts.resolveFeedback(ctx, runID: "r-" + String(id.prefix(6))).with(note).answered(qa, resumed: resumed).asking(), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, grants: grants, onEvent: emit)
                     let made = await JobWorktree.result(at: wt.path, base: base)
-                    updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                    updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials; $0.finishedAt = .now }
                     agentSpend += r.cost ?? 0
                 case .fixCI:
                     guard let pr else { throw AgentScanError.failed("Choose a pull request to fix.") }
                     var det = prDetails[pr.number]
                     if det == nil { det = try? await GitHubClient(repoURL: repo.url).detail(number: pr.number) }
                     ctx.failing = det?.failing.map(\.name) ?? []
-                    _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url)
-                    let base = try await Shell.run("git", ["rev-parse", "FETCH_HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let wt = try await JobWorktree.make(repo: repo.url, name: "fix-ci-\(pr.number)-\(id.prefix(6))", from: base)
+                    let (wt, base, resumed) = try await worktreeForRun(id, name: "fix-ci-\(pr.number)-\(id.prefix(6))", pr: pr.number)
                     updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = base; $0.pushTo = pr.head }
-                    let r = try await JobRunner.run(JobPrompts.fixCI(ctx, runID: "r-" + String(id.prefix(6))).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
+                    let r = try await JobRunner.run(JobPrompts.fixCI(ctx, runID: "r-" + String(id.prefix(6))).with(note).answered(qa, resumed: resumed).asking(), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, grants: grants, onEvent: emit)
                     let made = await JobWorktree.result(at: wt.path, base: base)
-                    updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                    updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials; $0.finishedAt = .now }
                     agentSpend += r.cost ?? 0
                 default:
                     let result = try await JobRunner.execute(kind, context: ctx, repoName: name, repo: repo.url, provider: provider, budgetUSD: budget, note: note, onEvent: emit)
@@ -848,10 +851,10 @@ final class AppState {
                 let base = try await Shell.run("git", ["rev-parse", "HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
                 let wt = try await JobWorktree.make(repo: repo.url, name: "implement-\(id.prefix(8))", from: base)
                 updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = base; $0.pushTo = nil }
-                let r = try await JobRunner.run(JobPrompts.implement(task: run.task ?? "", plan: plan, runID: "r-" + String(id.prefix(6)), wiki: wiki), kind: .implement, repo: repo.url,
-                                                provider: provider, budgetUSD: budget, cwd: wt.path, write: true) { e in Task { @MainActor in self.appendJobEvent(id, e) } }
+                let r = try await JobRunner.run(JobPrompts.implement(task: run.task ?? "", plan: plan, runID: "r-" + String(id.prefix(6)), wiki: wiki).asking(), kind: .implement, repo: repo.url,
+                                                provider: provider, budgetUSD: budget, cwd: wt.path, write: true, grants: run.grants) { e in Task { @MainActor in self.appendJobEvent(id, e) } }
                 let made = await JobWorktree.result(at: wt.path, base: base)
-                updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, nil); $0.model = r.model; $0.costUSD = prior + (r.cost ?? 0); $0.finishedAt = .now }
+                updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, nil); $0.model = r.model; $0.costUSD = prior + (r.cost ?? 0); $0.denials = r.denials; $0.finishedAt = .now }
                 agentSpend += r.cost ?? 0
             } catch {
                 let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription

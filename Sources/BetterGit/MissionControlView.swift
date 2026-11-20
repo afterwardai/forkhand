@@ -13,7 +13,8 @@ struct MissionControlView: View {
         let queued = state.queuedRuns
         let plans = state.jobRuns.filter { $0.status == .awaitingApproval }
         let needs = NeedsYou.rank(state.inboxItems, risk: state.prRisks.mapValues(\.tier))
-        let total = needs.count + plans.count
+        let questions = state.heldTasks.filter { $0.hold == .needsInput }
+        let total = needs.count + plans.count + questions.count
         PageScroll {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -59,11 +60,16 @@ struct MissionControlView: View {
     // MARK: needs you
 
     private func needsBox(_ plans: [JobRun], _ items: [InboxItem]) -> some View {
-        Box(title: "Needs you", icon: "hand.raised", count: plans.count + items.count, trailing: AnyView(Button("Open Review") { state.section = .inbox }.buttonStyle(.plain).font(.scaled(size: 12)).foregroundStyle(Theme.accent))) {
-            if plans.isEmpty && items.isEmpty {
+        Box(title: "Needs you", icon: "hand.raised", count: plans.count + items.count + state.heldTasks.filter { $0.hold == .needsInput }.count, trailing: AnyView(Button("Open Review") { state.section = .inbox }.buttonStyle(.plain).font(.scaled(size: 12)).foregroundStyle(Theme.accent))) {
+            if plans.isEmpty && items.isEmpty && state.heldTasks.allSatisfy({ $0.hold != .needsInput }) {
                 empty("Nothing is waiting on you.")
             } else {
                 VStack(spacing: 0) {
+                    ForEach(state.heldTasks.filter { $0.hold == .needsInput }) { t in
+                        needRow(tag: "Question", tagColor: Theme.warn, title: t.title, detail: t.question ?? "An agent stopped to ask you.", action: "Answer") {
+                            UserDefaults.standard.set("tasks", forKey: "pipelineMode"); state.section = .pipeline; state.openTaskID = t.id
+                        }
+                    }
                     ForEach(plans) { r in
                         needRow(tag: "Plan", tagColor: Theme.warn, title: "Approve the plan: \(r.title.replacingOccurrences(of: "Implement · ", with: ""))",
                                 detail: "Nothing is written until you approve.", action: "Review plan") { state.selectedJobID = r.id; state.section = .jobs }

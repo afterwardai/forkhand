@@ -52,7 +52,7 @@ extension AppState {
             record(run.id, .init(kind: "push", url: run.prNumber.flatMap { prURL($0)?.absoluteString }))
             toast(.success, "Pushed", run.prNumber.map { "To \(target). \(Theme.prNumber($0)) now has the changes." } ?? "To \(target) on origin.")
             await refreshWorktree(run)
-            if let n = run.prNumber { prDetails[n] = nil; prPatches[n] = nil; prCommits[n] = nil; await loadPullRequests(); await loadFeedback(n, force: true) }
+            if let n = run.prNumber { scheduleCICheck(pr: n); prDetails[n] = nil; prPatches[n] = nil; prCommits[n] = nil; await loadPullRequests(); await loadFeedback(n, force: true) }
             return nil
         } catch {
             let msg = String(error.localizedDescription.split(separator: "\n").first ?? "Git refused the push.")

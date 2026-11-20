@@ -39,3 +39,7 @@ How the tokens land in `Theme.swift`, and what changes from today.
 3. Card and Badge: replace `Box`, `Chip`, `Pill`.
 4. Sidebar, Table, Tabs.
 5. Command palette and Toaster: the two components the app does not have yet.
+
+## Patterns (added)
+
+`Patterns.swift` holds the page-level pieces learned from the traces reference: `IdentityHeader`, `IconTabs`, `StatLine`, `StackedBars`, `ChartLegend`, `FilterMenu`, `SortHeader`, `GroupRow`, `VisibilityPill`, `panel()`, `fadeBottom()`, `dotGrid()`. `Chip` gained `capsule`; `Avatar` fills with a gradient; `Theme` gained `series`, `Space`, `radiusPanel`.

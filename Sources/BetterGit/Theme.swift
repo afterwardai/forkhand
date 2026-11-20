@@ -139,17 +139,19 @@ struct Chip: View {
     var tone: Tone = .neutral
     var dot = false
     var icon: String? = nil
+    var capsule = false          // fully rounded, for status you read as a label (visibility, plan)
+    private var shape: AnyShape { capsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: Theme.Radius.chip)) }
     var body: some View {
         HStack(spacing: 5) {
             if dot { Circle().fill(tone.color).frame(width: 5, height: 5) }
-            if let icon { Image(systemName: icon).font(.scaled(size: 9, weight: .semibold)) }
+            if let icon { Image(systemName: icon).font(.scaled(size: capsule ? 11 : 9, weight: .semibold)) }
             Text(verbatim: text).lineLimit(1)
         }
-        .font(Theme.Font.micro)
+        .font(capsule ? .scaled(size: 13, weight: .medium) : Theme.Font.micro)
         .foregroundStyle(tone.color)
-        .padding(.horizontal, 7).padding(.vertical, 2.5)
-        .background(tone == .neutral ? Theme.muted : tone == .outline ? Color.clear : tone.color.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.chip).strokeBorder(tone == .neutral ? Theme.border : tone == .outline ? Theme.input : tone.color.opacity(0.28)))
+        .padding(.horizontal, capsule ? 10 : 7).padding(.vertical, capsule ? 4 : 2.5)
+        .background(tone == .neutral ? Theme.muted : tone == .outline ? Color.clear : tone.color.opacity(0.12), in: shape)
+        .overlay(shape.stroke(tone == .neutral ? Theme.border : tone == .outline ? Theme.input : tone.color.opacity(0.28), lineWidth: 1).padding(0.5))
         .fixedSize()
     }
 }

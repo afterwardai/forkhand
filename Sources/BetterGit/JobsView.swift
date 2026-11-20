@@ -52,10 +52,16 @@ struct JobsView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            list.frame(width: 330)
-            Rectangle().fill(Theme.line).frame(width: 1)
-            if let run = state.jobRun(state.selectedJobID) { JobResultView(run: run).id(run.id) } else { catalog }
+        Group {
+            if let run = state.jobRun(state.selectedJobID) {
+                HStack(spacing: 0) {
+                    list.frame(width: 330)
+                    Rectangle().fill(Theme.line).frame(width: 1)
+                    JobResultView(run: run).id(run.id)
+                }
+            } else {
+                RunsOverview { catalog }
+            }
         }
         .background(Theme.bg)
         .onAppear { state.loadJobs() }
@@ -72,7 +78,7 @@ struct JobsView: View {
             }.padding(.horizontal, 16).frame(height: 56)
             SegmentedTabs(items: RunFilter.allCases.map { ($0, $0.rawValue) }, selection: $filter).padding(.horizontal, 14).padding(.vertical, 8)
             Rectangle().fill(Theme.line).frame(height: 1)
-            let shown = state.jobRuns.filter { filter.matches($0) }
+            let shown = state.jobRuns.filter { filter.matches($0) || (filter == .needsYou && state.task(forRun: $0.id)?.state == .blocked) }
             if state.jobRuns.isEmpty {
                 Text("Nothing run yet.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
@@ -189,7 +195,13 @@ struct JobResultView: View {
     @State private var showTextPost = false
     @State private var showReviewPost = false
     @State private var copied = false
-    enum Tab: Hashable { case result, conversation, replay }
+    enum Tab: Hashable { case result, conversation, replay, thread }
+    /// The task's thread gets a tab once there is more to it than one attempt: a question, an answer, or a second try.
+    private func tabItems(_ live: JobRun) -> [(Tab, String)] {
+        var items: [(Tab, String)] = [(.result, live.status == .failed ? "Error" : "Result"), (.conversation, "Conversation · \(live.events.count)"), (.replay, "Replay")]
+        if let t = state.task(forRun: live.id), t.runIDs.count > 1 || t.thread.contains(where: { $0.kind == .question || $0.kind == .answer }) { items.append((.thread, "Task · \(t.thread.count)")) }
+        return items
+    }
     enum Format: Hashable { case report, text }
     @State private var format: Format = .report
     @State private var tab: Tab = Snapshot.view == "jobsfx-live" ? .conversation : .result
@@ -200,7 +212,7 @@ struct JobResultView: View {
             header(live)
             if live.status != .running && !live.events.isEmpty {
                 HStack(spacing: 12) {
-                    SegmentedTabs(items: [(Tab.result, live.status == .failed ? "Error" : "Result"), (Tab.conversation, "Conversation · \(live.events.count)"), (Tab.replay, "Replay")], selection: $tab)
+                    SegmentedTabs(items: tabItems(live), selection: $tab)
                     // A result that is a page can also be read as text, to copy or post.
                     if live.status == .done, live.text != nil, tab == .result {
                         SegmentedTabs(items: [(Format.report, "Report"), (Format.text, "Text")], selection: $format)
@@ -209,9 +221,25 @@ struct JobResultView: View {
             }
             metaStrip(live)
             Rectangle().fill(Theme.line).frame(height: 1)
+            if let held = state.task(forRun: live.id), held.state == .blocked, held.hold == .needsInput, held.lastRun == live.id { QuestionBar(task: held) }
             if live.status == .done, live.writes, live.worktree != nil { WorktreeBar(run: live) }
+            if live.status == .done, !live.denials.isEmpty { ApprovalBar(run: live) }
             if live.status == .running || tab == .conversation { JobConversationView(run: live) }
             else if tab == .replay && !live.events.isEmpty { ReplayView(run: live) }
+            else if tab == .thread, let t = state.task(forRun: live.id) {
+                PageScroll {
+                    VStack(alignment: .leading, spacing: 0) {
+                        TaskThreadList(task: t)
+                        let others = t.runIDs.filter { $0 != live.id }.compactMap { state.jobRun($0) }
+                        if !others.isEmpty {
+                            HStack(spacing: 8) {
+                                Text("Other attempts").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
+                                ForEach(others) { r in Button(r.startedAt.formatted(.relative(presentation: .named))) { state.selectedJobID = r.id }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)) }
+                            }.padding(.horizontal, 18).padding(.vertical, 10)
+                        }
+                    }.padding(.vertical, 8).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
+                }
+            }
             else {
             switch live.status {
             case .running: EmptyView()
