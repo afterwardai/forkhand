@@ -548,6 +548,7 @@ struct Segmented<T: Hashable>: View {
 /// Primer "Box": bordered, rounded, optional header with counter and trailing content.
 struct Box<Content: View>: View {
     var title: String? = nil
+    var icon: String? = nil
     var count: Int? = nil
     var trailing: AnyView? = nil
     @ViewBuilder let content: Content
@@ -556,19 +557,20 @@ struct Box<Content: View>: View {
         VStack(spacing: 0) {
             if let title {
                 HStack(spacing: 8) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
+                    if let icon { Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Theme.dim) }
+                    Text(title).font(Theme.Font.headline).lineLimit(1).fixedSize()
                     if let count { Counter(n: count) }
                     Spacer(minLength: 8)
-                    trailing
+                    trailing.lineLimit(1).fixedSize()
                 }
-                .padding(.horizontal, 16).frame(height: 40)
+                .padding(.horizontal, 16).frame(height: 44)
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
             }
             content
         }
         .background(Theme.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.lineMuted))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
         .frame(maxWidth: .infinity)
     }
 }

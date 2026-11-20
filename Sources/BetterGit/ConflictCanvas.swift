@@ -263,7 +263,7 @@ struct ConflictInspector: View {
                 Spacer()
                 RiskLabel(risk: state.prRisks[pr.number])
             }
-            HoverLink(text: pr.title, url: pr.url, font: .system(size: 14, weight: .semibold), color: Theme.text)
+            Button { state.openPR(pr.number) } label: { Text(verbatim: pr.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.leading) }.buttonStyle(.plain).help("Open this pull request")
             HStack(spacing: 8) {
                 Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
                 BranchRef(name: pr.head)

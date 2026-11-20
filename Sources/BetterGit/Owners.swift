@@ -18,21 +18,31 @@ enum PRSort: String, CaseIterable {
     }
 }
 
-/// Which columns fit. The title keeps at least ~330pt; optional columns then join by priority
-/// (author, stack position, updated) only while there is room left over.
+/// Which columns fit. The title always keeps at least 260pt. Columns are dropped lowest-priority first as the table narrows
+/// (updated, stack, author, the diffstat squares, checks, changes, review, risk); what a dropped column said moves under the title.
 struct TableCols {
-    let stack: Bool, author: Bool, updated: Bool
-    let compact: Bool          // narrow Changes column, no diffstat squares
+    var stack = false, author = false, updated = false
+    var compact = false        // narrow Changes column, no diffstat squares
+    var checks = true, changes = true, review = true, risk = true
 
-    static let base: CGFloat = 880
+    static let titleMin: CGFloat = 260
+    static let actions: CGFloat = 60 + 32            // the action buttons and the table's side padding
+    static let gap: CGFloat = 12
 
     static func forWidth(_ w: CGFloat, showAuthor: Bool) -> TableCols {
-        var budget = w - base
-        var author = false, stack = false, updated = false
-        if showAuthor, budget >= 152 { author = true; budget -= 152 }
-        if budget >= 68 { stack = true; budget -= 68 }
-        if budget >= 96 { updated = true }
-        return TableCols(stack: stack, author: author, updated: updated, compact: w < 700)
+        // Every optional column with its width, in the order they are added back as room grows.
+        var c = TableCols(stack: false, author: false, updated: false, compact: true, checks: false, changes: false, review: false, risk: false)
+        var used = titleMin + actions
+        func fit(_ width: CGFloat) -> Bool { let need = width + gap; if used + need <= w { used += need; return true }; return false }
+        if fit(68) { c.risk = true }
+        if fit(128) { c.review = true }
+        if fit(92) { c.changes = true }
+        if fit(48) { c.checks = true }
+        if c.changes, used + 58 <= w { used += 58; c.compact = false }
+        if showAuthor, fit(140) { c.author = true }
+        if fit(56) { c.stack = true }
+        if fit(84) { c.updated = true }
+        return c
     }
 }
 
@@ -149,7 +159,6 @@ struct OwnerDetail: View {
     @State private var sort: PRSort = .updated
     @State private var ascending = false
     @State private var picked: Int?
-    @State private var previewing: PullRequest?
     @State private var confirmScan = false
 
     private var stackInfo: [Int: (pos: Int, size: Int)] {
@@ -186,7 +195,6 @@ struct OwnerDetail: View {
             .padding(.horizontal, 16).padding(.bottom, 16)
             .frame(maxHeight: .infinity)
         }
-        .sheet(item: $previewing) { PRPreviewSheet(pr: $0) }
     }
 
     // MARK: header
@@ -207,7 +215,12 @@ struct OwnerDetail: View {
             scanMenu
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
-                TextField("Filter pull requests", text: $query).textFieldStyle(.plain).frame(width: 180)
+                TextField("Filter, or paste a PR link", text: $query).textFieldStyle(.plain).frame(width: 200)
+                    .onChange(of: query) { _, v in
+                        // A whole GitHub link pasted here opens that pull request in the drawer.
+                        if let link = PRLinkParser.parse(v), link.isURL { query = ""; Task { await state.openPullRequest(link) } }
+                    }
+                    .onSubmit { if let link = PRLinkParser.parse(query) { query = ""; Task { await state.openPullRequest(link) } } }
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
                 }
@@ -272,11 +285,11 @@ struct OwnerDetail: View {
 
     private func columnHeader(_ c: TableCols) -> some View {
         HStack(spacing: 12) {
-            head("Title", .title).padding(.leading, 30).frame(maxWidth: .infinity, alignment: .leading)
-            head("Review", .review).frame(width: 128, alignment: .leading)
-            Text("Checks").frame(width: 48)
-            Text("Risk").frame(width: 68, alignment: .leading)
-            head("Changes", .size).frame(width: c.compact ? 92 : 150, alignment: .trailing)
+            head("Title", .title).padding(.leading, 30).frame(minWidth: TableCols.titleMin - 30, maxWidth: .infinity, alignment: .leading)
+            if c.review { head("Review", .review).frame(width: 128, alignment: .leading) }
+            if c.checks { Text("Checks").frame(width: 48) }
+            if c.risk { Text("Risk").frame(width: 68, alignment: .leading) }
+            if c.changes { head("Changes", .size).frame(width: c.compact ? 92 : 150, alignment: .trailing) }
             if c.updated { head("Updated", .updated).fixedSize().frame(width: 84, alignment: .trailing) }
             if c.stack { head("Stack", .stack).frame(width: 56, alignment: .leading) }
             if c.author { head("Author", .author).frame(width: 140, alignment: .leading) }
@@ -307,28 +320,42 @@ struct OwnerDetail: View {
                 PRIcon(color: pr.isDraft ? Theme.faint : Theme.good, size: 16).frame(width: 18).padding(.top, 2)
                     .help(pr.isDraft ? "Draft pull request" : "Open pull request")
                 VStack(alignment: .leading, spacing: 5) {
-                    HoverLink(text: pr.title, url: pr.url, font: .system(size: 14, weight: .semibold), color: Theme.text)
+                    Text(verbatim: pr.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                     HStack(spacing: 8) {
-                        HoverLink(text: Theme.prNumber(pr.number), url: pr.url, font: .system(size: 12, design: .monospaced), color: Theme.dim)
+                        Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
                         BranchRef(name: pr.head)
                         if let k = pr.agent { AgentTag(kind: k) }
                         if !c.updated, let d = pr.updatedAt {
                             Text(verbatim: shortAge(d)).font(.system(size: 12)).foregroundStyle(Theme.faint)
                         }
                     }
+                    // What a dropped column would have said.
+                    if !(c.review && c.risk && c.changes) {
+                        HStack(spacing: 10) {
+                            if !c.review { reviewCell(pr) }
+                            if !c.risk { RiskLabel(risk: state.prRisks[pr.number], scanning: state.riskScanning) }
+                            if !c.changes {
+                                HStack(spacing: 4) { Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good); Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad) }
+                                    .font(.system(size: 12).monospacedDigit())
+                            }
+                            if !c.checks { checksCell(pr) }
+                        }
+                    } else if !c.checks { checksCell(pr) }
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(minWidth: TableCols.titleMin - 30, maxWidth: .infinity, alignment: .leading)
 
-            reviewCell(pr).frame(width: 128, alignment: .leading)
-            checksCell(pr).frame(width: 48)
-            RiskLabel(risk: state.prRisks[pr.number], scanning: state.riskScanning).frame(width: 68, alignment: .leading)
-            HStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good)
-                    Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
-                }.font(.system(size: 12).monospacedDigit())
-                if !c.compact { DiffStat(add: pr.additions, del: pr.deletions) }
-            }.frame(width: c.compact ? 92 : 150, alignment: .trailing)
+            if c.review { reviewCell(pr).frame(width: 128, alignment: .leading) }
+            if c.checks { checksCell(pr).frame(width: 48) }
+            if c.risk { RiskLabel(risk: state.prRisks[pr.number], scanning: state.riskScanning).frame(width: 68, alignment: .leading) }
+            if c.changes {
+                HStack(spacing: 8) {
+                    HStack(spacing: 4) {
+                        Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good)
+                        Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
+                    }.font(.system(size: 12).monospacedDigit())
+                    if !c.compact { DiffStat(add: pr.additions, del: pr.deletions) }
+                }.frame(width: c.compact ? 92 : 150, alignment: .trailing)
+            }
             if c.updated {
                 Text(pr.updatedAt.map(shortAge) ?? "—").font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.dim)
                     .frame(width: 84, alignment: .trailing)
@@ -347,16 +374,16 @@ struct OwnerDetail: View {
             }
             actionsCell(pr)
         }
-        .padding(.horizontal, 16).frame(height: 56)
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 56)
         .background(isPicked ? Theme.accent.opacity(0.10) : .clear)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
         .contentShape(Rectangle())
-        .onTapGesture { picked = pr.number }
+        .onTapGesture { picked = pr.number; state.openPR(pr.number) }
         .contextMenu {
             if let u = pr.url { Button("Open on GitHub") { NSWorkspace.shared.open(u) } }
-            Button("Preview") { previewing = pr }
+            Button("Open details") { state.openPR(pr.number) }
             Menu("Run job") {
-                ForEach(JobKind.allCases.filter { $0.scope == .pullRequest }) { k in Button(k.title) { state.runJob(k, pr: pr); state.section = .jobs } }
+                ForEach(state.jobChoices(pullRequest: true)) { c in Button(c.title) { state.run(c, pr: pr); state.section = .jobs } }
             }
             Button(state.hasFreshVerdict(pr) ? "Rescan with agent" : "Scan with agent") { Task { await state.scanWithAgent(pr.number) } }
             Divider()
@@ -371,10 +398,10 @@ struct OwnerDetail: View {
         let scanned = state.hasFreshVerdict(pr)
         return HStack(spacing: 4) {
             Button {
-                if scanned { previewing = pr }
+                if scanned { state.openPR(pr.number) }
                 else {
                     Task { await state.scanWithAgent(pr.number) }
-                    if !state.scanProvider.ready { previewing = pr }          // the preview explains what's missing
+                    if !state.scanProvider.ready { state.openPR(pr.number) }          // the preview explains what's missing
                 }
             } label: {
                 Group {
@@ -384,7 +411,7 @@ struct OwnerDetail: View {
             }
             .buttonStyle(.plain).foregroundStyle(scanned ? Theme.accent : Theme.dim).disabled(scanning)
             .help(scanning ? "An agent is reading this PR" : scanned ? "Scanned. Open the result" : "Request a risk scan from an agent")
-            Button { previewing = pr } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()) }
+            Button { state.openPR(pr.number) } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()) }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Preview this pull request")
         }.frame(width: 60, alignment: .trailing)
     }
@@ -413,26 +440,5 @@ struct OwnerDetail: View {
     private func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
-    }
-}
-
-
-/// A pull request in full, over the table: risk, intent, feedback, reading order and the diff.
-struct PRPreviewSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let pr: PullRequest
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(verbatim: "Preview · \(Theme.prNumber(pr.number))").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.dim)
-                Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).foregroundStyle(Theme.dim)
-                    .keyboardShortcut(.cancelAction).help("Close (Esc)")
-            }.padding(.horizontal, 16).frame(height: 40)
-            Rectangle().fill(Theme.line).frame(height: 1)
-            PRDetailPane(pr: pr, onJobStarted: { dismiss() }).id(pr.number)
-        }
-        .frame(width: 940, height: 720).background(Theme.bg)
     }
 }

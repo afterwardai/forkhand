@@ -15,15 +15,20 @@ struct RootView: View {
                 if sidebarVisible {
                     SidebarView()
                         .frame(width: CGFloat(sidebarWidth))
-                        .background(Theme.panel)
+                        .background(Theme.sidebar)
                     ResizeHandle(width: $sidebarWidth, range: 200...380, direction: 1, reset: 250)
                 }
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.bg)
             }
+            .overlay(alignment: .trailing) { if !state.drawers.isEmpty { DrawerStack().transition(.move(edge: .trailing)) } }
         }
         .background(Theme.bg)
+        .sheet(isPresented: $state.showJobEditor) { JobEditorSheet() }
+        .overlay(alignment: .bottomTrailing) { ToasterView() }
+        .overlay { if state.showCommand { CommandPalette().transition(.opacity) } }
+        .animation(.easeOut(duration: 0.12), value: state.showCommand)
         .background(WindowConfigurator())
         .ignoresSafeArea(.container, edges: .top)      // the custom top bar sits where the title bar was
         .tint(Theme.accentEmphasis)
@@ -40,7 +45,9 @@ struct RootView: View {
         }
     }
 
-    @ViewBuilder private var detail: some View {
+    @ViewBuilder private var detail: some View { content.task(id: state.repo?.url.path ?? "") { state.loadJobs() } }
+
+    @ViewBuilder private var content: some View {
         if state.section == .settings {
             SettingsView()
         } else if state.repo == nil {
@@ -53,6 +60,12 @@ struct RootView: View {
             }
         } else {
             switch state.section {
+            case .mission: MissionControlView()
+            case .pipeline: PipelineView()
+            case .wiki: WikiView()
+            case .readiness: ReadinessView()
+            case .insights: InsightsView()
+            case .factory: FactoryView()
             case .inbox: InboxView()
             case .history: HistoryView()
             case .changes: ChangesView()
@@ -74,6 +87,7 @@ struct SidebarView: View {
     @State private var filter = ""
     @State private var localOpen = true
     @State private var remoteOpen = true
+    @State private var repoOpen = true
     @State private var closedRemotes: Set<String> = []
 
     private func matches(_ b: Branch) -> Bool { filter.isEmpty || b.name.localizedCaseInsensitiveContains(filter) }
@@ -84,9 +98,14 @@ struct SidebarView: View {
             $0.name.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
         }
         VStack(spacing: 0) {
-            filterField.padding(.horizontal, 10).padding(.vertical, 10)
+            jumpField.padding(.horizontal, 10).padding(.top, 10)
+            filterField.padding(.horizontal, 10).padding(.vertical, 8)
             SnapScroll(spacing: 1) {
-                ForEach(Section.allCases.filter { $0 != .settings }) { navRow($0) }
+                ForEach(Section.top) { navRow($0) }
+                repositoryHeader
+                if repoOpen || Section.repository.contains(state.section) { ForEach(Section.repository) { navRow($0).padding(.leading, 10) } }
+                GroupLabel(text: "Insight")
+                ForEach(Section.knowledge) { navRow($0) }
                 divider
 
                 sectionHeader("Local", count: locals.count, open: $localOpen)
@@ -103,11 +122,26 @@ struct SidebarView: View {
                 }
             }
             Rectangle().fill(Theme.lineMuted).frame(height: 1)
-            navRow(.settings).padding(.vertical, 4)
+            VStack(spacing: 1) { navRow(.factory); navRow(.settings) }.padding(.vertical, 4)
         }
     }
 
     // MARK: pieces
+
+    private var jumpField: some View {
+        Button { state.showCommand = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "command").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
+                Text("Jump to…").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
+                Spacer(minLength: 0)
+                Kbd(keys: "⌘K")
+            }
+            .padding(.horizontal, 10).frame(height: Theme.Control.md)
+            .background(Theme.secondary, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.border))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).help("Go to a page or run a job (⌘K)")
+    }
 
     private var filterField: some View {
         HStack(spacing: 6) {
@@ -123,6 +157,16 @@ struct SidebarView: View {
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
     }
 
+    private var repositoryHeader: some View {
+        Button { repoOpen.toggle() } label: {
+            HStack(spacing: 5) {
+                Text("REPOSITORY").font(Theme.Font.group).tracking(0.9).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(repoOpen ? 90 : 0)).foregroundStyle(Theme.faint)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 5).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
     private var divider: some View {
         Rectangle().fill(Theme.lineMuted).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8)
     }
@@ -134,10 +178,10 @@ struct SidebarView: View {
             HStack(spacing: 10) {
                 Image(systemName: s.icon).font(.system(size: 13)).frame(width: 18)
                     .foregroundStyle(selected ? Theme.text : Theme.dim)
-                Text(s.rawValue).font(.system(size: 13, weight: selected ? .semibold : .regular))
+                Text(s.rawValue).font(.system(size: 13, weight: selected ? .medium : .regular))
                     .foregroundStyle(selected ? Theme.text : Theme.dim)
                 Spacer(minLength: 0)
-                if n > 0 { Counter(n: n) }
+                if n > 0 { NavBadge(n: n, tone: s == .mission || s == .inbox ? .warn : s == .jobs ? .agent : .neutral) }
             }
             .padding(.horizontal, 8).frame(height: 32)
             .actionRow(selected: selected)
@@ -214,7 +258,11 @@ struct SidebarView: View {
 
     private func badge(_ s: Section) -> Int {
         switch s {
+        case .mission: NeedsYou.rank(state.inboxItems, risk: state.prRisks.mapValues(\.tier)).count
+        case .pipeline: state.pullRequests.count
+        case .insights, .wiki, .readiness, .factory: 0
         case .inbox: state.inboxItems.filter { $0.kind.isPullRequest }.count
+        case .jobs: RunLedger.running(state.jobRuns).count
         case .changes: state.changes.count
         case .stacks: state.stacks.filter(\.isStacked).count
         case .owners: Set(state.pullRequests.map(\.author)).count

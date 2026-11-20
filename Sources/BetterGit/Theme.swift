@@ -11,34 +11,81 @@ extension Color {
     }
 }
 
-/// Neutral graphite surfaces, hairline separators, three levels of label, and one blue accent used only for
-/// selection and the main action. Status colours are the macOS system ones and appear as small dots and text,
-/// never as filled badges. (Mac interfaces stay neutral and tint selectively: Apple HIG, "Color".)
+/// Factory UI (design-system/tokens.json). Semantic pairs as in shadcn: a surface and the text that sits on it. Near-black, borders instead of shadows,
+/// blue for what you do (`primary`), orange for what an agent is doing now (`agent`). Change a value in tokens.json first, then here.
 enum Theme {
     // surfaces
-    static let bg = Color(hex: 0x1E1E20)
-    static let panel = Color(hex: 0x252527)
-    static let raised = Color(hex: 0x323236)
-    static let inset = Color(hex: 0x171719)
-    // separators are translucent white so they sit on any surface
-    static let line = Color.white.opacity(0.10)
-    static let lineMuted = Color.white.opacity(0.055)
-    // labels: primary / secondary / tertiary
-    static let text = Color(hex: 0xF2F2F4)
-    static let dim = Color(hex: 0xA0A0A8)
-    static let faint = Color(hex: 0x74747C)
-    // accent and status (system colours)
-    static let accent = Color(hex: 0x4C9AFF)
-    static let accentEmphasis = Color(hex: 0x0A7AFF)
-    static let good = Color(hex: 0x32D74B)
-    static let goodEmphasis = Color(hex: 0x0A7AFF)       // the main action is the accent, not a second brand colour
-    static let warn = Color(hex: 0xFFB340)
-    static let bad = Color(hex: 0xFF6961)
-    static let done = Color(hex: 0xBF8CF2)
-    static let tab = Color(hex: 0xF2F2F4)                // the selected tab is marked in the text colour
-    // interaction
-    static let rowHover = Color.white.opacity(0.045)
-    static let rowSelected = Color(hex: 0x4C9AFF, opacity: 0.17)
+    static let background = Color(hex: 0x0A0A0B)
+    static let card = Color(hex: 0x111113)
+    static let popover = Color(hex: 0x151518)
+    static let secondary = Color(hex: 0x1C1C1F)
+    static let muted = Color(hex: 0x1C1C1F)
+    static let accentFill = Color(hex: 0x232327)          // `accent` in tokens.json: hover and selected rows
+    static let inset = Color(hex: 0x070708)               // wells: editors and code
+    static let sidebar = Color(hex: 0x0D0D0F)
+    // text
+    static let foreground = Color(hex: 0xFAFAFA)
+    static let mutedForeground = Color(hex: 0xA1A1AA)
+    static let faint = Color(hex: 0x6B6B75)               // tertiary text; not in tokens.json
+    // lines
+    static let border = Color.white.opacity(0.10)
+    static let borderMuted = Color.white.opacity(0.06)
+    static let borderStrong = Color.white.opacity(0.16)
+    static let input = Color.white.opacity(0.15)
+    static let ring = Color(hex: 0x71717A, opacity: 0.5)
+    // accents
+    static let primary = Color(hex: 0x2563EB)
+    static let primaryForeground = Color.white
+    static let info = Color(hex: 0x5B9DFF)
+    static let agent = Color(hex: 0xFF7A3D)
+    static let agentForeground = Color(hex: 0x1A0C05)
+    static let destructive = Color(hex: 0xD13944)
+    // status
+    static let success = Color(hex: 0x3DD68C)
+    static let warning = Color(hex: 0xF5A524)
+    static let danger = Color(hex: 0xF5606A)
+    static let done = Color(hex: 0xA78BFA)
+
+    // Names used across the app before the tokens were renamed. They point at the new tokens so nothing changes meaning.
+    static var bg: Color { background }
+    static var panel: Color { card }
+    static var raised: Color { secondary }
+    static var line: Color { border }
+    static var lineMuted: Color { borderMuted }
+    static var lineStrong: Color { borderStrong }
+    static var text: Color { foreground }
+    static var dim: Color { mutedForeground }
+    static var accent: Color { info }
+    static var accentEmphasis: Color { primary }
+    static var goodEmphasis: Color { primary }
+    static var good: Color { success }
+    static var warn: Color { warning }
+    static var bad: Color { danger }
+    static var tab: Color { foreground }
+    static var rowHover: Color { accentFill.opacity(0.7) }
+    static var rowSelected: Color { accentFill }
+    static var focus: Color { ring }
+
+    /// One base radius of 10; every other is a multiple of it (sm .6, md .8, lg 1, xl 1.4, 2xl 1.8).
+    enum Radius {
+        static let base: CGFloat = 10
+        static let sm: CGFloat = base * 0.6, md: CGFloat = base * 0.8, lg: CGFloat = base, xl: CGFloat = base * 1.4, xxl: CGFloat = base * 1.8
+        static let control = md, row = md, chip = sm, card = xl
+    }
+    /// Control heights.
+    enum Control { static let xs: CGFloat = 22, sm: CGFloat = 26, md: CGFloat = 30, lg: CGFloat = 36 }
+    /// Type scale.
+    enum Font {
+        static let display = SwiftUI.Font.system(size: 28, weight: .semibold).monospacedDigit()
+        static let title = SwiftUI.Font.system(size: 20, weight: .semibold)
+        static let headline = SwiftUI.Font.system(size: 14, weight: .semibold)
+        static let body = SwiftUI.Font.system(size: 13)
+        static let bodyStrong = SwiftUI.Font.system(size: 13, weight: .medium)
+        static let caption = SwiftUI.Font.system(size: 12)
+        static let micro = SwiftUI.Font.system(size: 11.5, weight: .medium)
+        static let mono = SwiftUI.Font.system(size: 12, design: .monospaced)
+        static let group = SwiftUI.Font.system(size: 11, weight: .medium, design: .monospaced)
+    }
 
     /// Deterministic hue. (`hashValue` is re-seeded every launch, which made avatars change colour.)
     static func hue(_ s: String) -> Double {
@@ -60,8 +107,9 @@ enum Theme {
     static func prNumber(_ n: Int) -> String { "#" + String(n) }
 }
 
-// MARK: Status text (a dot and a word; no outline, no fill)
+// MARK: Status
 
+/// Inline status: a dot and a word.
 struct Pill: View {
     let text: String
     let color: Color
@@ -71,19 +119,191 @@ struct Pill: View {
             Circle().fill(color).frame(width: 6, height: 6)
             Text(verbatim: text).lineLimit(1)
         }
-        .font(.system(size: 12))
+        .font(Theme.Font.caption)
         .foregroundStyle(Theme.dim)
         .fixedSize()
     }
 }
 
-/// A count, as plain secondary text.
+/// A state in a card or table: tinted fill, a border of the same colour, small medium-weight text.
+struct Chip: View {
+    enum Tone { case good, warn, bad, accent, agent, neutral, outline
+        var color: Color { switch self { case .good: Theme.success; case .warn: Theme.warning; case .bad: Theme.danger; case .accent: Theme.info; case .agent: Theme.agent; case .neutral: Theme.mutedForeground; case .outline: Theme.foreground } }
+    }
+    let text: String
+    var tone: Tone = .neutral
+    var dot = false
+    var body: some View {
+        HStack(spacing: 5) {
+            if dot { Circle().fill(tone.color).frame(width: 5, height: 5) }
+            Text(verbatim: text).lineLimit(1)
+        }
+        .font(Theme.Font.micro)
+        .foregroundStyle(tone.color)
+        .padding(.horizontal, 7).padding(.vertical, 2.5)
+        .background(tone == .neutral ? Theme.muted : tone == .outline ? Color.clear : tone.color.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.chip).strokeBorder(tone == .neutral ? Theme.border : tone == .outline ? Theme.input : tone.color.opacity(0.28)))
+        .fixedSize()
+    }
+}
+
+/// A count: a small rounded badge next to a title.
 struct Counter: View {
     let n: Int
     var body: some View {
         Text(verbatim: String(n))
-            .font(.system(size: 12).monospacedDigit())
-            .foregroundStyle(Theme.faint)
+            .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+            .foregroundStyle(Theme.dim)
+            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.lineMuted))
+    }
+}
+
+/// A count on a navigation row: warning when it means "needs you", agent when it counts running work, otherwise neutral.
+struct NavBadge: View {
+    let n: Int
+    var tone: Chip.Tone = .neutral
+    var body: some View {
+        let c = tone == .neutral ? Theme.mutedForeground : tone.color
+        Text(verbatim: String(n)).font(.system(size: 11.5, weight: .medium, design: .monospaced)).foregroundStyle(c)
+            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 18)
+            .background(tone == .neutral ? Theme.muted : c.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(tone == .neutral ? Theme.border : c.opacity(0.28)))
+    }
+}
+
+/// The label over a group of navigation rows: small, mono, tracked.
+struct GroupLabel: View {
+    let text: String
+    var body: some View {
+        Text(verbatim: text.uppercased()).font(Theme.Font.group).tracking(0.9).foregroundStyle(Theme.faint)
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 5).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A square bordered button that holds one symbol, for actions on a card.
+struct IconButton: View {
+    let symbol: String
+    var help: String = ""
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundStyle(hover ? Theme.text : Theme.dim)
+                .frame(width: 26, height: 26)
+                .background(hover ? Theme.raised : Color.clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.line))
+        }.buttonStyle(.plain).onHover { hover = $0 }.help(help)
+    }
+}
+
+/// A number with its label: the label small and dim, the number large with tabular figures, an optional note and trend line beneath.
+struct KPITile<Extra: View>: View {
+    let label: String
+    let value: String
+    var note: String? = nil
+    var tone: Color = Theme.text
+    var icon: String? = nil
+    @ViewBuilder var extra: Extra
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(Theme.faint) }
+                Text(label).font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(1)
+            }
+            Text(value).font(Theme.Font.display).tracking(-0.4).foregroundStyle(tone).lineLimit(1).minimumScaleFactor(0.6)
+            if let note { Text(note).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1) }
+            extra
+        }
+        .padding(16).frame(maxWidth: .infinity, minHeight: 112, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
+    }
+}
+extension KPITile where Extra == EmptyView {
+    init(label: String, value: String, note: String? = nil, tone: Color = Theme.text, icon: String? = nil) {
+        self.init(label: label, value: value, note: note, tone: tone, icon: icon) { EmptyView() }
+    }
+}
+
+/// How long ago, in the shortest honest form: "now", "5m", "3h", "2d".
+enum Ago {
+    static func short(_ d: Date, now: Date = .now) -> String {
+        let s = Int(now.timeIntervalSince(d))
+        if s < 45 { return "now" }
+        if s < 3600 { return "\(max(1, s / 60))m" }
+        if s < 86_400 { return "\(s / 3600)h" }
+        return "\(s / 86_400)d"
+    }
+}
+
+/// Measures the width a view is given, so a page can switch between a side-by-side and a stacked layout.
+private struct WidthKey: PreferenceKey { static let defaultValue: CGFloat = 0; static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) } }
+extension View {
+    func measuredWidth(_ width: Binding<CGFloat>) -> some View {
+        background(GeometryReader { g in Color.clear.preference(key: WidthKey.self, value: g.size.width) })
+            .onPreferenceChange(WidthKey.self) { width.wrappedValue = $0 }
+    }
+}
+
+/// Two panes side by side when there is room, stacked when there isn't. `side` is the fixed width of the second pane when side by side.
+struct Adaptive<A: View, B: View>: View {
+    let width: CGFloat
+    var breakpoint: CGFloat = 860
+    var side: CGFloat? = nil
+    var spacing: CGFloat = 16
+    @ViewBuilder let first: A
+    @ViewBuilder let second: B
+    private var wide: Bool { width == 0 || width >= breakpoint }
+    var body: some View {
+        if wide {
+            HStack(alignment: .top, spacing: spacing) {
+                first
+                if let side { second.frame(width: side) } else { second }
+            }
+        } else {
+            VStack(spacing: spacing) { first; second }
+        }
+    }
+}
+
+/// A thin horizontal meter, for budgets and progress.
+struct ThinBar: View {
+    let value: Double          // 0...1
+    var tone: Color = Theme.accent
+    var height: CGFloat = 4
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.raised)
+                Capsule().fill(tone).frame(width: max(height, g.size.width * min(max(value, 0), 1)))
+            }
+        }.frame(height: height)
+    }
+}
+
+/// Bars drawn as columns of dots: filled dots up to the value, faint dots above. Reads as a measurement rather than a decoration.
+struct DotMatrix: View {
+    let values: [Double]
+    var tone: Color = Theme.accent
+    var rows = 9
+    var dot: CGFloat = 7
+    var body: some View {
+        Canvas { ctx, size in
+            let peak = max(values.max() ?? 1, 0.0001)
+            let n = max(values.count, 1)
+            let colW = size.width / CGFloat(n), rowH = size.height / CGFloat(rows)
+            let d = min(dot, colW * 0.62, rowH * 0.8)
+            for (i, v) in values.enumerated() {
+                let filled = v <= 0 ? 0 : max(1, Int((v / peak * Double(rows)).rounded()))
+                for r in 0..<rows {
+                    let on = r < filled
+                    let rect = CGRect(x: CGFloat(i) * colW + (colW - d) / 2, y: size.height - CGFloat(r + 1) * rowH + (rowH - d) / 2, width: d, height: d)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: d * 0.28), with: .color(on ? tone : Color.white.opacity(0.06)))
+                }
+            }
+        }
     }
 }
 
@@ -152,35 +372,92 @@ struct HoverLink: View {
 
 // MARK: Buttons
 
+/// Buttons (Factory UI "Button"): seven variants, five sizes. `primary`, `accent` and `danger` are the older spellings of default and destructive.
 struct PrimerButtonStyle: ButtonStyle {
-    var primary = false     // green, for the main action
-    var accent = false      // blue, for confirmations
-    var danger = false      // red, for destructive actions
-    func makeBody(configuration: Configuration) -> some View {
-        PrimerButtonBody(configuration: configuration, primary: primary, accent: accent, danger: danger)
+    enum Variant { case secondary, `default`, outline, ghost, destructive, agent, link }
+    enum Size { case xs, sm, md, lg, icon }
+    var variant: Variant = .secondary
+    var size: Size = .md
+    init(primary: Bool = false, accent: Bool = false, danger: Bool = false, variant: Variant? = nil, size: Size = .md) {
+        self.variant = variant ?? (danger ? .destructive : (primary || accent) ? .default : .secondary)
+        self.size = size
     }
+    func makeBody(configuration: Configuration) -> some View { FButtonBody(configuration: configuration, variant: variant, size: size) }
 }
 
-private struct PrimerButtonBody: View {
+private struct FButtonBody: View {
     let configuration: ButtonStyle.Configuration
-    let primary: Bool
-    let accent: Bool
-    let danger: Bool
+    let variant: PrimerButtonStyle.Variant
+    let size: PrimerButtonStyle.Size
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.isFocused) private var focused
+    @State private var hover = false
+
+    private var height: CGFloat { switch size { case .xs: Theme.Control.xs; case .sm: Theme.Control.sm; case .md, .icon: Theme.Control.md; case .lg: Theme.Control.lg } }
+    private var radius: CGFloat { size == .xs ? Theme.Radius.sm : Theme.Radius.md }
 
     var body: some View {
         let pressed = configuration.isPressed
-        let filled = primary || accent || danger
-        let fill: Color = danger ? (pressed ? Color(hex: 0xF85149) : Color(hex: 0xDA3633)) : primary ? (pressed ? Color(hex: 0x2F8CFF) : Theme.goodEmphasis)
-            : accent ? (pressed ? Color(hex: 0x388BFD) : Theme.accentEmphasis)
-            : (pressed ? Color(hex: 0x3D3D42) : Theme.raised)
+        let (fill, fg, stroke) = colors(pressed: pressed)
         configuration.label
-            .font(.system(size: 13))
-            .foregroundStyle(filled ? Color.white : Theme.text)
-            .padding(.horizontal, 12).frame(height: 28)
-            .background(fill, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.white.opacity(filled ? 0.0 : 0.10)))
-            .opacity(enabled ? 1 : 0.5)
+            .font(.system(size: size == .xs ? 12 : 13, weight: variant == .secondary || variant == .ghost || variant == .outline ? .regular : .medium))
+            .foregroundStyle(fg)
+            .padding(.horizontal, variant == .link ? 0 : size == .icon ? 0 : size == .xs ? 8 : size == .sm ? 10 : size == .lg ? 16 : 12)
+            .frame(width: size == .icon ? height : nil, height: variant == .link ? nil : height)
+            .background(fill, in: RoundedRectangle(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(stroke))
+            .overlay(RoundedRectangle(cornerRadius: radius + 3).strokeBorder(focused ? Theme.ring : .clear, lineWidth: 3).padding(-3))
+            .underline(variant == .link && hover)
+            .opacity(enabled ? 1 : 0.45)
+            .onHover { hover = $0 }
+    }
+
+    private func colors(pressed: Bool) -> (Color, Color, Color) {
+        switch variant {
+        case .default: (pressed ? Color(hex: 0x1D4FC4) : hover ? Color(hex: 0x3170F0) : Theme.primary, Theme.primaryForeground, Color.white.opacity(0.14))
+        case .destructive: (pressed ? Color(hex: 0xB82F39) : hover ? Color(hex: 0xDE4651) : Theme.destructive, .white, Color.white.opacity(0.12))
+        case .agent: (pressed ? Color(hex: 0xE5662B) : hover ? Color(hex: 0xFF8B55) : Theme.agent, Theme.agentForeground, Color.white.opacity(0.12))
+        case .secondary: (pressed ? Theme.secondary.opacity(0.7) : hover ? Theme.accentFill : Theme.secondary, Theme.foreground, Theme.border)
+        case .outline: (pressed || hover ? Theme.accentFill : .clear, Theme.foreground, Theme.input)
+        case .ghost: (pressed || hover ? Theme.accentFill : .clear, Theme.foreground, .clear)
+        case .link: (.clear, Theme.info, .clear)
+        }
+    }
+}
+
+extension ButtonStyle where Self == PrimerButtonStyle {
+    static func factory(_ variant: PrimerButtonStyle.Variant, size: PrimerButtonStyle.Size = .md) -> PrimerButtonStyle { PrimerButtonStyle(variant: variant, size: size) }
+}
+
+/// A keyboard shortcut: 11px mono in a small bordered cap.
+struct Kbd: View {
+    let keys: String
+    var body: some View {
+        Text(verbatim: keys).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(Theme.mutedForeground)
+            .padding(.horizontal, 5).padding(.vertical, 3)
+            .background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(Theme.border))
+    }
+}
+
+/// Segmented tabs (shadcn Tabs default): a muted track with a raised pill under the active option.
+struct SegmentedTabs<T: Hashable>: View {
+    let items: [(value: T, title: String)]
+    @Binding var selection: T
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let on = item.value == selection
+                Button { selection = item.value } label: {
+                    Text(item.title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
+                        .padding(.horizontal, 12).frame(height: 24)
+                        .background(on ? Theme.background : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md - 2))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md - 2).strokeBorder(on ? Theme.border : .clear))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(3).background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
     }
 }
 
@@ -246,19 +523,20 @@ struct UnderlineTabs<T: Hashable>: View {
 
 struct ActionRowStyle: ViewModifier {
     var selected = false
-    var radius: CGFloat = 7
+    var radius: CGFloat = Theme.Radius.row
     @State private var hover = false
 
     func body(content: Content) -> some View {
         content
             .background(selected ? Theme.rowSelected : (hover ? Theme.rowHover : .clear),
                         in: RoundedRectangle(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(selected ? Theme.line : .clear))
             .onHover { hover = $0 }
     }
 }
 
 extension View {
-    func actionRow(selected: Bool = false, radius: CGFloat = 7) -> some View {
+    func actionRow(selected: Bool = false, radius: CGFloat = Theme.Radius.row) -> some View {
         modifier(ActionRowStyle(selected: selected, radius: radius))
     }
 }

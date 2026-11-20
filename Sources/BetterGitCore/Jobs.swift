@@ -5,38 +5,63 @@ import Foundation
 // show-me skill it credits. Every job is read-only: the agent can read and search the repository, and run read-only git commands.
 
 public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
-    case reviewPR, visualizePR, writeDescription, improveArchitecture
+    case reviewPR, visualizePR, writeDescription, improveArchitecture, implement, fixCI, wiki
+    /// A job someone wrote, kept as a file in `.factory/tasks/`. Its name, scope and tools come from the run, not from the kind.
+    case custom
+    /// The background risk scan of a PR. It has its own path and is recorded in the ledger; it isn't offered as a job to start.
+    case riskScan
     public var id: String { rawValue }
 
     public enum Scope: Sendable { case pullRequest, repository }
     public enum Output: String, Codable, Sendable { case markdown, html }
 
+    /// The jobs a person can start.
+    public static var listed: [JobKind] { allCases.filter { $0 != .riskScan && $0 != .wiki && $0 != .custom } }
+
     public var title: String {
         switch self {
+        case .riskScan: "Risk scan"
         case .reviewPR: "Review PR"
         case .visualizePR: "Visualize PR"
         case .writeDescription: "Write PR description"
         case .improveArchitecture: "Improve codebase architecture"
+        case .implement: "Implement"
+        case .fixCI: "Fix CI"
+        case .wiki: "Wiki"
+        case .custom: "Custom job"
         }
     }
     public var summary: String {
         switch self {
+        case .riskScan: "An agent reads the diff and says how risky merging is."
         case .reviewPR: "Two fresh reviews of the diff: does it follow the repo's documented standards, and does it match the issue or spec it came from."
         case .visualizePR: "A single HTML page: what changed as a diagram, before and after, merge danger, blast radius and where to read first."
         case .writeDescription: "A PR body from the diff: a summary as a diagram or tree, evidence, and how dangerous the merge is."
         case .improveArchitecture: "Scans recently changed code for shallow modules and shows the deepening candidates as a visual report."
+        case .implement: "Plans a change, waits for your approval, then writes it in its own worktree and commits. Nothing is pushed."
+        case .fixCI: "Reads the failing checks of a PR, fixes the cause in a worktree on its branch and commits. Nothing is pushed."
+        case .wiki: "Writes the architecture, glossary and package pages from the code, for people and for agents to read."
+        case .custom: "A job defined in .factory/tasks/."
         }
     }
     public var icon: String {
         switch self {
+        case .riskScan: "shield.lefthalf.filled"
         case .reviewPR: "checklist"
         case .visualizePR: "rectangle.3.group"
         case .writeDescription: "text.alignleft"
         case .improveArchitecture: "building.columns"
+        case .implement: "hammer"
+        case .fixCI: "wrench.and.screwdriver"
+        case .wiki: "books.vertical"
+        case .custom: "slider.horizontal.3"
         }
     }
-    public var scope: Scope { self == .improveArchitecture ? .repository : .pullRequest }
+    public var scope: Scope { [.improveArchitecture, .implement, .wiki].contains(self) ? .repository : .pullRequest }
+    /// Writes files, so it runs in its own worktree and never in the main checkout.
+    public var writes: Bool { self == .implement || self == .fixCI }
     public var output: Output { self == .visualizePR || self == .improveArchitecture ? .html : .markdown }
+    public var isPR: Bool { scope == .pullRequest }
     /// Reports and visuals are long; the others are short.
     public var maxOutputTokens: Int { output == .html ? 32000 : 16384 }
 }
@@ -56,6 +81,8 @@ public struct JobContext: Sendable {
     public var repoName = ""
     /// The numbers behind a PR visual, computed by the app. The agent explains them; it does not make them up.
     public var report: PRReportFacts?
+    public var failing: [String] = []           // names of the failing checks, for Fix CI
+    public var task = ""                        // what to build, for Implement
     public init() {}
 }
 
@@ -65,7 +92,10 @@ public enum JobPrompts {
     Divergent Change; Speculative Generality; Message Chains; Middle Man; Refused Bequest.
     """
 
-    public struct Prompt: Sendable { public let instructions: String; public let stdin: String }
+    public struct Prompt: Sendable {
+        public let instructions: String; public let stdin: String
+        public init(instructions: String, stdin: String) { self.instructions = instructions; self.stdin = stdin }
+    }
 
     static func header(_ c: JobContext) -> String {
         var s = "PR #\(c.number.map(String.init) ?? "?"): \(c.title)\nInto \(c.base) from \(c.head)\n"
@@ -317,7 +347,7 @@ public struct PRSummary: Codable, Sendable, Hashable {
 }
 
 public struct JobRun: Identifiable, Codable, Sendable, Hashable {
-    public enum Status: String, Codable, Sendable { case running, done, failed }
+    public enum Status: String, Codable, Sendable { case running, done, failed, queued, awaitingApproval }
     public struct Post: Codable, Sendable, Hashable { public var kind: String; public var url: String?; public var at: Date
         public init(kind: String, url: String?, at: Date = .now) { self.kind = kind; self.url = url; self.at = at } }
 
@@ -335,8 +365,12 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
     public var posts: [Post] = []
     public var events: [JobEvent] = []
     public var pr: PRSummary?
+    public var task: String?                // what to build, for Implement
+    public var branch: String?              // the branch a write job committed to
+    public var worktree: String?
+    public var custom: CustomJobInfo?       // for a custom job: what it was called and what it could do when it ran
 
-    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr }
+    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, custom }
 
     /// Runs saved by an older version, without a conversation or posts, still load.
     public init(from d: Decoder) throws {
@@ -350,6 +384,8 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
         posts = (try? c.decodeIfPresent([Post].self, forKey: .posts)) ?? []
         events = (try? c.decodeIfPresent([JobEvent].self, forKey: .events)) ?? []
         pr = try? c.decodeIfPresent(PRSummary.self, forKey: .pr)
+        task = try? c.decodeIfPresent(String.self, forKey: .task); branch = try? c.decodeIfPresent(String.self, forKey: .branch); worktree = try? c.decodeIfPresent(String.self, forKey: .worktree)
+        custom = try? c.decodeIfPresent(CustomJobInfo.self, forKey: .custom)
     }
 
     public init(kind: JobKind, prNumber: Int?, title: String) {
@@ -357,6 +393,15 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
         startedAt = .now; status = .running
     }
     public var isHTML: Bool { kind.output == .html }
+    public var label: String { custom?.name ?? kind.title }
+    public var icon: String { custom?.icon ?? kind.icon }
+    public var writes: Bool { custom?.canEdit ?? kind.writes }
+    public var isPRScope: Bool { custom.map { $0.scope == JobTemplate.Scope.pullRequest.rawValue } ?? (kind.scope == .pullRequest) }
+}
+
+public struct CustomJobInfo: Codable, Sendable, Hashable {
+    public var templateID: String, name: String, icon: String, scope: String, canEdit: Bool
+    public init(_ t: JobTemplate) { templateID = t.id; name = t.name; icon = t.icon; scope = t.scope.rawValue; canEdit = t.canEdit }
 }
 
 /// Runs are kept as one JSON file per repository, newest first, so a result can be reopened later and nothing is run twice by accident.
@@ -374,7 +419,7 @@ public enum JobStore {
         // A run that was in flight when the app quit can never finish.
         return ((try? dec.decode([JobRun].self, from: data)) ?? []).map { r in
             var r = r
-            if r.status == .running { r.status = .failed; r.error = "The app closed before this finished."; r.finishedAt = r.finishedAt ?? .now }
+            if r.status == .running || r.status == .queued { r.status = .failed; r.error = "The app closed before this finished."; r.finishedAt = r.finishedAt ?? .now }
             return r
         }
     }
@@ -396,16 +441,18 @@ public enum JobRunner {
     /// happens, and returns its final text. User-level Claude settings (hooks, plugins) are left out so they can't change the answer;
     /// the repository's own settings and CLAUDE.md still apply.
     public static func run(_ prompt: JobPrompts.Prompt, kind: JobKind, repo: URL, provider: ScanProvider, budgetUSD: Double, timeout: TimeInterval = 900,
-                           lane: String? = nil, onEvent: @escaping @Sendable (JobEvent) -> Void = { _ in }) async throws -> Result {
+                           lane: String? = nil, cwd: URL? = nil, write: Bool = false, onEvent: @escaping @Sendable (JobEvent) -> Void = { _ in }) async throws -> Result {
         guard provider.ready else { throw AgentScanError.noKey }
         var env = provider.environment
         if provider.kind == .endpoint { env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = String(kind.maxOutputTokens) }
         let gitReadOnly = ["Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git ls-files:*)", "Bash(git blame:*)", "Bash(git shortlog:*)"]
-        let args = ["-p", prompt.instructions, "--output-format", "stream-json", "--verbose", "--tools", "Read,Grep,Glob,Bash",
-                    "--allowedTools"] + gitReadOnly + ["--setting-sources", "project,local", "--no-session-persistence", "--disable-slash-commands",
+        let editing = ["Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)", "Bash(git restore:*)", "Bash(swift build:*)", "Bash(swift test:*)", "Bash(cargo:*)", "Bash(npm test:*)",
+                       "Bash(npm run:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(make:*)", "Bash(go test:*)", "Bash(pytest:*)", "Bash(python -m pytest:*)", "Bash(gh run view:*)", "Bash(gh pr checks:*)"]
+        let args = ["-p", prompt.instructions, "--output-format", "stream-json", "--verbose", "--tools", write ? "Read,Grep,Glob,Edit,Write,Bash" : "Read,Grep,Glob,Bash",
+                    "--allowedTools"] + gitReadOnly + (write ? editing + ["Edit", "Write"] : []) + ["--setting-sources", "project,local", "--no-session-persistence", "--disable-slash-commands",
                     "--model", provider.modelFlag, "--max-budget-usd", String(format: "%.2f", budgetUSD)]
         let box = FinalBox()
-        let out = await Shell.stream("claude", args, cwd: repo, stdin: prompt.stdin.isEmpty ? nil : prompt.stdin, timeout: timeout, env: env) { line in
+        let out = await Shell.stream("claude", args, cwd: cwd ?? repo, stdin: prompt.stdin.isEmpty ? nil : prompt.stdin, timeout: timeout, env: env) { line in
             if let f = JobStream.final(fromLine: line) { box.set(f); return }
             for e in JobStream.events(fromLine: line, lane: lane) { onEvent(e) }
         }
@@ -451,6 +498,14 @@ public enum JobRunner {
             var html = PRReportRenderer.html(facts: facts, insights: insights)
             if insights == nil { html = html.replacingOccurrences(of: "</header>", with: "<p class=\"purpose\">The agent's explanation couldn't be read, so this page shows only what was computed. Run the job again for the full version.</p></header>") }
             return (html, r.model, r.cost ?? 0)
+        case .riskScan:
+            throw AgentScanError.failed("Risk scans run in the background, not as a job.")
+        case .implement, .fixCI, .custom:
+            throw AgentScanError.failed("This job runs through its own steps.")
+        case .wiki:
+            let r = try await run(JobPrompts.wiki(repoName: repoName), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
+            let pages = try WikiPages.parse(r.text)
+            return (WikiPages.encode(pages), r.model, r.cost ?? 0)
         case .improveArchitecture:
             let r = try await run(JobPrompts.architecture(repoName: repoName), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
             let insights = try ArchitectureInsights.parse(r.text)

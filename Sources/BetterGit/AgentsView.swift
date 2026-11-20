@@ -335,7 +335,7 @@ struct AgentsView: View {
 
     @ViewBuilder private func prCell(_ e: FleetEntry) -> some View {
         if let pr = state.openPR(for: e) {
-            HoverLink(text: Theme.prNumber(pr.number), url: pr.url, font: .system(size: 12.5, design: .monospaced), color: statusColor(pr))
+            Button { state.openPR(pr.number) } label: { Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(statusColor(pr)) }.buttonStyle(.plain).help("Open this pull request")
         } else if let n = e.prLanded {
             HStack(spacing: 4) {
                 HoverLink(text: Theme.prNumber(n), url: state.prURL(n), font: .system(size: 12.5, design: .monospaced), color: Theme.done)

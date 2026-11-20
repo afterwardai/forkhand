@@ -8,22 +8,25 @@ import BetterGitCore
 struct RunJobMenu: View {
     @Environment(AppState.self) private var state
     let pr: PullRequest
+    var drawer: UUID? = nil
     var after: (() -> Void)? = nil
 
     var body: some View {
         Menu {
-            ForEach(JobKind.allCases.filter { $0.scope == .pullRequest }) { kind in
-                Button { start(kind) } label: { Label(kind.title, systemImage: kind.icon) }
+            ForEach(state.jobChoices(pullRequest: true)) { c in
+                Button { start(c) } label: { Label(c.title, systemImage: c.icon) }
             }
+            Divider()
+            Button("Customize jobs…") { state.showJobEditor = true }
         } label: { Label("Run job", systemImage: "wand.and.stars") }
         .menuStyle(.borderlessButton).fixedSize()
         .help("Review it, draw it, or write its description with an agent")
     }
 
-    private func start(_ kind: JobKind) {
-        state.runJob(kind, pr: pr)
+    private func start(_ choice: JobChoice) {
+        let id = state.run(choice, pr: pr)
         after?()
-        state.section = .jobs
+        if let drawer, let id { state.openRun(id, from: drawer) } else { state.section = .jobs }
     }
 }
 
@@ -32,6 +35,21 @@ struct RunJobMenu: View {
 struct JobsView: View {
     @Environment(AppState.self) private var state
     @State private var pickedPR: Int?
+    @State private var filter: RunFilter = .all
+    @State private var taskText = ""
+
+    enum RunFilter: String, CaseIterable, Identifiable {
+        case all = "All", running = "Running", needsYou = "Needs you", failed = "Failed"
+        var id: String { rawValue }
+        func matches(_ r: JobRun) -> Bool {
+            switch self {
+            case .all: true
+            case .running: r.status == .running || r.status == .queued
+            case .needsYou: r.status == .awaitingApproval || (r.status == .failed && r.posts.isEmpty && r.error != nil && r.kind != .riskScan)
+            case .failed: r.status == .failed
+            }
+        }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -48,16 +66,21 @@ struct JobsView: View {
     private var list: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Jobs").font(.system(size: 20, weight: .semibold))
+                Text("Runs").font(.system(size: 20, weight: .semibold))
                 Spacer()
                 if state.selectedJobID != nil { Button { state.selectedJobID = nil } label: { Label("New", systemImage: "plus") }.buttonStyle(PrimerButtonStyle()) }
             }.padding(.horizontal, 16).frame(height: 56)
+            SegmentedTabs(items: RunFilter.allCases.map { ($0, $0.rawValue) }, selection: $filter).padding(.horizontal, 14).padding(.vertical, 8)
             Rectangle().fill(Theme.line).frame(height: 1)
+            let shown = state.jobRuns.filter { filter.matches($0) }
             if state.jobRuns.isEmpty {
                 Text("Nothing run yet.").font(.system(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
+            } else if shown.isEmpty {
+                Text("No runs match.").font(.system(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                Spacer()
             } else {
-                SnapScroll(spacing: 0) { ForEach(state.jobRuns) { runRow($0) } }
+                SnapScroll(spacing: 0) { ForEach(shown) { runRow($0) } }
             }
         }.background(Theme.panel)
     }
@@ -66,7 +89,7 @@ struct JobsView: View {
         let selected = state.selectedJobID == r.id
         return Button { state.selectedJobID = r.id } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: r.kind.icon).font(.system(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2)
+                Image(systemName: r.icon).font(.system(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: r.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     if let pr = state.prSummary(for: r) {
@@ -74,9 +97,11 @@ struct JobsView: View {
                     }
                     HStack(spacing: 6) {
                         switch r.status {
-                        case .running: ProgressView().controlSize(.mini); Text("Running…")
-                        case .done: Circle().fill(Theme.good).frame(width: 6, height: 6); Text("Done")
-                        case .failed: Circle().fill(Theme.bad).frame(width: 6, height: 6); Text("Failed")
+                        case .running: Chip(text: "Running", tone: .agent, dot: true)
+                        case .done: Chip(text: "Done", tone: .good)
+                        case .failed: Chip(text: "Failed", tone: .bad)
+                        case .queued: Chip(text: "Queued", tone: .neutral)
+                        case .awaitingApproval: Chip(text: "Needs approval", tone: .warn, dot: true)
                         }
                         Text(verbatim: r.startedAt.formatted(.relative(presentation: .named)))
                         if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
@@ -100,10 +125,20 @@ struct JobsView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Run a job").font(.system(size: 20, weight: .semibold))
-                    Text("An agent reads the repository and does one defined piece of work. Every job is read-only; nothing reaches GitHub until you post it.")
+                    Text("An agent reads the repository and does one defined piece of work. Nothing reaches GitHub until you post it.")
                         .font(.system(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(JobKind.allCases) { kind in card(kind) }
+                ForEach(JobKind.listed) { kind in card(.builtin(kind)) }
+                HStack {
+                    Text("Your jobs").font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    Button { state.showJobEditor = true } label: { Label("Create or edit jobs", systemImage: "slider.horizontal.3") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+                }.padding(.top, 8)
+                if state.customJobs.isEmpty {
+                    Text("Start from a template (security audit, release notes, write tests…) or write your own. They are saved in .factory/tasks/ so the team shares them.")
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(state.customJobs) { t in card(.custom(t)) }
                 if !state.scanProvider.ready {
                     Label("Add an API key in Settings to run jobs.", systemImage: "exclamationmark.triangle.fill").font(.system(size: 12.5)).foregroundStyle(Theme.warn)
                 }
@@ -111,24 +146,29 @@ struct JobsView: View {
         }
     }
 
-    private func card(_ kind: JobKind) -> some View {
-        Box {
+    private func card(_ choice: JobChoice) -> some View {
+        let kind: JobKind = { if case .builtin(let k) = choice { return k }; return .custom }()
+        return Box {
             HStack(alignment: .top, spacing: 14) {
-                Image(systemName: kind.icon).font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2)
+                Image(systemName: choice.icon).font(.system(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
-                        Text(kind.title).font(.system(size: 14, weight: .semibold))
-                        Text(kind.output == .html ? "visual report" : "markdown").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
+                        Text(choice.title).font(.system(size: 14, weight: .semibold))
+                        Text(kind.output == .html ? "visual report" : choice.writes ? "edits in a worktree" : "markdown").font(.system(size: 11.5)).foregroundStyle(Theme.faint)
                     }
-                    Text(kind.summary).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    Text(choice.summary).font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
-                        if kind.scope == .repository {
-                            Button { state.runJob(kind, pr: nil) } label: { Label("Run on \(state.repoDisplayName)", systemImage: "play.fill") }
+                        if kind == .implement {
+                            TextField("What should it build or change?", text: $taskText, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...3)
+                            Button { state.runJob(kind, pr: nil, task: taskText); taskText = "" } label: { Label("Plan it", systemImage: "play.fill") }
+                                .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!state.scanProvider.ready || taskText.trimmingCharacters(in: .whitespaces).isEmpty)
+                        } else if !choice.isPR {
+                            Button { state.run(choice, pr: nil) } label: { Label("Run on \(state.repoDisplayName)", systemImage: "play.fill") }
                                 .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!state.scanProvider.ready)
                         } else {
                             Menu {
                                 ForEach(state.pullRequests.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }.prefix(40)) { pr in
-                                    Button("#\(pr.number)  \(pr.title.prefix(60))") { state.runJob(kind, pr: pr) }
+                                    Button("#\(pr.number)  \(pr.title.prefix(60))") { state.run(choice, pr: pr) }
                                 }
                             } label: { Label("Run on a PR…", systemImage: "play.fill") }
                                 .menuStyle(.borderlessButton).fixedSize().disabled(!state.scanProvider.ready || state.pullRequests.isEmpty)
@@ -148,23 +188,31 @@ struct JobResultView: View {
     @State private var showPreviewPost = false
     @State private var showTextPost = false
     @State private var copied = false
-    @State private var showConversation = Snapshot.view == "jobsfx-live"
+    enum Tab: Hashable { case result, conversation, replay }
+    @State private var tab: Tab = Snapshot.view == "jobsfx-live" ? .conversation : .result
 
     var body: some View {
         let live = state.jobRun(run.id) ?? run
         VStack(spacing: 0) {
             header(live)
             if live.status != .running && !live.events.isEmpty {
-                Picker("", selection: $showConversation) {
-                    Text(live.status == .failed ? "Error" : "Result").tag(false)
-                    Text("Conversation · \(live.events.count)").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 300).padding(.vertical, 8)
+                SegmentedTabs(items: [(Tab.result, live.status == .failed ? "Error" : "Result"), (Tab.conversation, "Conversation · \(live.events.count)"), (Tab.replay, "Replay")], selection: $tab).padding(.vertical, 8)
             }
+            metaStrip(live)
             Rectangle().fill(Theme.line).frame(height: 1)
-            if live.status == .running || showConversation { JobConversationView(run: live) }
+            if live.status == .running || tab == .conversation { JobConversationView(run: live) }
+            else if tab == .replay && !live.events.isEmpty { ReplayView(run: live) }
             else {
             switch live.status {
             case .running: EmptyView()
+            case .queued:
+                VStack(spacing: 12) {
+                    Image(systemName: "clock").font(.system(size: 24)).foregroundStyle(Theme.dim)
+                    Text("Every agent slot is busy. This starts when one is free.").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                    Button("Cancel") { state.cancelQueued(live.id) }.buttonStyle(PrimerButtonStyle())
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .awaitingApproval:
+                PlanApprovalView(run: live)
             case .failed:
                 VStack(spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 24)).foregroundStyle(Theme.warn)
@@ -182,6 +230,28 @@ struct JobResultView: View {
         }
         .sheet(isPresented: $showPreviewPost) { PostPreviewSheet(run: live) }
         .sheet(isPresented: $showTextPost) { PostTextSheet(run: live) }
+    }
+
+    /// What this run was given and what it has used, in one line each.
+    private func metaStrip(_ r: JobRun) -> some View {
+        let budget = state.factoryHasBudgets ? state.factory.perRunUSD : nil
+        let end = r.finishedAt ?? .now
+        let lanes = Set(r.events.compactMap(\.lane)).sorted()
+        return HStack(alignment: .top, spacing: 28) {
+            meta("Agents", lanes.isEmpty ? "One agent" : lanes.joined(separator: " and ") + ", in parallel")
+            if let m = r.model { meta("Model", m.replacingOccurrences(of: "claude-", with: "")) }
+            meta("Cost", (r.costUSD.map { String(format: "$%.2f", $0) } ?? "–") + (budget.map { String(format: " of $%.2f budget", $0) } ?? ""))
+            meta("Time", ReplayClock.format(end.timeIntervalSince(r.startedAt)))
+            meta("Tools", r.writes ? "Read, search, edit, run checks" : "Read and search only")
+            if let b = r.branch { meta("Branch", b) }
+            Spacer(minLength: 0)
+        }.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.inset)
+    }
+    private func meta(_ k: String, _ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(k).font(.system(size: 11)).foregroundStyle(Theme.faint)
+            Text(verbatim: v).font(.system(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
+        }
     }
 
     private func header(_ r: JobRun) -> some View {
@@ -240,7 +310,7 @@ struct JobResultView: View {
     private func pullRequest(for r: JobRun) -> PullRequest? { r.prNumber.flatMap { n in state.pullRequests.first { $0.number == n } } }
 
     private func rerunButton(_ r: JobRun) -> some View {
-        let missing = r.kind.scope == .pullRequest && pullRequest(for: r) == nil
+        let missing = r.isPRScope && pullRequest(for: r) == nil
         return Button { rerun(r) } label: { Label("Run again", systemImage: "arrow.clockwise") }
             .buttonStyle(PrimerButtonStyle()).disabled(missing || !state.scanProvider.ready)
             .help(missing ? "This pull request isn't open any more" : !state.scanProvider.ready ? "Add an API key in Settings first"
@@ -251,7 +321,7 @@ struct JobResultView: View {
     private func rerun(_ r: JobRun) {
         let pr = pullRequest(for: r)
         if r.status == .failed { state.deleteRun(r.id) }
-        state.runJob(r.kind, pr: pr)
+        state.rerun(r, pr: pr)
     }
 
     private func open(_ r: JobRun) {
@@ -431,14 +501,17 @@ struct MarkdownView: View {
 /// and what comes back. For a review, the two agents are told apart by a label.
 struct JobConversationView: View {
     let run: JobRun
+    /// For replay: show only what had happened this many seconds into the run.
+    var upTo: TimeInterval? = nil
     @State private var expanded: Set<String> = []
 
+    private var events: [JobEvent] { upTo.map { t in run.events.filter { $0.at.timeIntervalSince(run.startedAt) <= t } } ?? run.events }
     private var lanes: [String] { Array(Set(run.events.compactMap(\.lane))).sorted() }
 
     var body: some View {
         VStack(spacing: 0) {
             if run.status == .running { liveBar }
-            if run.events.isEmpty {
+            if events.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView()
                     Text("Starting the agent…").foregroundStyle(Theme.dim)
@@ -449,13 +522,15 @@ struct JobConversationView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView { LazyVStack(alignment: .leading, spacing: 0) { rows }.padding(.vertical, 8) }
-                        .onChange(of: run.events.count) { _, _ in
-                            if run.status == .running, let last = run.events.last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) } }
+                        .onChange(of: events.count) { _, _ in
+                            if run.status == .running || upTo != nil, let last = events.last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) } }
                         }
                 }
             }
         }
     }
+
+    static func clock(_ t: TimeInterval) -> String { String(format: "%d:%02d", Int(max(t, 0)) / 60, Int(max(t, 0)) % 60) }
 
     private var liveBar: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -473,7 +548,7 @@ struct JobConversationView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        ForEach(run.events) { e in row(e).id(e.id) }
+        ForEach(events) { e in row(e).id(e.id) }
     }
 
     @ViewBuilder private func row(_ e: JobEvent) -> some View {
@@ -483,7 +558,7 @@ struct JobConversationView: View {
                 HStack(spacing: 6) {
                     if lanes.count > 1, let lane = e.lane { Text(verbatim: lane).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.accent) }
                     if e.kind == .tool { Text(verbatim: e.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim) }
-                    Text(verbatim: e.at.formatted(date: .omitted, time: .standard)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.faint)
+                    Text(verbatim: upTo == nil ? e.at.formatted(date: .omitted, time: .standard) : Self.clock(e.at.timeIntervalSince(run.startedAt))).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.faint)
                 }
                 switch e.kind {
                 case .started:
@@ -529,5 +604,58 @@ struct JobConversationView: View {
                 .foregroundStyle(Theme.dim)
         case .toolResult: Image(systemName: "arrow.turn.down.right").foregroundStyle(e.isError ? Theme.bad : Theme.faint)
         }
+    }
+}
+
+
+enum ReplayClock { static func format(_ t: TimeInterval) -> String { String(format: "%d:%02d", Int(max(t, 0)) / 60, Int(max(t, 0)) % 60) } }
+
+// MARK: Replay
+
+/// Scrubs through a finished run: drag the slider and the conversation shows what had happened by then.
+struct ReplayView: View {
+    let run: JobRun
+    @State private var t: Double = 0
+    private var length: Double { max(1, (run.events.last?.at ?? run.finishedAt ?? .now).timeIntervalSince(run.startedAt)) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(ReplayClock.format(t)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 40, alignment: .trailing)
+                Slider(value: $t, in: 0...length)
+                Text(ReplayClock.format(length)).font(.system(size: 12).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 40, alignment: .leading)
+            }.padding(.horizontal, 16).frame(height: 40).background(Theme.panel)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            JobConversationView(run: run, upTo: t)
+        }
+        .onAppear { t = length }
+    }
+}
+
+// MARK: Plan approval
+
+/// The agent's plan, ready for a decision. Nothing is written until it is approved; the plan can be edited first.
+struct PlanApprovalView: View {
+    @Environment(AppState.self) private var state
+    let run: JobRun
+    @State private var plan = ""
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.warn)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Approve the plan").font(.system(size: 13.5, weight: .semibold))
+                    Text("No code is written until you approve. Edit the plan if it needs changing; the agent will follow your version.").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                }
+                Spacer()
+                Button("Decline") { state.rejectPlan(run.id) }.buttonStyle(PrimerButtonStyle())
+                Button { state.approvePlan(run.id, plan: plan) } label: { Label("Approve and run", systemImage: "checkmark") }.buttonStyle(PrimerButtonStyle(accent: true))
+            }.padding(.horizontal, 16).padding(.vertical, 10).background(Theme.panel)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            TextEditor(text: $plan).font(.system(size: 13, design: .monospaced)).scrollContentBackground(.hidden).padding(12).background(Theme.inset)
+        }
+        .onAppear { if !loaded { plan = run.output ?? ""; loaded = true } }
     }
 }

@@ -34,6 +34,7 @@ enum DiffMetrics {
     static let gutter: CGFloat = 46
     static let marker: CGFloat = 20
     static let rowHeight: CGFloat = 20
+    static let check: CGFloat = 26
 }
 
 // MARK: Rendered document (built off the main thread, once per file)
@@ -47,6 +48,16 @@ struct DiffRow: Identifiable, Sendable {
     let marker: String
     let text: AttributedString
     var context: String = ""          // hunk rows: the enclosing function
+    var hunk = 0
+    var key: LineKey? = nil           // changed lines: which one, for choosing it
+}
+
+/// Lets the viewer show a checkbox beside each changed line and each hunk. The closures read app state, so rows redraw when the choice changes.
+struct DiffSelector {
+    let lineOn: (LineKey) -> Bool
+    let toggleLine: (LineKey) -> Void
+    let hunkState: (Int) -> AppState.Inclusion
+    let toggleHunk: (Int) -> Void
 }
 
 struct DiffDocument: Sendable {
@@ -63,12 +74,12 @@ struct DiffDocument: Sendable {
         let lang = SyntaxHighlighter.language(forPath: file.path)
         var doc = DiffDocument()
         var shown = 0, id = 0
-        for hunk in file.hunks {
+        for (hunkIndex, hunk) in file.hunks.enumerated() {
             // Tabs are expanded before diffing so highlight offsets match what is drawn.
             let lines = hunk.lines.map { DiffLine(kind: $0.kind, oldNumber: $0.oldNumber, newNumber: $0.newNumber,
                                                   text: $0.text.replacingOccurrences(of: "\t", with: "    ")) }
             doc.rows.append(DiffRow(id: id, kind: .hunk, old: "", new: "", marker: "",
-                                    text: AttributedString(hunkRange(hunk.header)), context: hunk.context)); id += 1
+                                    text: AttributedString(hunkRange(hunk.header)), context: hunk.context, hunk: hunkIndex)); id += 1
             let words = IntralineDiff.annotate(lines)
             for (i, l) in lines.enumerated() {
                 guard shown < maxLines else { doc.truncated += 1; continue }
@@ -80,7 +91,8 @@ struct DiffDocument: Sendable {
                     old: l.oldNumber.map(String.init) ?? "", new: l.newNumber.map(String.init) ?? "",
                     marker: l.kind == .add ? "+" : l.kind == .delete ? "−" : "",
                     text: l.kind == .noNewline ? AttributedString(l.text)
-                                                : render(l.text, lang: lang, changed: words[i], kind: l.kind)))
+                                                : render(l.text, lang: lang, changed: words[i], kind: l.kind),
+                    hunk: hunkIndex, key: (l.kind == .add || l.kind == .delete) ? LineKey(hunk: hunkIndex, line: i) : nil))
                 id += 1
             }
         }
@@ -136,6 +148,8 @@ struct DiffViewer: View {
     let file: FileDiff
     /// When set, the viewer is only as tall as its content, up to this height (used where it sits inside a scrolling page).
     var fitUpTo: CGFloat? = nil
+    /// When set, each changed line and hunk gets a checkbox.
+    var selector: DiffSelector? = nil
     @AppStorage("diffWrap") private var wrap = false
     @State private var built: DiffDocument?
 
@@ -212,8 +226,8 @@ struct DiffViewer: View {
 
     private func viewport(_ doc: DiffDocument, width: CGFloat) -> some View {
         let codeW = CGFloat(doc.maxChars) * DiffMetrics.charWidth + 40
-        let rowW = max(width, DiffMetrics.gutter * 2 + DiffMetrics.marker + codeW)
-        let rows = ForEach(doc.rows) { DiffRowView(row: $0, wrap: wrap, minWidth: wrap ? width : rowW) }
+        let rowW = max(width, DiffMetrics.gutter * 2 + DiffMetrics.marker + codeW + (selector == nil ? 0 : DiffMetrics.check))
+        let rows = ForEach(doc.rows) { DiffRowView(row: $0, wrap: wrap, minWidth: wrap ? width : rowW, selector: selector) }
         return Group {
             if Snapshot.active {
                 VStack(alignment: .leading, spacing: 0) { rows; footer(doc) }.frame(maxHeight: .infinity, alignment: .top).clipped()
@@ -244,27 +258,34 @@ private struct DiffRowView: View {
     let row: DiffRow
     let wrap: Bool
     let minWidth: CGFloat
+    var selector: DiffSelector? = nil
+    private var lead: CGFloat { selector == nil ? 0 : DiffMetrics.check }
 
     var body: some View {
         switch row.kind {
         case .hunk:
             HStack(spacing: 10) {
+                if let sel = selector { LineCheck(state: sel.hunkState(row.hunk)) { sel.toggleHunk(row.hunk) }.frame(width: DiffMetrics.check - 10) }
                 Text(verbatim: String(row.text.characters)).foregroundStyle(Theme.accent)
                 if !row.context.isEmpty { Text(verbatim: row.context).foregroundStyle(Theme.dim).lineLimit(1) }
                 Spacer(minLength: 0)
             }
             .font(.system(size: 12, design: .monospaced))
-            .padding(.leading, DiffMetrics.gutter * 2 + 8).frame(minWidth: minWidth, minHeight: 28, alignment: .leading)
+            .padding(.leading, selector == nil ? DiffMetrics.gutter * 2 + 8 : 8).frame(minWidth: minWidth, minHeight: 28, alignment: .leading)
             .background(DiffPalette.hunk)
         case .note:
             Text(verbatim: String(row.text.characters)).font(.system(size: 11, design: .monospaced).italic())
                 .foregroundStyle(Theme.faint)
-                .padding(.leading, DiffMetrics.gutter * 2 + DiffMetrics.marker + 4)
+                .padding(.leading, DiffMetrics.gutter * 2 + DiffMetrics.marker + 4 + lead)
                 .frame(minWidth: minWidth, minHeight: DiffMetrics.rowHeight, alignment: .leading)
         default:
             let add = row.kind == .add, del = row.kind == .delete
             let tint: Color = add ? DiffPalette.addGutter : del ? DiffPalette.delGutter : .clear
             HStack(alignment: .top, spacing: 0) {
+                if let sel = selector {
+                    Group { if let k = row.key { LineCheck(state: sel.lineOn(k) ? .all : .none) { sel.toggleLine(k) } } else { Color.clear } }
+                        .frame(width: DiffMetrics.check, height: DiffMetrics.rowHeight)
+                }
                 gutter(row.old, changed: add || del)
                 gutter(row.new, changed: add || del)
                 Text(verbatim: row.marker).foregroundStyle(add ? Theme.good : Theme.bad)
@@ -283,6 +304,7 @@ private struct DiffRowView: View {
             // Gutter tint is a background so it follows the row's height (wrapped rows grow) without forcing it.
             .background(alignment: .leading) {
                 HStack(spacing: 0) {
+                    Color.clear.frame(width: lead)
                     Rectangle().fill(tint).frame(width: DiffMetrics.gutter)
                     Rectangle().fill(tint).frame(width: DiffMetrics.gutter)
                 }
@@ -295,5 +317,23 @@ private struct DiffRowView: View {
         Text(verbatim: n).foregroundStyle(changed ? Theme.text.opacity(0.75) : DiffPalette.gutterText)
             .monospacedDigit().padding(.trailing, 8)
             .frame(width: DiffMetrics.gutter, height: DiffMetrics.rowHeight, alignment: .trailing)
+    }
+}
+
+
+/// A small checkbox for the diff: empty, filled with a tick, or a dash when only some of a hunk is chosen.
+struct LineCheck: View {
+    let state: AppState.Inclusion
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 3.5).fill(state == .none ? Color.clear : Theme.primary)
+                RoundedRectangle(cornerRadius: 3.5).strokeBorder(state == .none ? Theme.input : Theme.primary, lineWidth: 1)
+                if state == .all { Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) }
+                if state == .some { Image(systemName: "minus").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) }
+            }
+            .frame(width: 14, height: 14).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(state == .none ? "Include this in the commit" : "Leave this out of the commit")
     }
 }

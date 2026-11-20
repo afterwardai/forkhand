@@ -49,9 +49,11 @@ struct BetterGitApp: App {
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { state.section = .settings }.keyboardShortcut(",", modifiers: .command)
+                Button("Command Palette…") { state.showCommand.toggle() }.keyboardShortcut("k", modifiers: .command)
+                Button("Find or Open a Pull Request…") { state.showCommand = true }.keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("Go") {
-                ForEach(Array(Section.allCases.enumerated()), id: \.element) { i, sec in
+                ForEach(Array(Section.allCases.prefix(9).enumerated()), id: \.element) { i, sec in
                     Button(sec.rawValue) { state.section = sec }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
                 }
                 Divider()

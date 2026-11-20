@@ -26,6 +26,7 @@ enum Snapshot {
             case "shell-owners": state.section = .owners; state.injectSamplePRs()
             case "shell-stacks": state.section = .stacks; state.injectSamplePRs()
             case "shell-changes": state.section = .changes
+            case "shell-drawer": state.section = .pipeline; state.injectSamplePRs(); state.openPR(101); state.openPR(104); state.openPR(102); state.openPR(101); state.customJobs = [JobTemplates.starters[0], JobTemplates.starters[4]]; state.jobRuns = sampleRuns().prefix(0).map { $0 }
             default: state.section = .history
             }
         }
@@ -40,7 +41,8 @@ enum Snapshot {
             }
             if let id = file, id.hasPrefix("pr:"), let n = Int(id.dropFirst(3)) { await state.loadPRDetail(n) }
         }
-        if view.hasPrefix("stacks") || view.hasPrefix("owners") { state.injectSamplePRs() }
+        if view.hasPrefix("stacks") || view.hasPrefix("owners") || view == "missionfx" || view == "pipelinefx" { state.injectSamplePRs() }
+        if view == "missionfx" { await state.loadInbox() }
 
         let content: AnyView = switch view {
         case "toolbar": AnyView(HStack(spacing: 18) {
@@ -59,6 +61,13 @@ enum Snapshot {
         case "riskfx": riskFixture()
         case "postfx": postFixture()
         case "jobsfx", "jobsfx-new", "jobsfx-live": jobsFixture(state, selected: view == "jobsfx", live: view == "jobsfx-live")
+        case "missionfx": missionFixture(state)
+        case "jobeditorfx": jobEditorFixture(state)
+        case "insightsfx": insightsFixture(state)
+        case "readinessfx": readinessFixture(state)
+        case "factoryfx": factoryFixture(state)
+        case "wikifx": wikiFixture(state)
+        case "pipelinefx": AnyView(PipelineView().environment(state))
         case "settingsfx": settingsFixture(state)
         case "inboxfx": inboxFixture(state)
         case "wtreal": wtRealView(state)
@@ -383,4 +392,73 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
     state.selectedJobID = selected ? review.id : nil
     state.scanKind = .claude
     return AnyView(JobsView().environment(state).frame(width: 1250, height: 760))
+}
+
+
+@MainActor private func missionFixture(_ state: AppState) -> AnyView {
+    func run(_ k: JobKind, _ n: Int, _ cost: Double?, _ st: JobRun.Status, ago: Double) -> JobRun {
+        var r = JobRun(kind: k, prNumber: n, title: "\(k.title) · #\(n)")
+        r.status = st; r.costUSD = cost; r.startedAt = .now.addingTimeInterval(-ago); if st != .running { r.finishedAt = .now }
+        if st == .running { r.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "rs/router-gateway/src/mcp/mod.rs")] }
+        return r
+    }
+    state.jobRuns = [run(.reviewPR, 3243, nil, .running, ago: 140), run(.riskScan, 3251, 0.11, .done, ago: 900), run(.visualizePR, 3243, 0.48, .done, ago: 2400),
+                     run(.reviewPR, 3240, 0.62, .done, ago: 5200), run(.riskScan, 3236, 0.09, .failed, ago: 7000)]
+    return AnyView(MissionControlView().environment(state).frame(maxHeight: .infinity, alignment: .top))
+}
+
+
+@MainActor private func sampleRuns() -> [JobRun] {
+    func run(_ k: JobKind, _ st: JobRun.Status, _ cost: Double, days: Double, posted: Bool = false) -> JobRun {
+        var r = JobRun(kind: k, prNumber: 3243, title: "\(k.title) · #3243"); r.status = st; r.costUSD = cost
+        r.startedAt = .now.addingTimeInterval(-days * 86_400); r.finishedAt = r.startedAt.addingTimeInterval(80)
+        if posted { r.posts = [.init(kind: "comment", url: nil)] }
+        return r
+    }
+    var out: [JobRun] = []
+    for d in stride(from: 1.0, through: 27.0, by: 2.0) {
+        out.append(run(.reviewPR, d.truncatingRemainder(dividingBy: 5) == 0 ? .failed : .done, 0.6, days: d, posted: d.truncatingRemainder(dividingBy: 3) == 0))
+        out.append(run(.visualizePR, .done, 0.4, days: d + 0.3))
+        if d < 9 { out.append(run(.riskScan, .done, 0.1, days: d + 0.1)) }
+    }
+    out.append(run(.fixCI, .failed, 0.9, days: 2)); out.append(run(.fixCI, .failed, 0.8, days: 3)); out.append(run(.fixCI, .done, 1.1, days: 4))
+    return out
+}
+
+@MainActor private func insightsFixture(_ state: AppState) -> AnyView {
+    state.jobRuns = sampleRuns()
+    return AnyView(InsightsView().environment(state).frame(maxHeight: .infinity, alignment: .top))
+}
+
+@MainActor private func readinessFixture(_ state: AppState) -> AnyView {
+    if let u = state.repo?.url { state.readiness = Readiness.scan(u) }
+    state.readinessHistory = (0..<6).map { .init(date: .now.addingTimeInterval(Double($0 - 6) * 86_400 * 20), level: min(3, 1 + $0 / 2)) }
+    return AnyView(ReadinessView().environment(state).frame(maxHeight: .infinity, alignment: .top))
+}
+
+@MainActor private func factoryFixture(_ state: AppState) -> AnyView {
+    for f in FactoryConfig.files { state.factoryFiles[f] = FactoryConfig.starter(f) }
+    state.factoryHasBudgets = true
+    state.factoryHistory = ["e41a7c0|Lower the review budget to $1.50|Tin|2 days ago", "92bd310|Add the spec agent|Tin|1 week ago"]
+    return AnyView(FactoryView().environment(state).frame(maxHeight: .infinity, alignment: .top))
+}
+
+@MainActor private func wikiFixture(_ state: AppState) -> AnyView {
+    var r = JobRun(kind: .wiki, prNumber: nil, title: "Wiki"); r.status = .done; r.finishedAt = .now.addingTimeInterval(-720)
+    r.output = WikiPages.encode([
+        WikiPage(group: "", title: "Architecture", body: "inferx is a layered system. The **router** accepts a buyer's request, the **matching registry** picks an offer, and a provider node runs it.\n\n- `rs/router-gateway/src/mcp` accepts requests\n- `rs/matching/registry.rs` picks the offer\n- `rs/provider-protocol` talks to nodes"),
+        WikiPage(group: "", title: "Getting started", body: "Run `cargo build` then `cargo test -p router-gateway`."),
+        WikiPage(group: "", title: "Glossary", body: "**Award**: the offer chosen for a request."),
+        WikiPage(group: "Packages", title: "router-gateway", body: "Accepts requests and checks admission."),
+        WikiPage(group: "Packages", title: "matching", body: "Holds the book and picks offers."),
+        WikiPage(group: "How to contribute", title: "Testing", body: "Tests live next to the code."),
+    ])
+    state.jobRuns = [r]
+    return AnyView(WikiView().environment(state).frame(maxHeight: .infinity, alignment: .top))
+}
+
+
+@MainActor private func jobEditorFixture(_ state: AppState) -> AnyView {
+    state.customJobs = [JobTemplates.starters[0], JobTemplates.starters[1], JobTemplates.starters[4]]
+    return AnyView(JobEditorSheet().environment(state))
 }

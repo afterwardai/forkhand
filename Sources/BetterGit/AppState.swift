@@ -12,10 +12,15 @@ enum CommitSheet: Identifiable {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case inbox = "Inbox", history = "History", changes = "Changes", stacks = "PR Stacks", owners = "Owners", agents = "Agents", activity = "Activity", jobs = "Jobs", settings = "Settings"
+    case mission = "Mission Control", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", stacks = "PR Stacks", owners = "Owners", agents = "Agents", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
     var id: String { rawValue }
+    static let top: [Section] = [.mission, .pipeline, .jobs, .inbox]
+    static let repository: [Section] = [.history, .changes, .stacks, .owners, .agents, .activity]
+    static let knowledge: [Section] = [.wiki, .readiness, .insights]
     var icon: String {
         switch self {
+        case .mission: "scope"
+        case .pipeline: "rectangle.split.3x1"
         case .inbox: "tray.full"
         case .history: "point.3.connected.trianglepath.dotted"
         case .changes: "square.and.pencil"
@@ -24,9 +29,34 @@ enum Section: String, CaseIterable, Identifiable {
         case .agents: "cpu"
         case .activity: "chart.bar.xaxis"
         case .jobs: "wand.and.stars"
+        case .wiki: "books.vertical"
+        case .readiness: "gauge.with.needle"
+        case .insights: "chart.bar"
+        case .factory: "curlybraces"
         case .settings: "gearshape"
         }
     }
+}
+
+/// Asks the panel strip to scroll a panel into view. `tick` makes asking again for the same panel count.
+struct DrawerFocus: Equatable { let id: UUID; let tick: Int }
+
+struct DrawerItem: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case pr(Int), run(String)
+        var isRun: Bool { if case .run = self { return true }; return false }
+    }
+    let id = UUID()
+    var kind: Kind
+    var width: Double
+}
+
+struct AppToast: Identifiable {
+    enum Kind { case success, info, warning, error, loading }
+    let id = UUID()
+    let kind: Kind
+    let title: String
+    let detail: String?
 }
 
 struct AppFailure: Identifiable {
@@ -39,7 +69,7 @@ struct AppFailure: Identifiable {
 @MainActor @Observable
 final class AppState {
     var repo: GitRepository?
-    var section: Section = .history
+    var section: Section = .mission
 
     var rows: [GraphRow] = []
     /// What History lists: every branch, the current one, or a chosen one.
@@ -111,6 +141,73 @@ final class AppState {
 
     // Jobs: kinds of work an agent does for you (review a PR, visualize it, improve the architecture). Each run is kept.
     var jobRuns: [JobRun] = []
+    var toasts: [AppToast] = []
+    var showCommand = false
+    /// The pull request open in the drawer, from any page.
+    /// The panels open on the right, left to right. Each can be opened from the one before it, so a PR leads to a related PR, or to the result of a job.
+    var drawers: [DrawerItem] = []
+    /// The width a new panel starts at: whatever you last dragged one to.
+    var drawerWidth: Double = 520
+    var drawerFocus: DrawerFocus?
+    /// Pull requests opened from a link that the open-PR list doesn't hold (merged, closed, or not loaded yet).
+    var linkedPRs: [Int: PullRequest] = [:]
+    func pullRequest(_ n: Int) -> PullRequest? { pullRequests.first { $0.number == n } ?? linkedPRs[n] }
+
+    /// Opens a PR beside the others. From a page it goes on the end; from inside a panel (`from`) it goes right after that panel.
+    /// A PR that is already open isn't opened twice: its panel is brought into view.
+    @discardableResult
+    func openPR(_ number: Int, from parent: UUID? = nil) -> UUID { pushDrawer(.pr(number), from: parent) }
+    @discardableResult
+    func openRun(_ id: String, from parent: UUID? = nil) -> UUID { pushDrawer(.run(id), from: parent) }
+
+    private func pushDrawer(_ kind: DrawerItem.Kind, from parent: UUID?) -> UUID {
+        if let existing = drawers.first(where: { $0.kind == kind }) { drawerFocus = DrawerFocus(id: existing.id, tick: (drawerFocus?.tick ?? 0) + 1); return existing.id }
+        let item = DrawerItem(kind: kind, width: kind.isRun ? max(drawerWidth, 620) : drawerWidth)
+        var list = drawers
+        if let parent, let i = list.firstIndex(where: { $0.id == parent }) { list.insert(item, at: i + 1) } else { list.append(item) }
+        withAnimation(.snappy(duration: 0.22)) { drawers = list }
+        drawerFocus = DrawerFocus(id: item.id, tick: (drawerFocus?.tick ?? 0) + 1)
+        return item.id
+    }
+
+    /// Closes one panel. The others keep their place.
+    func closeDrawer(_ id: UUID) {
+        withAnimation(.snappy(duration: 0.2)) { drawers.removeAll { $0.id == id } }
+    }
+    func closeAllDrawers() { withAnimation(.snappy(duration: 0.2)) { drawers = [] } }
+
+    /// Opens a pasted link in the drawer. A link to another repository says so instead of opening the wrong PR.
+    func openPullRequest(_ link: PRLink) async {
+        guard let repo else { toast(.warning, "Open a repository first", "Then paste the link again."); return }
+        if githubSlug == nil { githubSlug = await repo.remoteSlug().flatMap(GitHubClient.slug(fromRemote:)) }
+        if let want = link.slug, let have = githubSlug, want.lowercased() != have.lowercased() {
+            toast(.warning, "That pull request is in \(want)", "This window is \(have). Open that repository first.")
+            return
+        }
+        if pullRequests.contains(where: { $0.number == link.number }) { openPR(link.number); return }
+        toast(.loading, "Looking up \(Theme.prNumber(link.number))")
+        do {
+            let pr = try await GitHubClient(repoURL: repo.url).pullRequest(number: link.number)
+            toasts.removeAll { $0.kind == .loading }
+            linkedPRs[pr.number] = pr
+            openPR(pr.number)
+        } catch {
+            toasts.removeAll { $0.kind == .loading }
+            toast(.error, "Couldn't find \(Theme.prNumber(link.number))", String(error.localizedDescription.split(separator: "\n").first ?? "GitHub didn't answer."))
+        }
+    }
+    /// The factory's rules from `.factory/`, and the text of each file for the editor.
+    var factory = FactoryConfig()
+    var factoryFiles: [String: String] = [:]
+    var factoryHasBudgets = false
+    /// Jobs people wrote, from `.factory/tasks/*.yml`.
+    var customJobs: [JobTemplate] = []
+    var showJobEditor = false
+    var readiness: ReadinessReport?
+    var readinessScanning = false
+    var readinessHistory: [ReadinessPoint] = []
+    var factoryHistory: [String] = []
+    @ObservationIgnored var queuedJobs: [String: (JobKind, PullRequest?)] = [:]
     var selectedJobID: String?
     var jobPosting: Set<String> = []
     @ObservationIgnored private var jobsLoaded = false
@@ -225,6 +322,19 @@ final class AppState {
     var newBranchName = ""
     var loading = false
     var commitMessage = ""
+    // What is included in the next commit, per changed file, and the pieces of the commit message.
+    var selection: [String: FileSelection] = [:]
+    var diffKeys: [String: [LineKey]] = [:]
+    @ObservationIgnored var selectionBasis: [String: Int] = [:]
+    var commitSummary = ""
+    var commitDescription = ""
+    var coAuthors: [String] = []
+    var stashList: [StashEntry] = []
+    var showStashes = false
+    var branchRules: [String: Int] = [:]
+    var excluded: Set<String> = []          // files the person unticked; kept so a refresh doesn't tick them again
+    var authorName = ""
+    var authorEmail = ""
 
     private(set) var recents: [String] = UserDefaults.standard.stringArray(forKey: "recentRepos") ?? []
 
@@ -306,6 +416,7 @@ final class AppState {
             self.headAncestors = seen
             self.branches = branches
             self.changes = changes
+            syncSelection()
             async let wt = repo.worktrees()
             async let lf = repo.lastFetch()
             self.worktrees = await wt
@@ -401,6 +512,18 @@ final class AppState {
         } catch { prDetailError[number] = String(error.localizedDescription.split(separator: "\n").first ?? "Couldn't load this pull request") }
     }
 
+    // MARK: Toasts
+
+    /// Confirms something that finished. Success and info go away after a few seconds; warnings and errors stay until dismissed.
+    func toast(_ kind: AppToast.Kind, _ title: String, _ detail: String? = nil) {
+        let t = AppToast(kind: kind, title: title, detail: detail)
+        toasts = Array((toasts + [t]).suffix(3))
+        if kind == .success || kind == .info {
+            Task { try? await Task.sleep(for: .seconds(4)); dismissToast(t.id) }
+        }
+    }
+    func dismissToast(_ id: UUID) { withAnimation(.snappy(duration: 0.2)) { toasts.removeAll { $0.id == id } } }
+
     // MARK: Jobs
 
     private var jobsURL: URL? { (worktrees.first?.path ?? repo?.url.path).map { JobStore.fileURL(forRepoRoot: $0) } }
@@ -409,7 +532,91 @@ final class AppState {
         guard !jobsLoaded, !Snapshot.active, let url = jobsURL else { return }
         jobsLoaded = true
         jobRuns = JobStore.load(from: url)
+        loadFactory()
     }
+
+    // MARK: Factory as code
+
+    var factoryRoot: URL? { (worktrees.first?.path ?? repo?.url.path).map { URL(fileURLWithPath: $0).appendingPathComponent(FactoryConfig.dir) } }
+
+    /// Reads `.factory/` from the repository. Budgets come from the working copy; gates come from the base branch when it has them, so a PR can't loosen its own rules.
+    func loadFactory() {
+        guard let root = factoryRoot, !Snapshot.active else { return }
+        var files: [String: String] = [:]
+        for f in FactoryConfig.files { if let t = try? String(contentsOf: root.appendingPathComponent(f), encoding: .utf8) { files[f] = t } }
+        // Any other task file is a job someone wrote.
+        var jobs: [JobTemplate] = []
+        let taskDir = root.appendingPathComponent("tasks")
+        for name in ((try? FileManager.default.contentsOfDirectory(atPath: taskDir.path)) ?? []).sorted() where name.hasSuffix(".yml") {
+            let rel = "tasks/" + name
+            guard let text = try? String(contentsOf: taskDir.appendingPathComponent(name), encoding: .utf8) else { continue }
+            files[rel] = text
+            if let t = JobTemplates.parse(id: String(name.dropLast(4)), text: text) { jobs.append(t) }
+        }
+        customJobs = jobs
+        factoryFiles = files
+        factoryHasBudgets = files["budgets.yml"] != nil
+        var cfg = files["budgets.yml"].map { FactoryConfig.parseBudgets($0).0 } ?? FactoryConfig()
+        if let g = files["gates.yml"] { cfg.gates = FactoryConfig.parseGates(g).gates }
+        factory = cfg
+        guard let repo else { return }
+        let base = currentBranch.flatMap { _ in defaultBase } ?? "main"
+        Task {
+            let out = await Shell.capture("git", ["show", "origin/\(base):.factory/gates.yml"], cwd: repo.url, timeout: 15)
+            if out.status == 0, case let parsed = FactoryConfig.parseGates(out.stdout), !parsed.gates.isEmpty { self.factory.gates = parsed.gates }
+        }
+    }
+
+    struct ReadinessPoint: Codable, Hashable { var date: Date; var level: Int }
+    private var readinessKey: String { "readinessHistory:" + (repo?.url.path ?? "") }
+
+    /// Scores the repository from its files, off the main thread, and remembers the level so the chart can show it over time.
+    func scanReadiness() {
+        guard let repo, !readinessScanning else { return }
+        readinessScanning = true
+        let url = repo.url, key = readinessKey
+        Task {
+            let report = await Task.detached(priority: .utility) { Readiness.scan(url) }.value
+            readiness = report
+            var hist: [ReadinessPoint] = (UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([ReadinessPoint].self, from: $0) }) ?? []
+            if hist.last.map({ Calendar.current.isDateInToday($0.date) }) == true { hist.removeLast() }
+            hist.append(.init(date: .now, level: report.level))
+            hist = Array(hist.suffix(60))
+            if let d = try? JSONEncoder().encode(hist) { UserDefaults.standard.set(d, forKey: key) }
+            readinessHistory = hist
+            readinessScanning = false
+        }
+    }
+
+    /// The last few changes to `.factory/`, for the Factory page.
+    func loadFactoryHistory() {
+        guard let repo else { return }
+        Task {
+            let out = await Shell.capture("git", ["log", "-6", "--format=%h|%s|%an|%ar", "--", FactoryConfig.dir], cwd: repo.url, timeout: 15)
+            factoryHistory = out.stdout.split(separator: "\n").map(String.init)
+        }
+    }
+
+    private var defaultBase: String { pullRequests.first?.base ?? "main" }
+
+    func saveFactoryFile(_ path: String, _ text: String) {
+        guard let root = factoryRoot else { return }
+        let url = root.appendingPathComponent(path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        loadFactory()
+    }
+
+    func createFactoryDefaults() {
+        for f in FactoryConfig.files where factoryFiles[f] == nil { saveFactoryFile(f, FactoryConfig.starter(f)) }
+    }
+
+    /// The gates a PR trips, from its changed files (known once its details are loaded).
+    func gateHits(_ n: Int) -> [FactoryConfig.Gate] { factory.hits(files: (prDetails[n]?.files ?? []).map(\.path)) }
+
+    var spentToday: Double { RunLedger.totals(jobRuns, since: RunLedger.startOfDay()).cost }
+    var runningCount: Int { RunLedger.running(jobRuns).count }
+    var queuedRuns: [JobRun] { jobRuns.filter { $0.status == .queued }.sorted { $0.startedAt < $1.startedAt } }
 
     private func saveJobs() { if let url = jobsURL { JobStore.save(jobRuns, to: url) } }
 
@@ -442,38 +649,161 @@ final class AppState {
         }.joined(separator: "; ")
     }
 
-    /// Starts a job and returns its run id at once; the run fills in when the agent finishes. The result opens in the Jobs tab.
+    /// Starts a job and returns its run id at once; the run fills in when the agent finishes. If every slot is busy it waits in the queue,
+    /// and if today's budget is spent it is refused. The result opens in the Runs tab.
     @discardableResult
-    func runJob(_ kind: JobKind, pr: PullRequest?) -> String? {
-        guard let repo else { return nil }
+    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil) -> String? {
+        guard repo != nil else { return nil }
         loadJobs()
-        let title = kind.scope == .pullRequest ? "\(kind.title) · \(Theme.prNumber(pr?.number ?? 0))" : "\(kind.title) · \(repoDisplayName)"
+        let isPR = template.map { $0.scope == .pullRequest } ?? (kind.scope == .pullRequest)
+        let label = template?.name ?? kind.title
+        let title = isPR ? "\(label) · \(Theme.prNumber(pr?.number ?? 0))" : "\(label) · \(repoDisplayName)"
         var run = JobRun(kind: kind, prNumber: pr?.number, title: title)
-        if kind.scope == .pullRequest { run.pr = pr.map(PRSummary.init) }
-        jobRuns.insert(run, at: 0); selectedJobID = run.id; saveJobs()
-        let provider = scanProvider, budget = max(agentScanBudget * 2, 1.0), name = repoDisplayName
+        if let template { run.custom = CustomJobInfo(template) }
+        if isPR { run.pr = pr.map(PRSummary.init) }
+        if kind == .implement { run.task = task; run.title = "Implement · " + String(task.prefix(48)) }
+        selectedJobID = run.id
+        if spentToday >= factory.dailyUSD {
+            run.status = .failed; run.finishedAt = .now
+            run.error = "Today's budget of \(MissionControlView.money(factory.dailyUSD)) is spent. Raise daily_usd in .factory/budgets.yml to run more."
+            jobRuns.insert(run, at: 0); saveJobs(); return run.id
+        }
+        if runningCount >= factory.slots {
+            run.status = .queued; queuedJobs[run.id] = (kind, pr)
+            jobRuns.insert(run, at: 0); saveJobs(); return run.id
+        }
+        jobRuns.insert(run, at: 0); saveJobs()
+        start(run.id, kind, pr)
+        return run.id
+    }
+
+    /// Starts the oldest queued runs while there are free slots.
+    private func drainQueue() {
+        while runningCount < factory.slots, spentToday < factory.dailyUSD, let next = queuedRuns.first, let (kind, pr) = queuedJobs.removeValue(forKey: next.id) {
+            updateRun(next.id) { $0.status = .running; $0.startedAt = .now }
+            start(next.id, kind, pr)
+        }
+    }
+
+    func cancelQueued(_ id: String) {
+        queuedJobs[id] = nil
+        updateRun(id) { $0.status = .failed; $0.error = "Cancelled before it started."; $0.finishedAt = .now }
+    }
+
+    private func start(_ id: String, _ kind: JobKind, _ pr: PullRequest?) {
+        guard let repo else { return }
+        let provider = scanProvider, name = repoDisplayName
+        let budget = factoryHasBudgets ? factory.perRunUSD : max(agentScanBudget * 2, 1.0)
+        let task = jobRun(id)?.task ?? ""
+        let wiki = WikiPages.context(wikiPages)
+        let emit: @Sendable (JobEvent) -> Void = { event in Task { @MainActor in self.appendJobEvent(id, event) } }
+        let isPR = jobRun(id)?.isPRScope ?? (kind.scope == .pullRequest)
+        let template = customJobs.first { $0.id == jobRun(id)?.custom?.templateID }
         Task {
             do {
                 var ctx = JobContext()
-                if let pr, kind.scope == .pullRequest {
+                if let pr, isPR {
                     ctx = try await GitHubClient(repoURL: repo.url).jobContext(number: pr.number)
                     ctx.riskSummary = riskSummary(pr.number); ctx.conflictSummary = conflictSummary(pr.number)
                     if kind == .visualizePR { ctx.report = await reportFacts(for: pr, context: ctx, repoURL: repo.url) }
                 }
                 ctx.repoName = name
-                let id = run.id
-                let result = try await JobRunner.execute(kind, context: ctx, repoName: name, repo: repo.url, provider: provider, budgetUSD: budget) { event in
-                    Task { @MainActor in self.appendJobEvent(id, event) }
+                switch kind {
+                case .custom:
+                    guard let t = template else { throw AgentScanError.failed("This job's file in .factory/tasks/ was deleted or can't be read.") }
+                    let runID = "r-" + String(id.prefix(6))
+                    var prompt = JobPrompts.custom(t, context: ctx, runID: runID)
+                    if !wiki.isEmpty { prompt = JobPrompts.Prompt(instructions: prompt.instructions + "\n\nWiki context:\n" + wiki, stdin: prompt.stdin) }
+                    let jobBudget = t.budget ?? budget
+                    if !t.canEdit {
+                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, onEvent: emit)
+                        updateRun(id) { $0.status = .done; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                        agentSpend += r.cost ?? 0
+                    } else {
+                        // A job that edits works in its own worktree, from the PR's head or from where the repository is now. Nothing is pushed.
+                        var base = "HEAD", head: String?
+                        if let pr, isPR {
+                            _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url); base = "FETCH_HEAD"; head = pr.head
+                        }
+                        let sha = try await Shell.run("git", ["rev-parse", base], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
+                        let wt = try await JobWorktree.make(repo: repo.url, name: "\(t.id)-\(id.prefix(6))", from: sha)
+                        updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, cwd: wt.path, write: true, onEvent: emit)
+                        let made = await JobWorktree.result(at: wt.path, base: sha)
+                        updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                        agentSpend += r.cost ?? 0
+                    }
+                case .implement:
+                    // Step one is read-only: a plan. Nothing is written until the person approves it.
+                    let r = try await JobRunner.run(JobPrompts.plan(task: task, wiki: wiki), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, onEvent: emit)
+                    updateRun(id) { $0.status = .awaitingApproval; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost }
+                    agentSpend += r.cost ?? 0
+                case .fixCI:
+                    guard let pr else { throw AgentScanError.failed("Choose a pull request to fix.") }
+                    var det = prDetails[pr.number]
+                    if det == nil { det = try? await GitHubClient(repoURL: repo.url).detail(number: pr.number) }
+                    ctx.failing = det?.failing.map(\.name) ?? []
+                    _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url)
+                    let base = try await Shell.run("git", ["rev-parse", "FETCH_HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let wt = try await JobWorktree.make(repo: repo.url, name: "fix-ci-\(pr.number)-\(id.prefix(6))", from: base)
+                    updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                    let r = try await JobRunner.run(JobPrompts.fixCI(ctx, runID: "r-" + String(id.prefix(6))), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
+                    let made = await JobWorktree.result(at: wt.path, base: base)
+                    updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
+                    agentSpend += r.cost ?? 0
+                default:
+                    let result = try await JobRunner.execute(kind, context: ctx, repoName: name, repo: repo.url, provider: provider, budgetUSD: budget, onEvent: emit)
+                    updateRun(id) { $0.status = .done; $0.output = result.output; $0.model = result.model; $0.costUSD = result.cost; $0.finishedAt = .now }
+                    agentSpend += result.cost
                 }
-                updateRun(run.id) { $0.status = .done; $0.output = result.output; $0.model = result.model; $0.costUSD = result.cost; $0.finishedAt = .now }
-                agentSpend += result.cost
             } catch {
                 let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
-                updateRun(run.id) { $0.status = .failed; $0.error = String(msg.split(separator: "\n").first ?? "The job failed."); $0.finishedAt = .now }
+                updateRun(id) { $0.status = .failed; $0.error = String(msg.split(separator: "\n").first ?? "The job failed."); $0.finishedAt = .now }
             }
+            drainQueue()
         }
-        return run.id
     }
+
+    /// The person approved (or edited) the plan: now the agent may write, in its own worktree.
+    func approvePlan(_ id: String, plan: String) {
+        guard let repo, let run = jobRun(id), run.status == .awaitingApproval else { return }
+        let provider = scanProvider
+        let budget = factoryHasBudgets ? factory.perRunUSD * 2 : max(agentScanBudget * 3, 2.0)
+        let wiki = WikiPages.context(wikiPages)
+        let prior = run.costUSD ?? 0
+        updateRun(id) { $0.status = .running; $0.output = plan }
+        Task {
+            do {
+                let base = try await Shell.run("git", ["rev-parse", "HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
+                let wt = try await JobWorktree.make(repo: repo.url, name: "implement-\(id.prefix(8))", from: base)
+                updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                let r = try await JobRunner.run(JobPrompts.implement(task: run.task ?? "", plan: plan, runID: "r-" + String(id.prefix(6)), wiki: wiki), kind: .implement, repo: repo.url,
+                                                provider: provider, budgetUSD: budget, cwd: wt.path, write: true) { e in Task { @MainActor in self.appendJobEvent(id, e) } }
+                let made = await JobWorktree.result(at: wt.path, base: base)
+                updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, nil); $0.model = r.model; $0.costUSD = prior + (r.cost ?? 0); $0.finishedAt = .now }
+                agentSpend += r.cost ?? 0
+            } catch {
+                let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
+                updateRun(id) { $0.status = .failed; $0.error = String(msg.split(separator: "\n").first ?? "The job failed."); $0.finishedAt = .now }
+            }
+            drainQueue()
+        }
+    }
+
+    func rejectPlan(_ id: String) { updateRun(id) { $0.status = .failed; $0.error = "You declined the plan."; $0.finishedAt = .now } }
+
+    /// What a write job leaves behind, as markdown: the agent's own summary, then the branch, the commits and how to take them.
+    static func writeSummary(_ text: String, _ branch: String, _ commits: [String], _ stat: String, _ prHead: String?) -> String {
+        var s = JobOutput.markdown(from: text) + "\n\n---\n\n**Branch** `\(branch)`\n\n"
+        if commits.isEmpty { return s + "The agent made no commits, so there is nothing to push." }
+        s += commits.map { "- `\($0.prefix(7))` \($0.dropFirst(8))" }.joined(separator: "\n") + (stat.isEmpty ? "" : "\n\n\(stat)")
+        if let h = prHead { s += "\n\nTo update the pull request, run `git push origin \(branch):\(h)` from the worktree." }
+        else { s += "\n\nNothing was pushed. Review the branch, then push it and open a pull request." }
+        return s
+    }
+
+    /// The pages of the most recent finished wiki run.
+    var wikiPages: [WikiPage] { jobRuns.first { $0.kind == .wiki && $0.status == .done }.flatMap(\.output).map(WikiPages.decode) ?? [] }
 
     /// Adds a step to a run's conversation as it happens. Not saved until the run ends, so a long run doesn't rewrite the file on every step.
     func appendJobEvent(_ id: String, _ event: JobEvent) {
@@ -511,7 +841,7 @@ final class AppState {
         jobPosting.insert(run.id); defer { jobPosting.remove(run.id) }
         do {
             try await GitHubClient(repoURL: repo.url).comment(number: n, body: Redactor.redact(body))
-            record(run.id, .init(kind: "comment", url: prURL(n)?.absoluteString)); return nil
+            record(run.id, .init(kind: "comment", url: prURL(n)?.absoluteString)); toast(.success, "Comment posted", "On \(Theme.prNumber(n))."); return nil
         } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the comment.") }
     }
 
@@ -521,7 +851,7 @@ final class AppState {
         jobPosting.insert(run.id); defer { jobPosting.remove(run.id) }
         do {
             try await GitHubClient(repoURL: repo.url).setBody(number: n, body: Redactor.redact(body))
-            record(run.id, .init(kind: "description", url: prURL(n)?.absoluteString)); return nil
+            record(run.id, .init(kind: "description", url: prURL(n)?.absoluteString)); toast(.success, "Description updated", "On \(Theme.prNumber(n))."); return nil
         } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the change.") }
     }
 
@@ -537,7 +867,7 @@ final class AppState {
             let url = try await PreviewPublisher.publish(png: png, path: PreviewPublisher.path(prNumber: n), slug: slug,
                                                          message: "Preview of #\(n)", gh: gh.gh)
             try await gh.comment(number: n, body: PreviewPublisher.commentBody(title: "PR preview", text: text, image: url))
-            record(run.id, .init(kind: "preview", url: url.absoluteString)); return nil
+            record(run.id, .init(kind: "preview", url: url.absoluteString)); toast(.success, "Preview posted", "On \(Theme.prNumber(n))."); return nil
         } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the preview.") }
     }
 
@@ -645,6 +975,7 @@ final class AppState {
             agentVerdicts[number] = verdict
             agentSpend += verdict.costUSD ?? 0
             agentScanError = nil
+            recordScan(pr, verdict)
             saveAgentCache()
             recomputeRisk(number)
         } catch let e as AgentScanError {
@@ -655,6 +986,15 @@ final class AppState {
         } catch { lastAgentFailure[number] = error.localizedDescription }
     }
     var lastAgentFailure: [Int: String] = [:]
+
+    /// A background risk scan is a run like any other, so the ledger counts what it cost.
+    private func recordScan(_ pr: PullRequest, _ v: AgentVerdict) {
+        loadJobs()
+        var run = JobRun(kind: .riskScan, prNumber: pr.number, title: "\(JobKind.riskScan.title) · \(Theme.prNumber(pr.number))")
+        run.pr = PRSummary(pr); run.status = .done; run.finishedAt = .now; run.model = v.model; run.costUSD = v.costUSD
+        run.output = ([v.summary] + v.findings.map { "- **\($0.title)** (\($0.severity)): \($0.detail)" }).joined(separator: "\n\n")
+        jobRuns.insert(run, at: 0); saveJobs()
+    }
 
     /// Posts the agent's scan to the PR as a review, as the signed-in `gh` user. Remembers that it was posted.
     func postReview(number: Int, body: String, event: ReviewComposer.Event) async -> String? {
@@ -842,10 +1182,19 @@ final class AppState {
     func stage(_ f: FileChange) async { await mutate("Couldn't stage the file") { try await $0.stage(f.path) } }
     func unstage(_ f: FileChange) async { await mutate("Couldn't unstage the file") { try await $0.unstage(f.path) } }
     func commit() async {
-        let msg = commitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !msg.isEmpty else { return }
-        await mutate("Commit failed") { try await $0.commit(message: msg) }
-        if failure == nil { commitMessage = "" }
+        guard let repo else { return }
+        let included = changes.filter { selection[$0.path] != nil }
+        guard !included.isEmpty else { return }
+        var msg = commitSummary.trimmingCharacters(in: .whitespacesAndNewlines)
+        if msg.isEmpty { msg = commitSummaryPlaceholder }
+        let body = commitDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !body.isEmpty { msg += "\n\n" + body }
+        if !coAuthors.isEmpty { msg += "\n\n" + coAuthors.map { "Co-authored-by: " + $0 }.joined(separator: "\n") }
+        let sel = selection, files = changes
+        do { try await repo.commit(message: msg, files: files, selection: sel) } catch { fail("Commit failed", error); await reload(); return }
+        commitSummary = ""; commitDescription = ""; coAuthors = []
+        toast(.success, "Committed to \(currentBranch ?? "HEAD")", included.count == 1 ? included[0].path : "\(included.count) files")
+        await reload()
     }
     /// Moves the commit selection by `delta` rows (keyboard navigation).
     func moveSelection(_ delta: Int) async {
@@ -961,7 +1310,7 @@ final class AppState {
         await mutate("Couldn't check out \(name)") { try await $0.checkout(name) }
     }
 
-    private func mutate(_ title: String, _ op: (GitRepository) async throws -> Void) async {
+    func mutate(_ title: String, _ op: (GitRepository) async throws -> Void) async {
         guard let repo else { return }
         do { try await op(repo) } catch { fail(title, error); return }
         await reload()
@@ -969,6 +1318,14 @@ final class AppState {
 
     /// The diff for one working-tree file. `git diff` prints nothing for files git doesn't track yet,
     /// so those are shown as all-additions from their contents instead of looking like an empty change.
+    /// What a commit of this file would contain: its change against the last commit.
+    func workingDiff(path: String, untracked: Bool) async -> FileDiff {
+        guard let repo else { return FileDiff(path: path, additions: 0, deletions: 0, text: "") }
+        if untracked { return await fileDiff(path: path, staged: false, untracked: true) }
+        let text = await repo.headDiff(path: path)
+        return DiffParser.parse(text).first ?? FileDiff(path: path, additions: 0, deletions: 0, text: "")
+    }
+
     func fileDiff(path: String, staged: Bool, untracked: Bool) async -> FileDiff {
         let empty = FileDiff(path: path, additions: 0, deletions: 0, text: "")
         guard let repo else { return empty }

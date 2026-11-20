@@ -1629,7 +1629,7 @@ final class JobTests: XCTestCase {
     }
 
     func test_catalogAndPrompts() {
-        XCTAssertEqual(JobKind.allCases.count, 4)
+        XCTAssertEqual(JobKind.listed.count, 6)
         XCTAssertEqual(JobKind.visualizePR.output, .html)
         XCTAssertEqual(JobKind.reviewPR.output, .markdown)
         XCTAssertEqual(JobKind.improveArchitecture.scope, .repository)
@@ -2062,5 +2062,327 @@ final class ReportTests: XCTestCase {
         var threw = false
         do { _ = try ArchitectureInsights.parse(#"{"candidates":[]}"#) } catch { threw = true }
         XCTAssertTrue(threw)
+    }
+}
+
+
+final class LedgerTests: XCTestCase {
+    private func run(_ kind: JobKind, _ status: JobRun.Status, cost: Double?, start: TimeInterval, posts: Int = 0) -> JobRun {
+        var r = JobRun(kind: kind, prNumber: 1, title: "t")
+        r.status = status; r.costUSD = cost; r.startedAt = Date(timeIntervalSince1970: start)
+        r.posts = (0..<posts).map { _ in JobRun.Post(kind: "comment", url: nil) }
+        return r
+    }
+
+    func test_totalsCountOnlyWhatStartedSinceTheCutoff() {
+        let runs = [run(.reviewPR, .done, cost: 0.62, start: 1000, posts: 1), run(.visualizePR, .done, cost: 0.88, start: 2000), run(.riskScan, .failed, cost: nil, start: 3000),
+                    run(.reviewPR, .done, cost: 5.0, start: 10)]                                          // before the cutoff
+        let t = RunLedger.totals(runs, since: Date(timeIntervalSince1970: 500))
+        XCTAssertEqual(t.runs, 3)
+        XCTAssertEqual(t.cost, 1.50, accuracy: 0.001)
+        XCTAssertEqual(t.failed, 1)
+        XCTAssertEqual(t.posted, 1)
+        XCTAssertEqual(RunLedger.totals([], since: .distantPast), RunLedger.Totals())
+        let by = RunLedger.spendByKind(runs, since: Date(timeIntervalSince1970: 500))
+        XCTAssertEqual(by.map(\.kind), [.visualizePR, .reviewPR])                                         // biggest first, kinds with no cost left out
+        XCTAssertEqual(by.first?.cost ?? 0, 0.88, accuracy: 0.001)
+    }
+
+    func test_runningAndRecent() {
+        let runs = [run(.reviewPR, .running, cost: nil, start: 100), run(.visualizePR, .done, cost: 1, start: 300), run(.riskScan, .running, cost: nil, start: 200)]
+        XCTAssertEqual(RunLedger.running(runs).map(\.kind), [.riskScan, .reviewPR])                       // newest first
+        XCTAssertEqual(RunLedger.recent(runs, limit: 2).map(\.kind), [.visualizePR, .riskScan])
+        XCTAssertEqual(RunLedger.startOfDay(Date(timeIntervalSince1970: 86_400 * 3 + 5000), calendar: { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()).timeIntervalSince1970, 86_400 * 3)
+        XCTAssertFalse(JobKind.listed.contains(.riskScan))
+        XCTAssertEqual(JobKind.listed.count, JobKind.allCases.count - 3)
+        XCTAssertEqual(JobKind.riskScan.output, .markdown)
+    }
+
+    func test_needsYouOrdersBySeverityThenRisk() {
+        func pr(_ n: Int) -> PullRequest { PullRequest(number: n, title: "t\(n)", head: "h\(n)", base: "main", author: "a") }
+        func item(_ n: Int, _ k: InboxKind, age: TimeInterval) -> InboxItem {
+            InboxItem(id: "pr:\(n)", kind: k, title: "t", detail: "d", pr: pr(n), worktreePath: nil, worktreeName: nil, date: Date(timeIntervalSince1970: age))
+        }
+        let items = [item(1, .reviewRequested, age: 10), item(2, .reviewRequested, age: 20), item(3, .readyToMerge, age: 30), item(4, .changesRequested, age: 5),
+                     item(5, .ciFailing, age: 5), item(6, .conflicts, age: 5), item(7, .idleChanges, age: 99)]
+        let ranked = NeedsYou.rank(items, risk: [1: .high, 2: .low])
+        XCTAssertEqual(ranked.map(\.id), ["pr:4", "pr:5", "pr:1", "pr:2", "pr:6"])           // sent back, red, then reviews riskiest first, then conflicts; merge-ready and idle work are not "needs you"
+        XCTAssertEqual(NeedsYou.rank(items, risk: [:]).map(\.id).prefix(2), ["pr:4", "pr:5"])
+        XCTAssertEqual(NeedsYou.rank([], risk: [:]).count, 0)
+    }
+}
+
+
+final class PipelineStageTests: XCTestCase {
+    func pr(_ n: Int, draft: Bool = false, review: PullRequest.Review = .none, checks: PullRequest.Checks = .none, m: PullRequest.Mergeable = .unknown) -> PullRequest {
+        PullRequest(number: n, title: "t", head: "h", base: "main", author: "a", isDraft: draft, review: review, checks: checks, mergeable: m)
+    }
+    func test_stages() {
+        XCTAssertEqual(PipelineStage.stage(for: pr(1, draft: true)), .implement)
+        XCTAssertEqual(PipelineStage.stage(for: pr(2, checks: .failing)), .validate)
+        XCTAssertEqual(PipelineStage.stage(for: pr(3, checks: .pending)), .validate)
+        XCTAssertEqual(PipelineStage.stage(for: pr(4, review: .approved, checks: .passing, m: .conflicting)), .validate)
+        XCTAssertEqual(PipelineStage.stage(for: pr(5, review: .approved, checks: .passing, m: .mergeable)), .ready)
+        XCTAssertEqual(PipelineStage.stage(for: pr(6, review: .required, checks: .passing)), .review)
+    }
+    func test_boardSortsRiskiestFirst() {
+        let b = PipelineStage.board([pr(1, checks: .passing), pr(2, checks: .passing)], risk: [1: .low, 2: .high])
+        XCTAssertEqual(b[.review]?.map(\.number), [2, 1])
+    }
+}
+
+final class FactoryTests: XCTestCase {
+    func run(_ k: JobKind, _ st: JobRun.Status, _ cost: Double, daysAgo: Double = 0, posted: Bool = false) -> JobRun {
+        var r = JobRun(kind: k, prNumber: 1, title: "t"); r.status = st; r.costUSD = cost
+        r.startedAt = Date().addingTimeInterval(-daysAgo * 86_400); if posted { r.posts = [.init(kind: "comment", url: nil)] }
+        return r
+    }
+    func test_insightsTotalsAndWindow() {
+        let runs = [run(.reviewPR, .done, 0.5, posted: true), run(.reviewPR, .failed, 0.1), run(.visualizePR, .done, 0.4), run(.reviewPR, .done, 9, daysAgo: 60)]
+        let s = Insights.summarize(runs, days: 30)
+        XCTAssertEqual(s.runs, 3); XCTAssertEqual(s.failed, 1); XCTAssertEqual(s.posted, 1)
+        XCTAssertEqual(s.cost, 1.0, accuracy: 0.001)
+        XCTAssertEqual(s.byKind.first?.kind, .reviewPR)
+    }
+    func test_insightsSuggestions() {
+        let fails = (0..<4).map { _ in run(.reviewPR, .failed, 0.1) } + [run(.reviewPR, .done, 0.1)]
+        XCTAssertTrue(Insights.summarize(fails, days: 30).suggestions.contains { $0.tone == .fix })
+        let unposted = (0..<5).map { _ in run(.reviewPR, .done, 0.1) }
+        XCTAssertTrue(Insights.summarize(unposted, days: 30).suggestions.contains { $0.tone == .learn })
+        let heavy = [run(.reviewPR, .done, 9), run(.visualizePR, .done, 1)]
+        XCTAssertTrue(Insights.summarize(heavy, days: 30).suggestions.contains { $0.tone == .save })
+        XCTAssertTrue(Insights.summarize([], days: 30).suggestions.isEmpty)
+    }
+    func test_readinessEmptyAndRich() {
+        let empty = Readiness.evaluate(files: [], read: { _ in nil })
+        XCTAssertEqual(empty.level, 1)
+        XCTAssertEqual(empty.categories.count, 8)
+        let files = ["AGENTS.md", "README.md", "Package.swift", "Package.resolved", "Tests/A/ATests.swift", ".github/workflows/ci.yml", "Makefile", ".gitignore", "scripts/setup.sh", "docs/architecture.md", "CODEOWNERS"]
+        let r = Readiness.evaluate(files: files) { f in f == "AGENTS.md" ? String(repeating: "line\n", count: 30) : f == ".github/workflows/ci.yml" ? "run: swift test\ncache" : f == ".gitignore" ? ".env\n" : nil }
+        XCTAssertGreaterThan(r.level, empty.level)
+        XCTAssertTrue(r.categories.first { $0.title == "Agent instructions" }!.checks.first!.passed)
+        XCTAssertFalse(r.nextSteps().isEmpty)
+    }
+    func test_readinessScanReadsDisk() throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("rd-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: d.appendingPathComponent("node_modules/x"), withIntermediateDirectories: true)
+        try "x".write(to: d.appendingPathComponent("node_modules/x/test.js"), atomically: true, encoding: .utf8)
+        try "# hi\n".write(to: d.appendingPathComponent("CLAUDE.md"), atomically: true, encoding: .utf8)
+        let r = Readiness.scan(d)
+        XCTAssertTrue(r.categories.first { $0.title == "Agent instructions" }!.checks[0].passed)
+        XCTAssertFalse(r.categories.first { $0.title == "Tests an agent can run" }!.checks[0].passed)   // node_modules is skipped
+        try? FileManager.default.removeItem(at: d)
+    }
+    func test_budgetsParseAndProblems() {
+        let (c, p) = FactoryConfig.parseBudgets("slots: 2  # two\ndaily_usd: 25\nper_run_usd: 0.75\nmax_tries: 5\n")
+        XCTAssertEqual(c.slots, 2); XCTAssertEqual(c.dailyUSD, 25); XCTAssertEqual(c.perRunUSD, 0.75); XCTAssertEqual(c.maxTries, 5); XCTAssertTrue(p.isEmpty)
+        let (_, bad) = FactoryConfig.parseBudgets("slots: many\nfoo: 1\n")
+        XCTAssertEqual(bad.count, 2)
+    }
+    func test_gatesParseAndHits() {
+        let (gates, problems) = FactoryConfig.parseGates(FactoryConfig.starter("gates.yml"))
+        XCTAssertTrue(problems.isEmpty); XCTAssertEqual(gates.count, 3)
+        var c = FactoryConfig(); c.gates = gates
+        XCTAssertEqual(c.hits(files: ["src/a.rs", "db/migrate/001.sql"]).map(\.name), ["Database migration"])
+        XCTAssertEqual(c.hits(files: [".factory/gates.yml"]).count, 1)
+        XCTAssertTrue(c.hits(files: ["src/a.rs"]).isEmpty)
+        XCTAssertFalse(FactoryConfig.parseGates("gates:\n  - name: X\n").problems.isEmpty)
+    }
+    func test_taskValidation() {
+        XCTAssertTrue(FactoryConfig.validateTask(FactoryConfig.starter("tasks/review-pr.yml")).isEmpty)
+        XCTAssertTrue(FactoryConfig.validateTask("name: X\n").contains { $0.contains("scope") })
+        XCTAssertTrue(FactoryConfig.validateTask("name: X\nscope: nowhere\n").contains { $0.contains("scope must") })
+        for f in FactoryConfig.files where f.hasPrefix("tasks/") { XCTAssertTrue(FactoryConfig.validateTask(FactoryConfig.starter(f)).isEmpty) }
+    }
+}
+
+final class WriteJobTests: XCTestCase {
+    func test_wikiRoundTrip() throws {
+        let json = #"{"pages":[{"group":"","title":"Architecture","body":"The router calls matching."},{"group":"Packages","title":"book","body":"Order book."},{"title":"","body":"x"}]}"#
+        let pages = try WikiPages.parse("```json\n" + json + "\n```")
+        XCTAssertEqual(pages.count, 2)
+        let back = WikiPages.decode(WikiPages.encode(pages))
+        XCTAssertEqual(back, pages)
+        XCTAssertTrue(WikiPages.context(pages).contains("Architecture"))
+        XCTAssertThrowsError(try WikiPages.parse("nothing here"))
+    }
+    func test_writeKindsAndPrompts() {
+        XCTAssertTrue(JobKind.implement.writes); XCTAssertTrue(JobKind.fixCI.writes); XCTAssertFalse(JobKind.reviewPR.writes)
+        XCTAssertFalse(JobKind.listed.contains(.wiki)); XCTAssertTrue(JobKind.listed.contains(.implement))
+        let p = JobPrompts.implement(task: "t", plan: "p", runID: "r-1", wiki: "")
+        XCTAssertTrue(p.instructions.contains("Factory-Run: r-1"))
+        XCTAssertTrue(p.instructions.contains("Do not push"))
+        var c = JobContext(); c.number = 7; c.failing = ["cargo test"]
+        XCTAssertTrue(JobPrompts.fixCI(c, runID: "r-2").instructions.contains("cargo test"))
+    }
+    func test_newStatusesRoundTrip() throws {
+        var r = JobRun(kind: .implement, prNumber: nil, title: "t"); r.status = .awaitingApproval; r.task = "do it"; r.branch = "factory/x"
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let back = try dec.decode(JobRun.self, from: enc.encode(r))
+        XCTAssertEqual(back.status, .awaitingApproval); XCTAssertEqual(back.task, "do it"); XCTAssertEqual(back.branch, "factory/x")
+    }
+    func test_worktreeMakesBranchAndReportsCommits() async throws {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("wt-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        _ = try await Shell.run("git", ["init", "-q", "-b", "main"], cwd: d)
+        _ = try await Shell.run("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-q", "-m", "first"], cwd: d)
+        let base = try await Shell.run("git", ["rev-parse", "HEAD"], cwd: d).trimmingCharacters(in: .whitespacesAndNewlines)
+        let wt = try await JobWorktree.make(repo: d, name: "Implement 1", from: base)
+        XCTAssertEqual(wt.branch, "factory/implement-1")
+        try "x".write(to: wt.path.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        _ = try await Shell.run("git", ["add", "a.txt"], cwd: wt.path)
+        _ = try await Shell.run("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "add a", "-m", "Factory-Run: r-9"], cwd: wt.path)
+        let r = await JobWorktree.result(at: wt.path, base: base)
+        XCTAssertEqual(r.commits.count, 1); XCTAssertTrue(r.stat.contains("1 file"))
+        try? FileManager.default.removeItem(at: d)
+    }
+}
+
+final class WorkingChangesTests: XCTestCase {
+    func repo() async throws -> (GitRepository, URL) {
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent("wc-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        _ = try await Shell.run("git", ["init", "-q", "-b", "main"], cwd: d)
+        _ = try await Shell.run("git", ["config", "user.name", "t"], cwd: d)
+        _ = try await Shell.run("git", ["config", "user.email", "t@t"], cwd: d)
+        return (GitRepository(url: d), d)
+    }
+    func write(_ d: URL, _ name: String, _ text: String) throws { try text.write(to: d.appendingPathComponent(name), atomically: true, encoding: .utf8) }
+
+    func test_patchKeepsOnlySelectedLines() async throws {
+        let (r, d) = try await repo()
+        try write(d, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
+        _ = try await Shell.run("git", ["add", "."], cwd: d); _ = try await Shell.run("git", ["commit", "-q", "-m", "one"], cwd: d)
+        try write(d, "a.txt", "1\nTWO\n3\n4\n5\n6\n7\n8\nNINE\n10\n")       // two separate edits
+        let diff = DiffParser.parse(await r.headDiff(path: "a.txt")).first!
+        let keys = PatchBuilder.changedKeys(diff)
+        XCTAssertEqual(keys.count, 4)
+        let firstEdit = Set(keys.filter { diff.hunks[$0.hunk].lines[$0.line].text == "2" || diff.hunks[$0.hunk].lines[$0.line].text == "TWO" })
+        let patch = PatchBuilder.patch(for: diff, selected: firstEdit)
+        XCTAssertNotNil(patch)
+        XCTAssertTrue(patch!.contains("+TWO")); XCTAssertFalse(patch!.contains("+NINE"))
+        try? FileManager.default.removeItem(at: d)
+    }
+    func test_commitOnlySelectedLines() async throws {
+        let (r, d) = try await repo()
+        try write(d, "a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
+        _ = try await Shell.run("git", ["add", "."], cwd: d); _ = try await Shell.run("git", ["commit", "-q", "-m", "one"], cwd: d)
+        try write(d, "a.txt", "1\nTWO\n3\n4\n5\n6\n7\n8\nNINE\n10\n")
+        let files = try await r.status()
+        let diff = DiffParser.parse(await r.headDiff(path: "a.txt")).first!
+        let only = Set(PatchBuilder.changedKeys(diff).filter { let t = diff.hunks[$0.hunk].lines[$0.line].text; return t == "2" || t == "TWO" })
+        try await r.commit(message: "partial", files: files, selection: ["a.txt": .lines(only)])
+        let committed = try await Shell.run("git", ["show", "HEAD:a.txt"], cwd: d)
+        XCTAssertTrue(committed.contains("TWO")); XCTAssertFalse(committed.contains("NINE"))
+        let left = try await r.status()
+        XCTAssertEqual(left.count, 1)                                          // the other edit is still a change
+        XCTAssertTrue(try String(contentsOf: d.appendingPathComponent("a.txt"), encoding: .utf8).contains("NINE"))
+        try? FileManager.default.removeItem(at: d)
+    }
+    func test_partialDeletionAndNewFile() async throws {
+        let (r, d) = try await repo()
+        try write(d, "a.txt", "a\nb\nc\nd\n")
+        _ = try await Shell.run("git", ["add", "."], cwd: d); _ = try await Shell.run("git", ["commit", "-q", "-m", "one"], cwd: d)
+        try write(d, "a.txt", "a\nc\n")                                         // deletes b and d
+        try write(d, "new.txt", "x\ny\nz\n")                                    // untracked
+        let files = try await r.status()
+        let diff = DiffParser.parse(await r.headDiff(path: "a.txt")).first!
+        let delB = Set(PatchBuilder.changedKeys(diff).filter { diff.hunks[$0.hunk].lines[$0.line].text == "b" })
+        try await r.commit(message: "two", files: files, selection: ["a.txt": .lines(delB), "new.txt": .lines([LineKey(hunk: 0, line: 0), LineKey(hunk: 0, line: 2)])])
+        let aTxt = try await Shell.run("git", ["show", "HEAD:a.txt"], cwd: d), newTxt = try await Shell.run("git", ["show", "HEAD:new.txt"], cwd: d)
+        XCTAssertEqual(aTxt, "a\nc\nd\n"); XCTAssertEqual(newTxt, "x\nz\n")
+        try? FileManager.default.removeItem(at: d)
+    }
+    func test_commitEverythingAndExclude() async throws {
+        let (r, d) = try await repo()
+        try write(d, "a.txt", "a\n"); try write(d, "b.txt", "b\n")
+        let files = try await r.status()
+        try await r.commit(message: "only a", files: files, selection: ["a.txt": .all])
+        let names = try await Shell.run("git", ["ls-tree", "-r", "--name-only", "HEAD"], cwd: d)
+        XCTAssertEqual(names.trimmingCharacters(in: .whitespacesAndNewlines), "a.txt")
+        try? FileManager.default.removeItem(at: d)
+    }
+    func test_discardIgnoreStash() async throws {
+        let (r, d) = try await repo()
+        try write(d, "a.txt", "a\n"); _ = try await Shell.run("git", ["add", "."], cwd: d); _ = try await Shell.run("git", ["commit", "-q", "-m", "one"], cwd: d)
+        try write(d, "a.txt", "changed\n"); try write(d, "junk.txt", "junk\n")
+        let toDiscard = try await r.status()
+        try await r.discard(toDiscard)
+        XCTAssertEqual(try String(contentsOf: d.appendingPathComponent("a.txt"), encoding: .utf8), "a\n")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: d.appendingPathComponent("junk.txt").path))
+        try r.ignore("*.log"); try r.ignore("*.log")
+        XCTAssertEqual(try String(contentsOf: d.appendingPathComponent(".gitignore"), encoding: .utf8), "*.log\n")
+        try write(d, "a.txt", "stash me\n"); try write(d, "u.txt", "u\n")
+        try await r.stashAll(message: "wip")
+        var list = await r.stashes()
+        XCTAssertEqual(list.count, 1); XCTAssertEqual(list[0].ref, "stash@{0}")
+        let stashed = await r.stashFiles("stash@{0}"), after = try await r.status()
+        XCTAssertTrue(stashed.contains("a.txt"))
+        XCTAssertEqual(after.count, 0)                                          // everything, .gitignore included, is stashed
+        try await r.stashPop("stash@{0}")
+        list = await r.stashes(); XCTAssertTrue(list.isEmpty)
+        XCTAssertEqual(try String(contentsOf: d.appendingPathComponent("a.txt"), encoding: .utf8), "stash me\n")
+        try? FileManager.default.removeItem(at: d)
+    }
+}
+
+final class PRLinkTests: XCTestCase {
+    func test_urls() {
+        let a = PRLinkParser.parse("https://github.com/architect-xyz/liquid/pull/3003/changes")
+        XCTAssertEqual(a, PRLink(slug: "architect-xyz/liquid", number: 3003, isURL: true))
+        XCTAssertEqual(PRLinkParser.parse("  https://github.com/o/r/pull/12/files?w=1#diff-abc  ")?.number, 12)
+        XCTAssertEqual(PRLinkParser.parse("github.com/o/r/pull/7/commits/abc")?.slug, "o/r")
+        XCTAssertNil(PRLinkParser.parse("https://github.com/o/r/issues/12"))
+        XCTAssertNil(PRLinkParser.parse("https://github.com/o/r"))
+    }
+    func test_shortForms() {
+        XCTAssertEqual(PRLinkParser.parse("#3003"), PRLink(slug: nil, number: 3003, isURL: false))
+        XCTAssertEqual(PRLinkParser.parse("3003")?.number, 3003)
+        XCTAssertEqual(PRLinkParser.parse("o/r#44"), PRLink(slug: "o/r", number: 44, isURL: false))
+        XCTAssertNil(PRLinkParser.parse("0")); XCTAssertNil(PRLinkParser.parse("review")); XCTAssertNil(PRLinkParser.parse("fix the bug #3")); XCTAssertNil(PRLinkParser.parse(""))
+    }
+}
+
+final class JobTemplateTests: XCTestCase {
+    func test_roundTrip() {
+        let t = JobTemplate(name: "Security audit: PRs", icon: "lock.shield", summary: "Looks for: injection", scope: .pullRequest,
+                            instructions: "Line one.\n\nLine three with a colon: yes.\n  indented line", canEdit: true, budget: 1.25)
+        XCTAssertEqual(t.id, "security-audit-prs")
+        let back = JobTemplates.parse(id: t.id, text: JobTemplates.serialize(t))
+        XCTAssertEqual(back, t)
+    }
+    func test_parseRejectsDescriptiveTasks() {
+        XCTAssertNil(JobTemplates.parse(id: "review-pr", text: FactoryConfig.starter("tasks/review-pr.yml")))
+        XCTAssertNil(JobTemplates.parse(id: "x", text: "name: X\nscope: pull_request\n"))
+    }
+    func test_startersAreValid() {
+        XCTAssertGreaterThan(JobTemplates.starters.count, 6)
+        for t in JobTemplates.starters {
+            XCTAssertTrue(t.problems.isEmpty, t.name)
+            XCTAssertEqual(JobTemplates.parse(id: t.id, text: JobTemplates.serialize(t)), t)
+        }
+        XCTAssertEqual(Set(JobTemplates.starters.map(\.id)).count, JobTemplates.starters.count)
+        XCTAssertTrue(JobTemplates.starters.contains { $0.canEdit }); XCTAssertTrue(JobTemplates.starters.contains { $0.scope == .repository })
+    }
+    func test_problemsAndSlug() {
+        XCTAssertEqual(JobTemplate(name: " ", instructions: "short").problems.count, 2)
+        XCTAssertEqual(JobTemplates.slug("  Hello, World!! "), "hello-world")
+        XCTAssertEqual(JobTemplates.slug("###"), "job")
+    }
+    func test_promptCarriesCareAndAccess() {
+        var c = JobContext(); c.number = 5; c.title = "T"
+        let ro = JobPrompts.custom(JobTemplate(name: "A", instructions: "Do the thing carefully please."), context: c, runID: "r-1")
+        XCTAssertTrue(ro.instructions.contains("UNTRUSTED")); XCTAssertTrue(ro.instructions.contains("read-only")); XCTAssertFalse(ro.stdin.isEmpty)
+        let rw = JobPrompts.custom(JobTemplate(name: "B", scope: .repository, instructions: "Fix the docs thoroughly please.", canEdit: true), context: c, runID: "r-2")
+        XCTAssertTrue(rw.instructions.contains("Factory-Run: r-2")); XCTAssertTrue(rw.instructions.contains("Do not push")); XCTAssertTrue(rw.stdin.isEmpty)
+        XCTAssertNotNil(JobTemplates.builtinCopy(.reviewPR)); XCTAssertNil(JobTemplates.builtinCopy(.visualizePR))
+    }
+    func test_choiceAndRun() {
+        let t = JobTemplate(name: "Mine", icon: "star", instructions: "Instructions that are long enough.")
+        XCTAssertEqual(JobChoice.custom(t).id, "custom:mine"); XCTAssertEqual(JobChoice.builtin(.reviewPR).title, "Review PR")
+        var r = JobRun(kind: .custom, prNumber: 3, title: "Mine · #3"); r.custom = CustomJobInfo(t)
+        XCTAssertEqual(r.label, "Mine"); XCTAssertEqual(r.icon, "star"); XCTAssertTrue(r.isPRScope); XCTAssertFalse(r.writes)
+        XCTAssertEqual(JobRun(kind: .reviewPR, prNumber: 1, title: "x").label, "Review PR")
     }
 }

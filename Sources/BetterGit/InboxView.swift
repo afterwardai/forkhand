@@ -36,19 +36,20 @@ struct InboxView: View {
 
     var body: some View {
         let items = state.inboxItems
-        let selected = items.first { $0.id == selectedID }
+        // Pull requests open in the drawer; only items without one (agent worktrees) are read here.
+        let selected = items.first { $0.id == selectedID && $0.pr == nil }
         GeometryReader { geo in
             let compact = geo.size.width < 820
             let w = CGFloat(min(listWidth, Double(geo.size.width) * 0.45))
             HStack(spacing: 0) {
                 if !compact || selected == nil {
                     list(items)
-                        .frame(width: compact ? geo.size.width : w, height: geo.size.height, alignment: .top)
+                        .frame(width: compact || selected == nil ? geo.size.width : w, height: geo.size.height, alignment: .top)
                         .clipped()
                         .background(Theme.bg)
-                    if !compact { ResizeHandle(width: $listWidth, range: 300...560, direction: 1, reset: 380) }
+                    if !compact && selected != nil { ResizeHandle(width: $listWidth, range: 300...560, direction: 1, reset: 380) }
                 }
-                if !compact || selected != nil {
+                if selected != nil {
                     detail(selected, items: items, showBack: compact)
                         .frame(maxWidth: .infinity)
                         .frame(height: geo.size.height, alignment: .top)
@@ -125,7 +126,7 @@ struct InboxView: View {
 
     private func row(_ item: InboxItem) -> some View {
         let isSelected = item.id == selectedID
-        return Button { selectedID = item.id } label: {
+        return Button { selectedID = item.id; if let pr = item.pr { state.openPR(pr.number) } } label: {
             HStack(alignment: .top, spacing: 10) {
                 if let pr = item.pr { Avatar(login: pr.author, size: 22).padding(.top, 1) }
                 else { Image(systemName: "cpu").font(.system(size: 12)).foregroundStyle(Theme.done).frame(width: 22, height: 22) }
@@ -185,6 +186,8 @@ struct PRDetailPane: View {
     let pr: PullRequest
     var onDismiss: (() -> Void)? = nil
     var onJobStarted: (() -> Void)? = nil
+    /// Set when the pane is inside a drawer, so jobs it starts open beside it.
+    var drawerID: UUID? = nil
     @State private var chosenPath: String?
     @State private var copied = false
 
@@ -274,8 +277,7 @@ struct PRDetailPane: View {
         }
         .buttonStyle(PrimerButtonStyle(accent: true))
         .help("Everything an agent needs to act on this: the goal, failing checks, review feedback, and the riskiest files.")
-        RunJobMenu(pr: pr, after: onJobStarted)
-        if let u = pr.url { Button { NSWorkspace.shared.open(u) } label: { Label("Open on GitHub", systemImage: "arrow.up.right.square") }.buttonStyle(PrimerButtonStyle()) }
+        RunJobMenu(pr: pr, drawer: drawerID, after: onJobStarted)
         if let w = worktree {
             Button { Task { await state.open(URL(fileURLWithPath: w.path)) } } label: { Label("Open worktree", systemImage: "rectangle.stack") }
                 .buttonStyle(PrimerButtonStyle())

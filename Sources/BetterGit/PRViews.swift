@@ -124,9 +124,9 @@ struct StackRow: View {
                     }
                 }
             VStack(alignment: .leading, spacing: 3) {
-                HoverLink(text: pr.title, url: pr.url, font: .callout.weight(.medium), color: Theme.text)
+                Text(verbatim: pr.title).font(.callout.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
                 HStack(spacing: 8) {
-                    HoverLink(text: Theme.prNumber(pr.number), url: pr.url, font: .system(.caption, design: .monospaced), color: Theme.dim)
+                    Text(verbatim: Theme.prNumber(pr.number)).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.dim)
                     BranchRef(name: pr.head)
                     if let k = pr.agent { AgentTag(kind: k) }
                     if showParent, let p = parent { Pill(text: "on " + Theme.prNumber(p.pr.number), color: Theme.accent) }
@@ -146,7 +146,10 @@ struct StackRow: View {
         }
         .padding(.trailing, 14)
         .contentShape(Rectangle())
+        .actionRow(radius: 0)
+        .onTapGesture { state.openPR(pr.number) }
         .contextMenu {
+            Button("Open details") { state.openPR(pr.number) }
             if let u = pr.url { Button("Open on GitHub") { openURL(u) } }
             Text("\(pr.head) into \(pr.base)")
         }
