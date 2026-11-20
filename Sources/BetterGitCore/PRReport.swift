@@ -16,6 +16,8 @@ public struct PRReportFacts: Sendable {
     public var files: [File] = []
     public var risk: PRRisk?
     public var clashes: [Clash] = []
+    /// The PR's diff by file. Code shown in the report is taken from here, never from the agent.
+    public var diffs: [FileDiff] = []
     public var model: String?
     public var date = Date()
     public init(number: Int, title: String, author: String, base: String, head: String, additions: Int, deletions: Int, commits: Int) {
@@ -56,7 +58,21 @@ public struct PRInsights: Sendable {
     public struct Row: Sendable { public let aspect: String; public let before: String; public let after: String }
     public struct Watch: Sendable { public let title: String; public let detail: String; public let file: String?; public let severity: String }
     public struct Step: Sendable { public let file: String; public let why: String }
-    public var headline = "", purpose = ""
+    public struct Side: Sendable { public let steps: [String]; public let outcome: String; public let tone: String }
+    /// One concrete situation, told before the PR and after it.
+    public struct Scenario: Sendable { public let title: String; public let trigger: String; public let before: Side; public let after: Side }
+    public struct Breaking: Sendable { public let title: String; public let detail: String; public let who: String; public let severity: String }
+    public struct ApiChange: Sendable { public let symbol: String; public let kind: String; public let before: String; public let after: String; public let note: String; public let file: String? }
+    public struct Note: Sendable { public let line: Int; public let text: String }
+    /// A few core lines of the change: where they are, why they matter, and the agent's notes on particular lines.
+    public struct Snippet: Sendable { public let file: String; public let start: Int; public let end: Int; public let title: String; public let why: String; public let notes: [Note] }
+
+    public var headline = "", purpose = "", problem = ""
+    public var scenarios: [Scenario] = []
+    public var breaking: [Breaking] = []
+    public var breakingNote = ""
+    public var api: [ApiChange] = []
+    public var snippets: [Snippet] = []
     public var flow: ReportKit.Graph?
     public var rows: [Row] = []
     public var door = "", doorWhy = "", blastRadius = "", ramifications = ""
@@ -71,7 +87,43 @@ public struct PRInsights: Sendable {
         guard let o = JSONText.object(in: text) else { throw ParseError.noJSON }
         func s(_ v: Any?, _ n: Int) -> String { String(((v as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(n)) }
         var out = PRInsights()
-        out.headline = s(o["headline"], 260); out.purpose = s(o["purpose"], 400)
+        out.headline = s(o["headline"], 260); out.purpose = s(o["purpose"], 400); out.problem = s(o["problem"], 600)
+        func side(_ v: Any?) -> Side? {
+            guard let d = v as? [String: Any] else { return nil }
+            let steps = ((d["steps"] as? [Any]) ?? []).compactMap { ($0 as? String).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(46)) } }.filter { !$0.isEmpty }.prefix(4)
+            let outcome = s(d["outcome"], 90)
+            guard !steps.isEmpty || !outcome.isEmpty else { return nil }
+            let tone = s(d["tone"], 10).lowercased()
+            return Side(steps: Array(steps), outcome: outcome, tone: ["bad", "good"].contains(tone) ? tone : "neutral")
+        }
+        out.scenarios = ((o["scenarios"] as? [[String: Any]]) ?? []).prefix(4).compactMap { d in
+            guard let b = side(d["before"]), let a = side(d["after"]) else { return nil }
+            let t = s(d["title"], 70); guard !t.isEmpty else { return nil }
+            return Scenario(title: t, trigger: s(d["trigger"], 140), before: b, after: a)
+        }
+        out.breaking = ((o["breaking"] as? [[String: Any]]) ?? []).prefix(6).compactMap { d in
+            let t = s(d["title"], 100); guard !t.isEmpty else { return nil }
+            return Breaking(title: t, detail: s(d["detail"], 320), who: s(d["who"], 120), severity: s(d["severity"], 10).lowercased() == "risky" ? "risky" : "breaking")
+        }
+        out.breakingNote = s(o["breakingNote"], 240)
+        out.api = ((o["api"] as? [[String: Any]]) ?? []).prefix(10).compactMap { d in
+            let sym = s(d["symbol"], 120); guard !sym.isEmpty else { return nil }
+            let k = s(d["kind"], 12).lowercased()
+            return ApiChange(symbol: sym, kind: ["added", "changed", "removed", "deprecated"].contains(k) ? k : "changed", before: s(d["before"], 200), after: s(d["after"], 200), note: s(d["note"], 200), file: facts.known(s(d["file"], 200)))
+        }
+        // Code excerpts: the agent picks where to look and what to say; the lines themselves come from the diff. A span that isn't in the diff is dropped.
+        out.snippets = ((o["snippets"] as? [[String: Any]]) ?? []).prefix(5).compactMap { d in
+            guard let file = facts.known(s(d["file"], 200)) else { return nil }
+            let start = (d["start"] as? Int) ?? (d["start"] as? Double).map(Int.init) ?? 0
+            let end = (d["end"] as? Int) ?? (d["end"] as? Double).map(Int.init) ?? start
+            guard start > 0, end >= start else { return nil }
+            if !facts.diffs.isEmpty, CodeExcerpt.lines(in: facts.diffs.first { $0.path == file }, start: start, end: min(end, start + 40)) == nil { return nil }
+            let notes: [Note] = ((d["notes"] as? [[String: Any]]) ?? []).prefix(3).compactMap { n in
+                let line = (n["line"] as? Int) ?? (n["line"] as? Double).map(Int.init) ?? 0
+                let text = s(n["text"], 220); return line > 0 && !text.isEmpty ? Note(line: line, text: text) : nil
+            }
+            return Snippet(file: file, start: start, end: min(end, start + 40), title: s(d["title"], 90), why: s(d["why"], 260), notes: notes)
+        }
         if let f = o["flow"] as? [String: Any] { out.flow = JSONText.graph(f) }
         out.rows = ((o["beforeAfter"] as? [[String: Any]]) ?? []).prefix(6).compactMap { r in
             let a = s(r["aspect"], 60), b = s(r["before"], 220), c = s(r["after"], 220)
@@ -91,7 +143,7 @@ public struct PRInsights: Sendable {
             guard let f = facts.known(s(r["file"], 200)) else { return nil }
             return Step(file: f, why: s(r["why"], 240))
         }.prefix(6).map { $0 }
-        if out.headline.isEmpty && out.rows.isEmpty && out.watch.isEmpty { throw ParseError.empty }
+        if out.headline.isEmpty && out.rows.isEmpty && out.watch.isEmpty && out.scenarios.isEmpty && out.problem.isEmpty { throw ParseError.empty }
         return out
     }
 }
@@ -127,6 +179,7 @@ public enum PRReportRenderer {
         var h = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
         h += "<title>#\(f.number) \(e(f.title))</title><style>\(K.css)</style></head><body><div class=\"page\">"
         h += header(f, ins)
+        if let ins { h += why(ins); h += behaviour(ins.scenarios); h += breakingAndApi(ins); h += code(ins.snippets, f) }
         h += changeMap(f)
         h += decision(f, ins)
         if let g = ins?.flow { h += "<section><h2>How the change fits together</h2><div class=\"sheet diagram\" style=\"padding:18px 18px 8px\">\(K.graphSVG(g))</div>\(K.legend)</section>" }
@@ -148,8 +201,71 @@ public enum PRReportRenderer {
         if f.isDraft { h += "<span>Draft</span>" }
         h += "</div>"
         if let v = ins?.headline, !v.isEmpty { h += "<p class=\"verdict\">\(e(v))</p>" }
-        if let p = ins?.purpose, !p.isEmpty { h += "<p class=\"purpose\">\(e(p))</p>" }
+        if let p = ins?.purpose, !p.isEmpty, ins?.problem.isEmpty != false { h += "<p class=\"purpose\">\(e(p))</p>" }        // with a problem statement, the purpose is shown under it
         return h + "</header>"
+    }
+
+    // MARK: Motivation, behaviour, breaking changes, code
+
+    static func why(_ ins: PRInsights) -> String {
+        guard !ins.problem.isEmpty else { return "" }
+        return "<section class=\"why\"><h2>Why this PR exists</h2><p class=\"problem\">\(e(ins.problem))</p>" + (ins.purpose.isEmpty ? "" : "<p class=\"why-now\">\(e(ins.purpose))</p>") + "</section>"
+    }
+
+    /// Up to four situations as small before-and-after panels: the steps a situation goes through, and how it ends.
+    static func behaviour(_ sc: [PRInsights.Scenario]) -> String {
+        guard !sc.isEmpty else { return "" }
+        func side(_ s: PRInsights.Side, _ label: String, _ cls: String) -> String {
+            let steps = s.steps.enumerated().map { "<li>\(e($1))</li>" }.joined()
+            return "<div class=\"side \(cls)\"><div class=\"lab\">\(label)</div><ol>\(steps)</ol>" + (s.outcome.isEmpty ? "" : "<div class=\"out \(s.tone)\">\(e(s.outcome))</div>") + "</div>"
+        }
+        let cards = sc.map { x in
+            "<article class=\"scn\"><h3>\(e(x.title))</h3>" + (x.trigger.isEmpty ? "" : "<p class=\"trig\">\(e(x.trigger))</p>")
+            + "<div class=\"pair\">\(side(x.before, "Before", "was"))<div class=\"arrow\" aria-hidden=\"true\">→</div>\(side(x.after, "After", "is"))</div></article>"
+        }.joined()
+        return "<section><h2>Behaviour, before and after</h2><p class=\"lede\">The situations this PR changes, each as it went before and as it goes now.</p><div class=\"scns\">\(cards)</div></section>"
+    }
+
+    static func breakingAndApi(_ ins: PRInsights) -> String {
+        var h = "<section><h2>Breaking changes and API surface</h2><div class=\"two\">"
+        h += "<div><h3 class=\"sub\">Breaking changes</h3>"
+        if ins.breaking.isEmpty { h += "<div class=\"none\">None found.\(ins.breakingNote.isEmpty ? "" : " " + e(ins.breakingNote))</div>" }
+        else {
+            h += ins.breaking.map { b in
+                "<div class=\"brk \(b.severity)\"><span class=\"tag\">\(b.severity == "risky" ? "Risky" : "Breaking")</span><h3>\(e(b.title))</h3>" + (b.detail.isEmpty ? "" : "<p>\(e(b.detail))</p>") + (b.who.isEmpty ? "" : "<p class=\"who\">Affects: \(e(b.who))</p>") + "</div>"
+            }.joined()
+        }
+        h += "</div><div><h3 class=\"sub\">API surface</h3>"
+        if ins.api.isEmpty { h += "<div class=\"none\">No change to the API surface.</div>" }
+        else {
+            h += "<table class=\"api\"><tbody>" + ins.api.map { a in
+                "<tr><td><span class=\"kind \(a.kind)\">\(a.kind)</span></td><td><code>\(e(a.symbol))</code>"
+                + (a.before.isEmpty ? "" : "<div class=\"sig old\"><span>was</span> <code>\(e(a.before))</code></div>") + (a.after.isEmpty ? "" : "<div class=\"sig new\"><span>now</span> <code>\(e(a.after))</code></div>")
+                + (a.note.isEmpty ? "" : "<p>\(e(a.note))</p>") + "</td></tr>"
+            }.joined() + "</tbody></table>"
+        }
+        return h + "</div></div></section>"
+    }
+
+    /// The core lines, as real diff lines with the agent's notes under the lines they are about.
+    static func code(_ snippets: [PRInsights.Snippet], _ f: PRReportFacts) -> String {
+        let blocks: [String] = snippets.compactMap { sn in
+            guard let lines = CodeExcerpt.lines(in: f.diffs.first { $0.path == sn.file }, start: sn.start, end: sn.end) else { return nil }
+            var notesAt: [Int: [String]] = [:]
+            for n in sn.notes { if let at = CodeExcerpt.anchor(n.line, in: lines) { notesAt[at, default: []].append(n.text) } }
+            var rows = ""
+            for l in lines {
+                let sign = l.kind == .add ? "+" : l.kind == .delete ? "−" : " "
+                rows += "<div class=\"ln \(l.kind == .add ? "add" : l.kind == .delete ? "del" : "ctx")\"><span class=\"no\">\(l.kind == .delete ? "" : (l.number.map(String.init) ?? ""))</span><span class=\"sg\">\(sign)</span><code>\(e(l.text.isEmpty ? " " : l.text))</code></div>"
+                if l.kind != .delete, let n = l.number, let ts = notesAt[n] {
+                    rows += ts.map { "<div class=\"cm\"><span class=\"bub\">Note</span><p>\(e($0))</p></div>" }.joined()
+                }
+            }
+            return "<figure class=\"snip\"><figcaption><div class=\"ttl\">\(e(sn.title.isEmpty ? (sn.file as NSString).lastPathComponent : sn.title))</div><div class=\"path\">\(e(sn.file)):\(sn.start)\(sn.end > sn.start ? "–\(sn.end)" : "")</div>"
+                + (sn.why.isEmpty ? "" : "<p>\(e(sn.why))</p>") + "</figcaption><div class=\"codebox\">\(rows)</div></figure>"
+        }
+        guard !blocks.isEmpty else { return "" }
+        return "<section><h2>The core of the change</h2><p class=\"lede\">The lines that carry it, taken from the diff, with notes on what to understand about them. Not the whole diff.</p><div class=\"snips\">\(blocks.joined())</div></section>"
     }
 
     // MARK: The change map

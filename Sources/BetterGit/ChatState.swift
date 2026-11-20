@@ -1,0 +1,147 @@
+import SwiftUI
+import BetterGitCore
+
+/// Talking to an agent about a pull request or about a job's result.
+extension AppState {
+    private var chatsURL: URL? { (worktrees.first?.path ?? repo?.url.path).map { ChatStore.fileURL(forRepoRoot: $0) } }
+
+    func loadChats() {
+        guard !chatsLoaded, !Snapshot.active, let url = chatsURL else { return }
+        chatsLoaded = true
+        chats = ChatStore.load(from: url)
+    }
+    private func saveChats() { if let url = chatsURL { ChatStore.save(chats, to: url) } }
+
+    static func chatKey(pr: Int) -> String { "pr:\(pr)" }
+    static func chatKey(run: String) -> String { "run:\(run)" }
+
+    func thread(_ key: String) -> ChatThread { chats[key] ?? ChatThread(key: key) }
+
+    /// What conversations cost today; counted against the day's budget like a job.
+    var chatCostToday: Double {
+        let start = RunLedger.startOfDay()
+        return chats.values.flatMap(\.messages).filter { $0.at >= start }.reduce(0) { $0 + ($1.costUSD ?? 0) }
+    }
+
+    /// Sends a question. The reply arrives when the agent finishes; until then `chatBusy[key]` says what it is doing.
+    func sendChat(_ key: String, subject: ChatPrompts.Subject, pr: PullRequest?, question: String) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, chatBusy[key] == nil, let repo else { return }
+        guard scanProvider.ready else { toast(.warning, "Add an API key first", "Agents need one in Settings."); return }
+        if spentToday >= factory.dailyUSD { toast(.warning, "Today's budget is spent", "Raise daily_usd in .factory/budgets.yml to keep chatting."); return }
+        loadChats()
+        var t = thread(key)
+        let history = t.messages
+        t.messages.append(ChatMessage(role: .user, text: q))
+        chats[key] = t; chatBusy[key] = "Thinking…"; saveChats()
+        let provider = scanProvider, name = repoDisplayName
+        let budget = max(factoryHasBudgets ? factory.perRunUSD / 2 : agentScanBudget, 0.25)
+        Task {
+            var reply: ChatMessage
+            do {
+                var ctx = JobContext()
+                if let pr {
+                    if let cached = chatContexts[pr.number] { ctx = cached }
+                    else { ctx = try await GitHubClient(repoURL: repo.url).jobContext(number: pr.number); chatContexts[pr.number] = ctx }
+                    ctx.riskSummary = riskSummary(pr.number); ctx.conflictSummary = conflictSummary(pr.number)
+                }
+                ctx.repoName = name
+                let prompt = ChatPrompts.prompt(subject: subject, context: ctx, history: history, question: q)
+                let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: budget) { e in
+                    guard e.kind == .tool else { return }
+                    Task { @MainActor in self.chatBusy[key] = String("\(e.title) \(e.text)".prefix(90)) }
+                }
+                reply = ChatMessage(role: .assistant, text: JobOutput.markdown(from: r.text), costUSD: r.cost, model: r.model)
+                agentSpend += r.cost ?? 0
+            } catch {
+                let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
+                reply = ChatMessage(role: .assistant, text: String(msg.split(separator: "\n").first ?? "The agent didn't answer."), isError: true)
+            }
+            var cur = thread(key); cur.messages.append(reply); chats[key] = cur
+            chatBusy[key] = nil; saveChats()
+        }
+    }
+
+    func clearChat(_ key: String) { chats[key] = nil; saveChats() }
+
+    /// Replaces a finished job's result with an agent's revised version of it.
+    func useAsResult(_ runID: String, text: String) {
+        updateRun(runID) { $0.output = text }
+        toast(.success, "Result updated", "The job now shows the revised version.")
+    }
+}
+
+
+/// What has been put on GitHub for a pull request from this app: a preview image, a comment, a new description, a review.
+enum PostKind: String, CaseIterable {
+    case preview, comment, description, review
+    var label: String { switch self { case .preview: "Preview posted"; case .comment: "Comment posted"; case .description: "Description updated"; case .review: "Review posted" } }
+    var icon: String { switch self { case .preview: "photo"; case .comment: "bubble.left"; case .description: "text.alignleft"; case .review: "checkmark.bubble" } }
+}
+
+extension AppState {
+    /// Everything this app has posted to the PR, in a stable order.
+    func posted(pr n: Int) -> [PostKind] {
+        var kinds = Set(jobRuns.filter { $0.prNumber == n }.flatMap(\.posts).compactMap { PostKind(rawValue: $0.kind) })
+        if agentVerdicts[n]?.postedAt != nil { kinds.insert(.review) }
+        return PostKind.allCases.filter(kinds.contains)
+    }
+}
+
+/// Small icons for what has been posted to a PR, for cards and table rows. Each says what it is on hover.
+struct PostedIcons: View {
+    @Environment(AppState.self) private var state
+    let pr: Int
+    var body: some View {
+        let kinds = state.posted(pr: pr)
+        if !kinds.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(kinds, id: \.self) { k in
+                    Image(systemName: k.icon).font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.success)
+                        .frame(width: 18, height: 18).background(Theme.success.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.success.opacity(0.3))).help(k.label)
+                }
+            }
+        }
+    }
+}
+
+/// The same, written out, for a PR's header.
+struct PostedChips: View {
+    @Environment(AppState.self) private var state
+    let pr: Int
+    var body: some View {
+        ForEach(state.posted(pr: pr), id: \.self) { k in Chip(text: k.label, tone: .good, icon: k.icon) }
+    }
+}
+
+
+extension AppState {
+    /// Posts a review with its findings on the lines they are about. If GitHub refuses a line (the PR moved on since it was read), the review is
+    /// posted without them and the comments are listed in its text instead, so nothing is lost.
+    func postReviewWithComments(_ run: JobRun, body: String, event: ReviewComposer.Event, comments: [InlineDraft]) async -> String? {
+        guard let repo, let n = run.prNumber, !jobPosting.contains(run.id) else { return nil }
+        jobPosting.insert(run.id); defer { jobPosting.remove(run.id) }
+        if githubSlug == nil { githubSlug = await repo.remoteSlug().flatMap(GitHubClient.slug(fromRemote:)) }
+        guard let slug = githubSlug else { return "This repository has no GitHub remote." }
+        let gh = GitHubClient(repoURL: repo.url)
+        do {
+            try await gh.postReview(number: n, slug: slug, body: body, event: event, comments: comments)
+            record(run.id, .init(kind: "review", url: prURL(n)?.absoluteString))
+            toast(.success, "Review posted", comments.isEmpty ? "On \(Theme.prNumber(n))." : "With \(comments.count) comment\(comments.count == 1 ? "" : "s") on the lines they are about.")
+            return nil
+        } catch {
+            let msg = error.localizedDescription
+            guard !comments.isEmpty, msg.contains("422") || msg.localizedCaseInsensitiveContains("could not be resolved") || msg.localizedCaseInsensitiveContains("line") else {
+                return String(msg.split(separator: "\n").first ?? "GitHub refused the review.")
+            }
+            let listed = comments.map { "- `\($0.path):\($0.line)` \($0.body.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n")
+            do {
+                try await gh.postReview(number: n, body: body + "\n\n**Comments that couldn't be placed on a line**\n" + listed, event: event)
+                record(run.id, .init(kind: "review", url: prURL(n)?.absoluteString))
+                toast(.warning, "Review posted without line comments", "GitHub couldn't place them, so they are in the review text.")
+                return nil
+            } catch { return String(error.localizedDescription.split(separator: "\n").first ?? "GitHub refused the review.") }
+        }
+    }
+}

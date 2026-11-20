@@ -16,6 +16,7 @@ struct PRDrawer: View {
                 PRIcon(color: pr.isDraft ? Theme.mutedForeground : Theme.success, size: 15)
                 Text("Pull request").font(Theme.Font.bodyStrong).foregroundStyle(Theme.mutedForeground)
                 Text(verbatim: Theme.prNumber(pr.number)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
+                PostedIcons(pr: pr.number)
                 Spacer(minLength: 8)
                 if let u = pr.url ?? state.prURL(pr.number) {
                     Button { NSWorkspace.shared.open(u) } label: { Label("View on GitHub", systemImage: "arrow.up.right.square") }
@@ -30,6 +31,7 @@ struct PRDrawer: View {
             PRDetailPane(item: item, pr: pr, onDismiss: item == nil ? nil : { if let item { state.dismiss(item) }; state.closeDrawer(drawerID) },
                          drawerID: drawerID)
                 .id(pr.number)
+            PRChat(pr: pr)
         }
         .background(Theme.background)
     }

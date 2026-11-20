@@ -91,6 +91,29 @@ public enum ReportKit {
     .cand h3{font-size:24px;font-weight:700;margin-bottom:8px}
     .wins{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;list-style:none}.wins li{background:var(--wash);border-radius:4px;padding:3px 10px;font-size:13px;color:var(--ink2)}
     .diagram h4{font-size:13.5px;font-weight:600;color:var(--ink2);margin:18px 0 8px}
+    .why .problem{font-size:21px;line-height:1.5;max-width:36em;font-weight:500}.why .why-now{color:var(--ink2);margin-top:12px;font-size:16px}
+    .scns{display:grid;grid-template-columns:1fr 1fr;gap:16px}.scn{background:var(--sheet);border:1px solid var(--rule);border-radius:8px;padding:16px 18px}
+    .scn h3{font-size:16px}.scn .trig{color:var(--ink2);font-size:13.5px;margin-top:4px}.pair{display:grid;grid-template-columns:1fr 22px 1fr;gap:6px;align-items:stretch;margin-top:14px}
+    .pair .arrow{align-self:center;text-align:center;color:var(--ink3);font-size:18px}.side{border-radius:6px;padding:10px 12px;border:1px solid var(--rule)}
+    .side.was{background:#FBF1EE;border-color:#EBCFC8}.side.is{background:#EAF5F0;border-color:#C5E2D6}.side .lab{font-size:11.5px;font-weight:700;color:var(--ink3);margin-bottom:6px}
+    .side ol{list-style:none;display:grid;gap:5px}.side li{font-size:13px;background:#fff;border:1px solid var(--rule);border-radius:5px;padding:4px 8px;position:relative}
+    .side li+li::before{content:"↓";position:absolute;left:10px;top:-13px;font-size:10px;color:var(--ink3)}.side li+li{margin-top:7px}
+    .out{margin-top:10px;font-size:13px;font-weight:600;padding:5px 9px;border-radius:5px;background:var(--wash);color:var(--ink2)}.out.bad{background:#F6DDD8;color:var(--del)}.out.good{background:#DDF2EA;color:var(--add)}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:24px}.sub{font-size:13px;color:var(--ink3);font-weight:600;margin-bottom:10px}
+    .none{background:var(--sheet);border:1px dashed var(--rule);border-radius:6px;padding:14px 16px;color:var(--ink2);font-size:14px}
+    .brk{background:var(--sheet);border:1px solid var(--rule);border-left:5px solid var(--high);border-radius:6px;padding:12px 16px;margin-bottom:10px}.brk.risky{border-left-color:var(--mid)}
+    .brk .tag{font-size:11px;font-weight:700;color:#fff;background:var(--high);border-radius:4px;padding:1px 7px}.brk.risky .tag{background:var(--mod)}.brk h3{font-size:15px;margin-top:6px}.brk p{font-size:13.5px;margin-top:4px;color:var(--ink2)}.brk .who{color:var(--ink3);font-size:12.5px}
+    table.api{width:100%;border-collapse:collapse;background:var(--sheet);border:1px solid var(--rule);border-radius:6px}table.api td{padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top;font-size:13.5px}table.api tr:last-child td{border:0}
+    .kind{font-size:11px;font-weight:700;padding:2px 7px;border-radius:4px;background:var(--wash);color:var(--ink2)}.kind.added{background:#DDF2EA;color:var(--add)}.kind.removed{background:#F6DDD8;color:var(--del)}.kind.changed{background:#F7EBCF;color:var(--mod)}
+    .sig{margin-top:4px;font-size:12.5px;color:var(--ink2)}.sig span{display:inline-block;width:30px;color:var(--ink3)}.sig.old code{text-decoration:line-through;text-decoration-color:#C99}table.api p{margin-top:4px;color:var(--ink2);font-size:13px}
+    .snips{display:grid;gap:18px}.snip{background:var(--sheet);border:1px solid var(--rule);border-radius:8px;overflow:hidden}.snip figcaption{padding:14px 18px;border-bottom:1px solid var(--rule)}
+    .snip .ttl{font-weight:700;font-size:15px}.snip .path{color:var(--ink2);margin-top:2px}.snip figcaption p{color:var(--ink2);font-size:13.5px;margin-top:6px;max-width:48em}
+    .codebox{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;overflow-x:auto;background:#FBFCFD}
+    .ln{display:flex;min-width:max-content}.ln code{white-space:pre;padding-right:18px;font-size:inherit}.ln .no{width:48px;text-align:right;padding-right:10px;color:var(--ink3);flex:none;user-select:none}.ln .sg{width:16px;flex:none;color:var(--ink3);text-align:center}
+    .ln.add{background:#E6F4EE}.ln.add .sg{color:var(--add)}.ln.del{background:#FAEAE6}.ln.del .sg{color:var(--del)}
+    .cm{display:flex;gap:10px;align-items:flex-start;margin:2px 14px 6px 64px;padding:8px 12px;background:#FFF8E1;border:1px solid #EBD9A0;border-radius:6px;font-family:"Avenir Next","Helvetica Neue",system-ui,sans-serif;font-size:13px;line-height:1.5;color:var(--ink);min-width:0;white-space:normal}
+    .cm .bub{flex:none;font-size:10.5px;font-weight:700;color:#8A6A00;background:#F6E7A8;border-radius:3px;padding:1px 6px;margin-top:2px}.cm p{max-width:none;margin:0}
+    @media (max-width:760px){.scns,.two{grid-template-columns:1fr}.pair{grid-template-columns:1fr}.pair .arrow{transform:rotate(90deg)}}
     @media (max-width:760px){.decision{grid-template-columns:1fr}.decision>div+div{border-left:0;border-top:1px solid var(--rule);padding-left:0}.cards2{grid-template-columns:1fr}h1{font-size:34px}}
     @media print{body{padding:0}html{background:#fff}}
     """
@@ -175,7 +198,7 @@ public enum ReportKit {
     }
 
     /// An inline SVG of the graph, left to right.
-    public static func graphSVG(_ g: Graph, width: Double = 960) -> String {
+    public static func graphSVG(_ g: Graph, width: Double = 960, interactive: Bool = false) -> String {
         guard !g.nodes.isEmpty else { return "" }
         let layer = layers(g)
         let count = (layer.values.max() ?? 0) + 1
@@ -220,7 +243,8 @@ public enum ReportKit {
             let x1 = forward ? a.x + nodeW : a.x, y1 = a.y + nodeH / 2
             let x2 = forward ? b.x : b.x + nodeW, y2 = b.y + nodeH / 2
             let dx = max(abs(x2 - x1) * 0.5, 30) * (forward ? 1 : -1)
-            svg += "<path d=\"M\(r(x1)) \(r(y1)) C\(r(x1 + dx)) \(r(y1)) \(r(x2 - dx)) \(r(y2)) \(r(x2)) \(r(y2))\" fill=\"none\" stroke=\"#7C879B\" stroke-width=\"1.4\" marker-end=\"url(#ah)\"/>"
+            let edgeAttrs = interactive ? " class=\"ge\" data-from=\"\(esc(l.from))\" data-to=\"\(esc(l.to))\"" : ""
+            svg += "<path\(edgeAttrs) d=\"M\(r(x1)) \(r(y1)) C\(r(x1 + dx)) \(r(y1)) \(r(x2 - dx)) \(r(y2)) \(r(x2)) \(r(y2))\" fill=\"none\" stroke=\"#7C879B\" stroke-width=\"1.4\" marker-end=\"url(#ah)\"/>"
             let spansOne = abs((layer[l.to] ?? 0) - (layer[l.from] ?? 0)) == 1
             if let t = l.label, !t.isEmpty, spansOne, abs(x2 - x1) >= Double(min(t.count, 22)) * 6.0 + 18 {      // a label that doesn't fit would sit on a node
                 let mx = (x1 + x2) / 2, my = (y1 + y2) / 2
@@ -230,6 +254,7 @@ public enum ReportKit {
         for n in g.nodes {
             guard let p = pos[n.id] else { continue }
             let s = style(n.kind)
+            if interactive { svg += "<g class=\"gn\" data-id=\"\(esc(n.id))\" tabindex=\"0\" role=\"button\">" }
             svg += "<rect x=\"\(r(p.x))\" y=\"\(r(p.y))\" width=\"\(r(nodeW))\" height=\"\(r(nodeH))\" rx=\"5\" fill=\"\(s.fill)\" stroke=\"\(s.stroke)\" stroke-width=\"\(s.bold ? 1.8 : 1.2)\"\(s.dash.isEmpty ? "" : " stroke-dasharray=\"\(s.dash)\"")/>"
             let perLine = max(8, Int(nodeW / 7.2))
             let lines = wrap(n.label, perLine, maxLines: 2)
@@ -241,6 +266,7 @@ public enum ReportKit {
             if showNote, let note = n.note, !note.isEmpty {
                 svg += "<text x=\"\(r(p.x + nodeW / 2))\" y=\"\(r(p.y + 39))\" font-size=\"11\" fill=\"#566074\" text-anchor=\"middle\">\(esc(shorten(note, perLine + 4)))</text>"
             }
+            if interactive { svg += "</g>" }
         }
         return svg + labels + "</svg>"          // labels last, so a node never hides one
     }

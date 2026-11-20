@@ -95,7 +95,7 @@ struct JobsView: View {
                     if let pr = state.prSummary(for: r) {
                         Text(verbatim: pr.title).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail)
                     }
-                    HStack(spacing: 6) {
+                    FlowLayout(spacing: 6) {
                         switch r.status {
                         case .running: Chip(text: "Running", tone: .agent, dot: true)
                         case .done: Chip(text: "Done", tone: .good)
@@ -103,9 +103,9 @@ struct JobsView: View {
                         case .queued: Chip(text: "Queued", tone: .neutral)
                         case .awaitingApproval: Chip(text: "Needs approval", tone: .warn, dot: true)
                         }
-                        Text(verbatim: r.startedAt.formatted(.relative(presentation: .named)))
-                        if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
-                        if !r.posts.isEmpty { Image(systemName: "paperplane.fill").font(.system(size: 9)) }
+                        if let p = r.posts.last, let k = PostKind(rawValue: p.kind) { Chip(text: k.label, tone: .good, icon: k.icon) }
+                        Text(verbatim: r.startedAt.formatted(.relative(presentation: .named))).lineLimit(1).fixedSize()
+                        if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit().lineLimit(1).fixedSize() }
                     }.font(.system(size: 12)).foregroundStyle(Theme.dim)
                 }
                 Spacer(minLength: 0)
@@ -187,8 +187,11 @@ struct JobResultView: View {
     let run: JobRun
     @State private var showPreviewPost = false
     @State private var showTextPost = false
+    @State private var showReviewPost = false
     @State private var copied = false
     enum Tab: Hashable { case result, conversation, replay }
+    enum Format: Hashable { case report, text }
+    @State private var format: Format = .report
     @State private var tab: Tab = Snapshot.view == "jobsfx-live" ? .conversation : .result
 
     var body: some View {
@@ -196,7 +199,13 @@ struct JobResultView: View {
         VStack(spacing: 0) {
             header(live)
             if live.status != .running && !live.events.isEmpty {
-                SegmentedTabs(items: [(Tab.result, live.status == .failed ? "Error" : "Result"), (Tab.conversation, "Conversation · \(live.events.count)"), (Tab.replay, "Replay")], selection: $tab).padding(.vertical, 8)
+                HStack(spacing: 12) {
+                    SegmentedTabs(items: [(Tab.result, live.status == .failed ? "Error" : "Result"), (Tab.conversation, "Conversation · \(live.events.count)"), (Tab.replay, "Replay")], selection: $tab)
+                    // A result that is a page can also be read as text, to copy or post.
+                    if live.status == .done, live.text != nil, tab == .result {
+                        SegmentedTabs(items: [(Format.report, "Report"), (Format.text, "Text")], selection: $format)
+                    }
+                }.padding(.vertical, 8).padding(.horizontal, 12)
             }
             metaStrip(live)
             Rectangle().fill(Theme.line).frame(height: 1)
@@ -223,13 +232,16 @@ struct JobResultView: View {
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             case .done:
-                if live.isHTML, let html = live.output { WebPreview(html: html) }
+                if live.isHTML, format == .text, let text = live.text { TextResult(text: text) }
+                else if live.isHTML, let html = live.output { WebPreview(html: html) }
                 else { PageScroll { MarkdownView(text: live.output ?? "").padding(24).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity) } }
             }
             }
+            if live.status == .done { RunChat(run: live) }
         }
         .sheet(isPresented: $showPreviewPost) { PostPreviewSheet(run: live) }
         .sheet(isPresented: $showTextPost) { PostTextSheet(run: live) }
+        .sheet(isPresented: $showReviewPost) { ReviewPostSheet(run: live) }
     }
 
     /// What this run was given and what it has used, in one line each.
@@ -237,14 +249,13 @@ struct JobResultView: View {
         let budget = state.factoryHasBudgets ? state.factory.perRunUSD : nil
         let end = r.finishedAt ?? .now
         let lanes = Set(r.events.compactMap(\.lane)).sorted()
-        return HStack(alignment: .top, spacing: 28) {
+        return FlowLayout(spacing: 22) {
             meta("Agents", lanes.isEmpty ? "One agent" : lanes.joined(separator: " and ") + ", in parallel")
             if let m = r.model { meta("Model", m.replacingOccurrences(of: "claude-", with: "")) }
             meta("Cost", (r.costUSD.map { String(format: "$%.2f", $0) } ?? "–") + (budget.map { String(format: " of $%.2f budget", $0) } ?? ""))
             meta("Time", ReplayClock.format(end.timeIntervalSince(r.startedAt)))
             meta("Tools", r.writes ? "Read, search, edit, run checks" : "Read and search only")
             if let b = r.branch { meta("Branch", b) }
-            Spacer(minLength: 0)
         }.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.inset)
     }
     private func meta(_ k: String, _ v: String) -> some View {
@@ -255,47 +266,66 @@ struct JobResultView: View {
     }
 
     private func header(_ r: JobRun) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: r.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                HStack(spacing: 8) {
-                    if let m = r.model { Text(verbatim: m.replacingOccurrences(of: "claude-", with: "")) }
-                    if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
-                    ForEach(Array(r.posts.enumerated()), id: \.offset) { _, p in
-                        Label("Posted \(p.kind) \(p.at.formatted(.relative(presentation: .named)))", systemImage: "paperplane.fill").foregroundStyle(Theme.good)
-                    }
-                }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+        let titleBlock = VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: r.title).font(.system(size: 15, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            FlowLayout(spacing: 10) {
+                if let m = r.model { Text(verbatim: m.replacingOccurrences(of: "claude-", with: "")) }
+                if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
+                ForEach(Array(r.posts.enumerated()), id: \.offset) { _, p in
+                    Label("Posted \(p.kind) \(p.at.formatted(.relative(presentation: .named)))", systemImage: "paperplane.fill").foregroundStyle(Theme.good)
+                }
+            }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            // Side by side when there is room; otherwise the buttons wrap onto their own rows under the title.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    titleBlock
+                    Spacer(minLength: 8)
+                    if r.status == .done { HStack(spacing: 8) { rerunButton(r); actions(r) } }       // a failed run has its own Run again button below
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    titleBlock
+                    if r.status == .done { FlowLayout(spacing: 8) { rerunButton(r); actions(r) } }
+                }
             }
-            Spacer(minLength: 8)
-            if r.status == .done { rerunButton(r); actions(r) }          // a failed run has its own Run again button below
-        }.padding(.horizontal, 16).frame(minHeight: 56)
-        if let pr = state.prSummary(for: r) { prLine(pr).padding(.horizontal, 16).padding(.bottom, 10) }
+            .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+            if let pr = state.prSummary(for: r) { prLine(pr).padding(.horizontal, 16).padding(.bottom, 10) }
         }
     }
 
     /// Which pull request this is: its title (a link), who wrote it, the branches, and how big it is.
     private func prLine(_ pr: PRSummary) -> some View {
-        HStack(spacing: 10) {
-            HoverLink(text: pr.title, url: pr.url.flatMap(URL.init(string:)), font: .system(size: 13, weight: .medium), color: Theme.text)
-                .layoutPriority(0)
-            Spacer(minLength: 8)
+        let title = Text(verbatim: pr.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+        let facts = FlowLayout(spacing: 8) {
             Avatar(login: pr.author, size: 16)
-            Text(verbatim: pr.author).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize()
-            BranchRef(name: pr.head).layoutPriority(1)
-            Text("into").font(.system(size: 12)).foregroundStyle(Theme.faint).fixedSize()
-            BranchRef(name: pr.base).fixedSize()
-            Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good).fixedSize()
-            Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad).fixedSize()
+            Text(verbatim: pr.author).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
+            BranchRef(name: pr.head)
+            Text("into").font(.system(size: 12)).foregroundStyle(Theme.faint)
+            BranchRef(name: pr.base)
+            Text(verbatim: "+\(pr.additions)").foregroundStyle(Theme.good)
+            Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
         }.font(.system(size: 12.5).monospacedDigit())
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) { title.lineLimit(1); Spacer(minLength: 8); facts.fixedSize() }
+            VStack(alignment: .leading, spacing: 6) { title.lineLimit(2).fixedSize(horizontal: false, vertical: true); facts }
+        }
     }
 
     @ViewBuilder private func actions(_ r: JobRun) -> some View {
         if r.isHTML {
+            if let text = r.text {
+                Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string); copied = true
+                    Task { try? await Task.sleep(for: .seconds(2)); copied = false } } label: { Label(copied ? "Copied" : "Copy as text", systemImage: copied ? "checkmark" : "doc.on.doc") }.buttonStyle(PrimerButtonStyle())
+                if r.prNumber != nil {
+                    if r.review != nil { Button { showReviewPost = true } label: { Label("Post review…", systemImage: "text.bubble") }.buttonStyle(PrimerButtonStyle(accent: true)) }
+                    else { Button { showTextPost = true } label: { Label("Post to PR…", systemImage: "paperplane") }.buttonStyle(PrimerButtonStyle(accent: true)) }
+                }
+            }
             Button { open(r) } label: { Label("Open in browser", systemImage: "safari") }.buttonStyle(PrimerButtonStyle())
             Button { savePNG(r) } label: { Label("Save image…", systemImage: "square.and.arrow.down") }.buttonStyle(PrimerButtonStyle())
             if r.prNumber != nil {
-                Button { showPreviewPost = true } label: { Label("Post preview…", systemImage: "paperplane") }.buttonStyle(PrimerButtonStyle(accent: true))
+                Button { showPreviewPost = true } label: { Label("Post preview…", systemImage: "photo") }.buttonStyle(r.text == nil ? PrimerButtonStyle(accent: true) : PrimerButtonStyle())
             }
         } else {
             Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(r.output ?? "", forType: .string); copied = true
@@ -427,7 +457,18 @@ struct PostTextSheet: View {
             }
         }
         .padding(20).frame(width: 680)
-        .onAppear { if text.isEmpty { text = run.output ?? "" } }
+        .onAppear { if text.isEmpty { text = run.text ?? run.output ?? "" } }
+    }
+}
+
+/// A text result you can read and copy, set in a plain column.
+struct TextResult: View {
+    let text: String
+    var body: some View {
+        PageScroll {
+            Text(verbatim: text).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(Theme.foreground).textSelection(.enabled)
+                .padding(24).frame(maxWidth: 860, alignment: .leading).frame(maxWidth: .infinity)
+        }
     }
 }
 

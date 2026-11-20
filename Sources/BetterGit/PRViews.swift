@@ -178,22 +178,26 @@ struct TrunkRow: View {
     }
 }
 
-// MARK: Stacks tab
+// MARK: Stacks and canvas views (inside the Pull Requests page)
 
-struct StacksView: View {
+/// How the Pull Requests page shows the open PRs.
+enum PRViewMode: String, CaseIterable, Identifiable {
+    case flat = "Flat", stacks = "Stacks", canvas = "Canvas"
+    var id: String { rawValue }
+}
+enum StackFilter: String, CaseIterable, Identifiable { case all = "All", stacked = "Stacked", conflicting = "Conflicting"; var id: String { rawValue } }
+
+/// The stacks list or the conflict canvas. The page above it holds the switch and the filters.
+struct StacksContent: View {
     @Environment(AppState.self) private var state
-    private enum Mode: String, CaseIterable { case stacks = "Stacks", canvas = "Canvas" }
-    private enum Filter: String, CaseIterable { case all = "All", stacked = "Stacked", conflicting = "Conflicting" }
-    @State private var mode: Mode = Snapshot.view == "stacks-canvas" ? .canvas : .stacks
-    @State private var filter: Filter = .all
-    @State private var minimum: ConflictSeverity = .low
-    @State private var showStackLines = true
+    let mode: PRViewMode
+    let filter: StackFilter
+    let minimum: ConflictSeverity
+    let showStackLines: Bool
     @State private var selected: Int?
 
     var body: some View {
-        VStack(spacing: 0) {
-            toolbar
-            Divider().overlay(Theme.line)
+        Group {
             if let e = state.prError {
                 PRErrorView(message: e)
             } else if state.stacks.isEmpty && !state.prLoading {
@@ -215,31 +219,6 @@ struct StacksView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    }
-
-    private var toolbar: some View {
-        let overlaps = state.conflicts.filter { !$0.realFiles.isEmpty && !state.isVerifiedClean($0) }.count
-        return HStack(spacing: 14) {
-            Picker("", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 170)
-            if mode == .stacks {
-                Picker("", selection: $filter) { ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 270)
-            } else {
-                Picker("", selection: $minimum) {
-                    Text("All overlaps").tag(ConflictSeverity.low); Text("Medium and up").tag(ConflictSeverity.medium); Text("High only").tag(ConflictSeverity.high)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 330)
-                Toggle("Stack lines", isOn: $showStackLines).toggleStyle(.switch).controlSize(.small)
-            }
-            Spacer()
-            if state.riskScanning {
-                HStack(spacing: 6) { ProgressView().controlSize(.mini); Text("Reading files \(state.riskDone)/\(state.riskTotal)") }.foregroundStyle(Theme.faint)
-            }
-            Text("\(state.pullRequests.count) open").foregroundStyle(Theme.dim)
-            Text("\(state.stacks.filter(\.isStacked).count) stacks").foregroundStyle(Theme.dim)
-            Text("\(overlaps) overlap").foregroundStyle(overlaps > 0 ? Theme.warn : Theme.dim)
-        }
-        .font(.system(size: 13)).padding(.horizontal, 16).padding(.vertical, 9)
     }
 
     @ViewBuilder private var canvas: some View {

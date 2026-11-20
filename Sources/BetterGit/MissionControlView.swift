@@ -27,8 +27,8 @@ struct MissionControlView: View {
                         ThinBar(value: Double(running.count) / Double(max(state.factory.slots, 1)), tone: Theme.agent)
                     }
                     KPITile(label: "Queued", value: "\(queued.count)", note: queued.isEmpty ? "No wait" : "waiting for a slot", icon: "clock")
-                    KPITile(label: "Spend today", value: Self.money(today.cost), note: "of \(Self.money(state.factory.dailyUSD)) a day", tone: today.cost >= state.factory.dailyUSD ? Theme.bad : Theme.text, icon: "dollarsign.circle") {
-                        ThinBar(value: today.cost / max(state.factory.dailyUSD, 0.01), tone: today.cost >= state.factory.dailyUSD * 0.8 ? Theme.warn : Theme.accent)
+                    KPITile(label: "Spend today", value: Self.money(today.cost + state.chatCostToday), note: "of \(Self.money(state.factory.dailyUSD)) a day", tone: state.spentToday >= state.factory.dailyUSD ? Theme.bad : Theme.text, icon: "dollarsign.circle") {
+                        ThinBar(value: state.spentToday / max(state.factory.dailyUSD, 0.01), tone: state.spentToday >= state.factory.dailyUSD * 0.8 ? Theme.warn : Theme.accent)
                     }
                     KPITile(label: "Posted", value: Self.percent(state.jobRuns, since: since.addingTimeInterval(-6 * 86_400)), note: "of runs, 7 days", icon: "paperplane")
                     KPITile(label: "Failed", value: Self.failed(state.jobRuns, since: since.addingTimeInterval(-6 * 86_400)), note: "of runs, 7 days", icon: "exclamationmark.triangle")

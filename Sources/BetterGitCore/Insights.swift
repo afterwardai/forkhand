@@ -55,7 +55,7 @@ public enum Insights {
                 s.suggestions.append(.init(tone: .fix, title: "\(kind.title) fails \(k.2) times in \(k.1)",
                                            detail: "Open its failed runs to see where the agent stops. A missing key, a budget that is too low or a timeout are the usual causes."))
             }
-            if kind.output == .markdown, kind.scope == .pullRequest, k.3 >= 5, k.4 == 0 {
+            if kind.output == .markdown || kind == .reviewPR, kind.scope == .pullRequest, k.3 >= 5, k.4 == 0 {
                 s.suggestions.append(.init(tone: .learn, title: "\(k.3) \(kind.title.lowercased()) runs finished and none were posted",
                                            detail: "Either the results are not useful yet, or posting takes too many steps. Check one result and tighten the task's instructions."))
             }

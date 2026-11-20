@@ -37,6 +37,10 @@ public struct PRDetail: Sendable {
     public let failing: [FailingCheck]
     public let reviews: [ReviewNote]
 
+    public init(number: Int, title: String, body: String, head: String, base: String, url: URL?, files: [PRFileStat], failing: [FailingCheck] = [], reviews: [ReviewNote] = []) {
+        self.number = number; self.title = title; self.body = body; self.head = head; self.base = base; self.url = url; self.files = files; self.failing = failing; self.reviews = reviews
+    }
+
     public var risk: [RiskFile] { RiskRanker.rank(files.map { ($0.path, $0.additions, $0.deletions) }) }
     public var changesRequested: [ReviewNote] { reviews.filter { $0.state == "CHANGES_REQUESTED" } }
 }

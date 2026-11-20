@@ -65,7 +65,8 @@ struct JobBar: View {
     private func chip(_ c: JobChoice, _ ready: Bool) -> some View {
         let last = state.latestRun(of: c, pr: pr.number)
         let st: JobChip.State = switch last?.status { case .running?, .queued?: .running; case .awaitingApproval?: .waiting; case .failed?: .failed; case .done?: .done; case nil: .idle }
-        return JobChip(title: c.title, icon: c.icon, state: st, edits: c.writes, enabled: ready && st != .running, help: c.summary,
+        let posted = last?.posts.last.flatMap { PostKind(rawValue: $0.kind) }
+        return JobChip(title: c.title, icon: c.icon, state: st, edits: c.writes, posted: posted, enabled: ready && st != .running, help: c.summary + (posted.map { "\n\($0.label)." } ?? ""),
                        run: { if let id = state.run(c, pr: pr) { state.openRun(id, from: drawerID) } },
                        open: last.map { r in { state.openRun(r.id, from: drawerID) } })
     }
@@ -77,6 +78,7 @@ struct JobChip: View {
     let icon: String
     var state: State = .idle
     var edits = false
+    var posted: PostKind? = nil
     var enabled = true
     var help = ""
     let run: () -> Void
@@ -90,7 +92,9 @@ struct JobChip: View {
                     Text(title).font(.system(size: 12.5, weight: .medium))
                     if edits { Image(systemName: "pencil").font(.system(size: 9)).foregroundStyle(Theme.faint).help("This job edits files in its own worktree") }
                     switch state {
-                    case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.success)
+                    case .done:
+                        if let posted { Image(systemName: posted.icon).font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.success).help(posted.label) }
+                        else { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.success) }
                     case .failed: Circle().fill(Theme.danger).frame(width: 6, height: 6)
                     case .waiting: Circle().fill(Theme.warning).frame(width: 6, height: 6)
                     default: EmptyView()

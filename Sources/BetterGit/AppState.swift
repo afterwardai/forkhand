@@ -12,10 +12,10 @@ enum CommitSheet: Identifiable {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case mission = "Mission Control", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", stacks = "PR Stacks", owners = "Owners", agents = "Agents", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
+    case mission = "Mission Control", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", owners = "Pull Requests", agents = "Agents", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
     var id: String { rawValue }
     static let top: [Section] = [.mission, .pipeline, .jobs, .inbox]
-    static let repository: [Section] = [.history, .changes, .stacks, .owners, .agents, .activity]
+    static let repository: [Section] = [.history, .changes, .owners, .agents, .activity]
     static let knowledge: [Section] = [.wiki, .readiness, .insights]
     var icon: String {
         switch self {
@@ -24,8 +24,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .inbox: "tray.full"
         case .history: "point.3.connected.trianglepath.dotted"
         case .changes: "square.and.pencil"
-        case .stacks: "square.stack.3d.up"
-        case .owners: "person.2"
+        case .owners: "arrow.triangle.pull"
         case .agents: "cpu"
         case .activity: "chart.bar.xaxis"
         case .jobs: "wand.and.stars"
@@ -38,6 +37,8 @@ enum Section: String, CaseIterable, Identifiable {
     }
 }
 
+struct FullReview: Equatable { let pr: Int; var path: String? }
+
 /// Asks the panel strip to scroll a panel into view. `tick` makes asking again for the same panel count.
 struct DrawerFocus: Equatable { let id: UUID; let tick: Int }
 
@@ -48,7 +49,6 @@ struct DrawerItem: Identifiable, Equatable {
     }
     let id = UUID()
     var kind: Kind
-    var width: Double
 }
 
 struct AppToast: Identifiable {
@@ -146,9 +146,11 @@ final class AppState {
     /// The pull request open in the drawer, from any page.
     /// The panels open on the right, left to right. Each can be opened from the one before it, so a PR leads to a related PR, or to the result of a job.
     var drawers: [DrawerItem] = []
-    /// The width a new panel starts at: whatever you last dragged one to.
-    var drawerWidth: Double = 520
     var drawerFocus: DrawerFocus?
+    /// A pull request's code opened over the whole window: the PR and the file shown first.
+    var fullReview: FullReview?
+    /// The width of the whole drawer, set by dragging its left edge. nil: it grows with the panels (520 each) up to what the window allows.
+    var drawerTotal: Double?
     /// Pull requests opened from a link that the open-PR list doesn't hold (merged, closed, or not loaded yet).
     var linkedPRs: [Int: PullRequest] = [:]
     func pullRequest(_ n: Int) -> PullRequest? { pullRequests.first { $0.number == n } ?? linkedPRs[n] }
@@ -162,7 +164,7 @@ final class AppState {
 
     private func pushDrawer(_ kind: DrawerItem.Kind, from parent: UUID?) -> UUID {
         if let existing = drawers.first(where: { $0.kind == kind }) { drawerFocus = DrawerFocus(id: existing.id, tick: (drawerFocus?.tick ?? 0) + 1); return existing.id }
-        let item = DrawerItem(kind: kind, width: kind.isRun ? max(drawerWidth, 620) : drawerWidth)
+        let item = DrawerItem(kind: kind)
         var list = drawers
         if let parent, let i = list.firstIndex(where: { $0.id == parent }) { list.insert(item, at: i + 1) } else { list.append(item) }
         withAnimation(.snappy(duration: 0.22)) { drawers = list }
@@ -202,6 +204,11 @@ final class AppState {
     var factoryHasBudgets = false
     /// Jobs people wrote, from `.factory/tasks/*.yml`.
     var customJobs: [JobTemplate] = []
+    /// Conversations with an agent, about a PR ("pr:12") or about a job's result ("run:<id>"), and what each one is doing right now.
+    var chats: [String: ChatThread] = [:]
+    var chatBusy: [String: String] = [:]
+    @ObservationIgnored var chatContexts: [Int: JobContext] = [:]
+    @ObservationIgnored var chatsLoaded = false
     var showJobEditor = false
     var readiness: ReadinessReport?
     var readinessScanning = false
@@ -614,13 +621,13 @@ final class AppState {
     /// The gates a PR trips, from its changed files (known once its details are loaded).
     func gateHits(_ n: Int) -> [FactoryConfig.Gate] { factory.hits(files: (prDetails[n]?.files ?? []).map(\.path)) }
 
-    var spentToday: Double { RunLedger.totals(jobRuns, since: RunLedger.startOfDay()).cost }
+    var spentToday: Double { RunLedger.totals(jobRuns, since: RunLedger.startOfDay()).cost + chatCostToday }
     var runningCount: Int { RunLedger.running(jobRuns).count }
     var queuedRuns: [JobRun] { jobRuns.filter { $0.status == .queued }.sorted { $0.startedAt < $1.startedAt } }
 
     private func saveJobs() { if let url = jobsURL { JobStore.save(jobRuns, to: url) } }
 
-    private func updateRun(_ id: String, _ change: (inout JobRun) -> Void) {
+    func updateRun(_ id: String, _ change: (inout JobRun) -> Void) {
         guard let i = jobRuns.firstIndex(where: { $0.id == id }) else { return }
         change(&jobRuns[i]); saveJobs()
     }
@@ -633,7 +640,7 @@ final class AppState {
     func jobRun(_ id: String?) -> JobRun? { id.flatMap { id in jobRuns.first { $0.id == id } } }
 
     /// What the app already worked out about a PR, so a job doesn't have to rediscover it.
-    private func riskSummary(_ n: Int) -> String {
+    func riskSummary(_ n: Int) -> String {
         guard let r = state_prRisk(n) else { return "" }
         var lines = ["Risk: \(r.tier.title) (file signals \(r.score))."]
         lines += r.signals.prefix(5).map { "- \($0.points > 0 ? "+" : "")\($0.points) \($0.title): \($0.detail)" }
@@ -643,7 +650,7 @@ final class AppState {
     }
     private func state_prRisk(_ n: Int) -> PRRisk? { prRisks[n] }
 
-    private func conflictSummary(_ n: Int) -> String {
+    func conflictSummary(_ n: Int) -> String {
         conflicts.filter { $0.involves(n) && !$0.realFiles.isEmpty && !isVerifiedClean($0) }.prefix(6).map { c in
             "#\(c.other(than: n)) (\(c.realFiles.prefix(3).map(\.path).joined(separator: ", ")))"
         }.joined(separator: "; ")
@@ -652,7 +659,7 @@ final class AppState {
     /// Starts a job and returns its run id at once; the run fills in when the agent finishes. If every slot is busy it waits in the queue,
     /// and if today's budget is spent it is refused. The result opens in the Runs tab.
     @discardableResult
-    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil) -> String? {
+    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil, note: String? = nil) -> String? {
         guard repo != nil else { return nil }
         loadJobs()
         let isPR = template.map { $0.scope == .pullRequest } ?? (kind.scope == .pullRequest)
@@ -660,6 +667,7 @@ final class AppState {
         let title = isPR ? "\(label) · \(Theme.prNumber(pr?.number ?? 0))" : "\(label) · \(repoDisplayName)"
         var run = JobRun(kind: kind, prNumber: pr?.number, title: title)
         if let template { run.custom = CustomJobInfo(template) }
+        run.note = note
         if isPR { run.pr = pr.map(PRSummary.init) }
         if kind == .implement { run.task = task; run.title = "Implement · " + String(task.prefix(48)) }
         selectedJobID = run.id
@@ -695,6 +703,7 @@ final class AppState {
         let provider = scanProvider, name = repoDisplayName
         let budget = factoryHasBudgets ? factory.perRunUSD : max(agentScanBudget * 2, 1.0)
         let task = jobRun(id)?.task ?? ""
+        let note = jobRun(id)?.note
         let wiki = WikiPages.context(wikiPages)
         let emit: @Sendable (JobEvent) -> Void = { event in Task { @MainActor in self.appendJobEvent(id, event) } }
         let isPR = jobRun(id)?.isPRScope ?? (kind.scope == .pullRequest)
@@ -705,14 +714,14 @@ final class AppState {
                 if let pr, isPR {
                     ctx = try await GitHubClient(repoURL: repo.url).jobContext(number: pr.number)
                     ctx.riskSummary = riskSummary(pr.number); ctx.conflictSummary = conflictSummary(pr.number)
-                    if kind == .visualizePR { ctx.report = await reportFacts(for: pr, context: ctx, repoURL: repo.url) }
+                    if kind == .visualizePR || kind == .reviewPR { ctx.report = await reportFacts(for: pr, context: ctx, repoURL: repo.url) }
                 }
                 ctx.repoName = name
                 switch kind {
                 case .custom:
                     guard let t = template else { throw AgentScanError.failed("This job's file in .factory/tasks/ was deleted or can't be read.") }
                     let runID = "r-" + String(id.prefix(6))
-                    var prompt = JobPrompts.custom(t, context: ctx, runID: runID)
+                    var prompt = JobPrompts.custom(t, context: ctx, runID: runID).with(note)
                     if !wiki.isEmpty { prompt = JobPrompts.Prompt(instructions: prompt.instructions + "\n\nWiki context:\n" + wiki, stdin: prompt.stdin) }
                     let jobBudget = t.budget ?? budget
                     if !t.canEdit {
@@ -735,7 +744,7 @@ final class AppState {
                     }
                 case .implement:
                     // Step one is read-only: a plan. Nothing is written until the person approves it.
-                    let r = try await JobRunner.run(JobPrompts.plan(task: task, wiki: wiki), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, onEvent: emit)
+                    let r = try await JobRunner.run(JobPrompts.plan(task: task, wiki: wiki).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, onEvent: emit)
                     updateRun(id) { $0.status = .awaitingApproval; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost }
                     agentSpend += r.cost ?? 0
                 case .fixCI:
@@ -747,13 +756,13 @@ final class AppState {
                     let base = try await Shell.run("git", ["rev-parse", "FETCH_HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
                     let wt = try await JobWorktree.make(repo: repo.url, name: "fix-ci-\(pr.number)-\(id.prefix(6))", from: base)
                     updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
-                    let r = try await JobRunner.run(JobPrompts.fixCI(ctx, runID: "r-" + String(id.prefix(6))), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
+                    let r = try await JobRunner.run(JobPrompts.fixCI(ctx, runID: "r-" + String(id.prefix(6))).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
                     let made = await JobWorktree.result(at: wt.path, base: base)
                     updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
                     agentSpend += r.cost ?? 0
                 default:
-                    let result = try await JobRunner.execute(kind, context: ctx, repoName: name, repo: repo.url, provider: provider, budgetUSD: budget, onEvent: emit)
-                    updateRun(id) { $0.status = .done; $0.output = result.output; $0.model = result.model; $0.costUSD = result.cost; $0.finishedAt = .now }
+                    let result = try await JobRunner.execute(kind, context: ctx, repoName: name, repo: repo.url, provider: provider, budgetUSD: budget, note: note, onEvent: emit)
+                    updateRun(id) { $0.status = .done; $0.output = result.output; $0.text = result.text; $0.review = result.review; $0.model = result.model; $0.costUSD = result.cost; $0.finishedAt = .now }
                     agentSpend += result.cost
                 }
             } catch {
@@ -821,6 +830,9 @@ final class AppState {
         f.review = switch pr.review { case .approved: "Approved"; case .changesRequested: "Changes requested"; case .required: "Review required"; case .none: "No review yet" }
         f.isDraft = pr.isDraft
         f.risk = prRisks[pr.number]
+        // The code shown in the report comes from the diff, so make sure it is here.
+        if let patches = prPatches[pr.number], !patches.isEmpty { f.diffs = patches }
+        else if let text = try? await GitHubClient(repoURL: repoURL).patch(number: pr.number) { f.diffs = DiffParser.parse(text); prPatches[pr.number] = f.diffs }
         f.clashes = conflicts.filter { $0.involves(pr.number) && !$0.realFiles.isEmpty && !isVerifiedClean($0) }.prefix(6).map { c in
             PRReportFacts.Clash(number: c.other(than: pr.number), title: pullRequests.first { $0.number == c.other(than: pr.number) }?.title ?? "", files: c.realFiles.map(\.path))
         }
@@ -833,7 +845,7 @@ final class AppState {
         saveJobs()
     }
 
-    private func record(_ id: String, _ post: JobRun.Post) { updateRun(id) { $0.posts.append(post) } }
+    func record(_ id: String, _ post: JobRun.Post) { updateRun(id) { $0.posts.append(post) } }
 
     /// Posts markdown to the PR as a comment.
     func postJobComment(_ run: JobRun, body: String) async -> String? {

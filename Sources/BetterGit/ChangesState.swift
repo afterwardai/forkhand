@@ -161,12 +161,12 @@ extension AppState {
 
     /// Starts the same job again with the same input.
     @discardableResult
-    func rerun(_ r: JobRun, pr: PullRequest?) -> String? {
+    func rerun(_ r: JobRun, pr: PullRequest?, note: String? = nil) -> String? {
         if r.kind == .custom {
             guard let t = customJobs.first(where: { $0.id == r.custom?.templateID }) else { toast(.error, "That job no longer exists", "Its file in .factory/tasks/ was deleted."); return nil }
-            return runJob(.custom, pr: pr, template: t)
+            return runJob(.custom, pr: pr, template: t, note: note ?? r.note)
         }
-        return runJob(r.kind, pr: pr, task: r.task ?? "")
+        return runJob(r.kind, pr: pr, task: r.task ?? "", note: note ?? r.note)
     }
 
     func saveJob(_ t: JobTemplate) {

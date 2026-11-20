@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import BetterGitCore
 
 struct BetterGitApp: App {
     @State private var state = AppState()
@@ -83,6 +84,15 @@ enum Entry {
                 exit(0)
             }
             RunLoop.main.run()
+        }
+        // `--wiki-html pages.json out.html`: render the wiki site from a model answer, for checking it by hand.
+        if let i = args.firstIndex(of: "--wiki-html"), args.count > i + 2 {
+            do {
+                let pages = try WikiPages.parse(try String(contentsOfFile: args[i + 1], encoding: .utf8))
+                try WikiSite.html(repo: "better-git-desktop", pages: pages, model: "sample").write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+                print("wrote \(args[i + 2])")
+            } catch { print("wiki failed: \(error)") }
+            exit(0)
         }
         // Offscreen render mode: no window server connection needed.
         if let i = args.firstIndex(of: "--snapshot"), args.count > i + 4 {

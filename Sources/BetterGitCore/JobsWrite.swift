@@ -1,12 +1,61 @@
 import Foundation
 
-/// A page of the generated wiki. The agent writes them; the app stores them in one run's output, separated by a marker line.
-public struct WikiPage: Sendable, Hashable, Identifiable {
+/// A page of the generated wiki. The agent answers in typed parts (summary, facts, a diagram, sections, files, commands, terms) so the app can lay each
+/// one out properly; `body` is the same content as markdown, which is what other agents read as context.
+public struct WikiPage: Sendable, Hashable, Identifiable, Codable {
+    public struct Fact: Sendable, Hashable, Codable { public var label: String, value: String
+        public init(label: String, value: String) { self.label = label; self.value = value } }
+    public struct Node: Sendable, Hashable, Codable { public var id: String, label: String, kind: String, note: String
+        public init(id: String, label: String, kind: String = "existing", note: String = "") { self.id = id; self.label = label; self.kind = kind; self.note = note } }
+    public struct Link: Sendable, Hashable, Codable { public var from: String, to: String, label: String
+        public init(from: String, to: String, label: String = "") { self.from = from; self.to = to; self.label = label } }
+    public struct Section: Sendable, Hashable, Codable { public var title: String, body: String
+        public init(title: String, body: String) { self.title = title; self.body = body } }
+    public struct File: Sendable, Hashable, Codable { public var path: String, role: String
+        public init(path: String, role: String) { self.path = path; self.role = role } }
+    public struct Command: Sendable, Hashable, Codable { public var label: String, command: String, note: String
+        public init(label: String, command: String, note: String = "") { self.label = label; self.command = command; self.note = note } }
+    public struct Term: Sendable, Hashable, Codable { public var term: String, meaning: String
+        public init(term: String, meaning: String) { self.term = term; self.meaning = meaning } }
+
     public var group: String
     public var title: String
-    public var body: String
+    public var summary: String
+    public var facts: [Fact]
+    public var nodes: [Node]
+    public var links: [Link]
+    public var sections: [Section]
+    public var files: [File]
+    public var commands: [Command]
+    public var terms: [Term]
+    public var related: [String]
     public var id: String { group + "/" + title }
-    public init(group: String, title: String, body: String) { self.group = group; self.title = title; self.body = body }
+
+    public init(group: String, title: String, summary: String = "", facts: [Fact] = [], nodes: [Node] = [], links: [Link] = [], sections: [Section] = [],
+                files: [File] = [], commands: [Command] = [], terms: [Term] = [], related: [String] = []) {
+        self.group = group; self.title = title; self.summary = summary; self.facts = facts; self.nodes = nodes; self.links = links
+        self.sections = sections; self.files = files; self.commands = commands; self.terms = terms; self.related = related
+    }
+
+    /// A page that is only markdown (what older runs stored).
+    public init(group: String, title: String, body: String) {
+        self.init(group: group, title: title, sections: [Section(title: "", body: body)])
+    }
+
+    /// The page as markdown, for agents and for copying.
+    public var body: String {
+        var out = [String]()
+        if !summary.isEmpty { out.append(summary) }
+        for s in sections { out.append(s.title.isEmpty ? s.body : "### \(s.title)\n\(s.body)") }
+        if !nodes.isEmpty && !links.isEmpty {
+            let name = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0.label) })
+            out.append("### How the parts connect\n" + links.map { "- \(name[$0.from] ?? $0.from) → \(name[$0.to] ?? $0.to)" + ($0.label.isEmpty ? "" : " (\($0.label))") }.joined(separator: "\n"))
+        }
+        if !files.isEmpty { out.append("### Key files\n" + files.map { "- `\($0.path)` \($0.role)" }.joined(separator: "\n")) }
+        if !commands.isEmpty { out.append("### Commands\n" + commands.map { "- \($0.label): `\($0.command)`" }.joined(separator: "\n")) }
+        if !terms.isEmpty { out.append("### Terms\n" + terms.map { "- **\($0.term)**: \($0.meaning)" }.joined(separator: "\n")) }
+        return out.joined(separator: "\n\n")
+    }
 }
 
 public enum WikiPages {
@@ -15,24 +64,61 @@ public enum WikiPages {
     public static func parse(_ text: String) throws -> [WikiPage] {
         var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.hasPrefix("```") { t = JobOutput.markdown(from: t) }
-        guard let a = t.firstIndex(of: "{"), let b = t.lastIndex(of: "}"), a < b,
-              let obj = try? JSONSerialization.jsonObject(with: Data(t[a...b].utf8)) as? [String: Any], let arr = obj["pages"] as? [[String: Any]] else {
+        guard let obj = JSONText.object(in: t), let arr = obj["pages"] as? [[String: Any]] else {
             throw AgentScanError.badOutput("the wiki pages weren't valid JSON")
         }
+        func s(_ v: Any?, _ n: Int) -> String { String(((v as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(n)) }
+        func list(_ v: Any?) -> [[String: Any]] { (v as? [[String: Any]]) ?? [] }
         let pages = arr.compactMap { p -> WikiPage? in
-            guard let title = p["title"] as? String, let body = p["body"] as? String, !title.isEmpty, !body.isEmpty else { return nil }
-            return WikiPage(group: (p["group"] as? String) ?? "", title: title, body: body)
+            let title = s(p["title"], 80)
+            guard !title.isEmpty else { return nil }
+            var page = WikiPage(group: s(p["group"], 40), title: title)
+            page.sections = []
+            page.summary = s(p["summary"], 420)
+            page.facts = list(p["facts"]).prefix(5).compactMap { f in
+                let l = s(f["label"], 28), v = s(f["value"], 60); return l.isEmpty || v.isEmpty ? nil : .init(label: l, value: v) }
+            var seen = Set<String>()
+            if let d = p["diagram"] as? [String: Any] {
+                page.nodes = list(d["nodes"]).prefix(14).compactMap { n in
+                    let id = s(n["id"], 40), label = s(n["label"], 48)
+                    guard !id.isEmpty, !label.isEmpty, seen.insert(id).inserted else { return nil }
+                    let k = s(n["kind"], 12).lowercased()
+                    return .init(id: id, label: label, kind: ["new", "changed", "removed", "existing"].contains(k) ? k : "existing", note: s(n["note"], 200))
+                }
+                page.links = list(d["edges"]).prefix(28).compactMap { e in
+                    let a = s(e["from"], 40), b = s(e["to"], 40)
+                    return seen.contains(a) && seen.contains(b) && a != b ? .init(from: a, to: b, label: s(e["label"], 30)) : nil
+                }
+                if page.nodes.count < 2 { page.nodes = []; page.links = [] }
+            }
+            page.sections = list(p["sections"]).prefix(10).compactMap { x in
+                let body = s(x["body"], 2400); return body.isEmpty ? nil : .init(title: s(x["title"], 80), body: body) }
+            page.files = list(p["files"]).prefix(20).compactMap { f in
+                let path = s(f["path"], 160); return path.isEmpty ? nil : .init(path: path, role: s(f["role"], 200)) }
+            page.commands = list(p["commands"]).prefix(10).compactMap { c in
+                let cmd = s(c["command"], 300); return cmd.isEmpty ? nil : .init(label: s(c["label"], 60), command: cmd, note: s(c["note"], 200)) }
+            page.terms = list(p["terms"]).prefix(40).compactMap { t in
+                let term = s(t["term"], 60), m = s(t["meaning"], 300); return term.isEmpty || m.isEmpty ? nil : .init(term: term, meaning: m) }
+            page.related = ((p["related"] as? [String]) ?? []).prefix(6).map { String($0.prefix(80)) }
+            // A page written only as `body` markdown still works.
+            if let body = p["body"] as? String, !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { page.sections.insert(.init(title: "", body: body), at: 0) }
+            let hasContent = !page.sections.isEmpty || !page.summary.isEmpty || !page.files.isEmpty || !page.commands.isEmpty || !page.terms.isEmpty || !page.nodes.isEmpty
+            return hasContent ? page : nil
         }
         guard !pages.isEmpty else { throw AgentScanError.badOutput("no pages") }
         return pages
     }
 
+    /// Stored in a run's output as JSON.
     public static func encode(_ pages: [WikiPage]) -> String {
-        pages.map { "\(marker)\($0.group)|\($0.title)-->\n\($0.body)" }.joined(separator: "\n\n")
+        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
+        return (try? enc.encode(["pages": pages])).flatMap { String(data: $0, encoding: .utf8) } ?? ""
     }
 
+    /// Reads JSON, and the older marker format.
     public static func decode(_ output: String) -> [WikiPage] {
-        output.components(separatedBy: marker).dropFirst().compactMap { chunk in
+        if output.hasPrefix("{"), let data = output.data(using: .utf8), let wrap = try? JSONDecoder().decode([String: [WikiPage]].self, from: data), let pages = wrap["pages"] { return pages }
+        return output.components(separatedBy: marker).dropFirst().compactMap { chunk in
             guard let end = chunk.range(of: "-->\n") ?? chunk.range(of: "-->") else { return nil }
             let head = chunk[..<end.lowerBound], body = chunk[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
             let parts = head.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
@@ -52,13 +138,22 @@ public enum WikiPages {
 public extension JobPrompts {
     static func wiki(repoName: String) -> Prompt {
         Prompt(instructions: """
-        Write a wiki for the repository "\(repoName)", for new engineers and for coding agents that will read it as context. Read the code, README, build files and docs before writing; verify every path and name you mention by reading it. \
-        Do not invent anything. Short sentences, plain words, no marketing.
+        Write a wiki for the repository "\(repoName)", for new engineers and for coding agents that will read it as context. It is shown as an interactive web site, so give each page its parts as data and the app lays them out. \
+        Read the code, README, build files and docs first; verify every path, name and command you mention by reading it. Do not invent anything. Short sentences, plain words, no marketing.
 
-        Answer with ONE JSON object and nothing else (no code fence): {"pages":[{"group":"","title":"Architecture","body":"markdown"}, ...]}
-        Pages, in this order: "Architecture" (how the parts fit and who calls whom; a text diagram with arrows is welcome; name the key source files), "Getting started" (build, run, test commands you verified in the build files), \
-        "Glossary" (terms the code uses, one line each), then one page per main package or module with group "Packages" (its job, its interface, its callers, where its tests are), \
-        then "Development workflow" and "Testing" with group "How to contribute". Each body is markdown under 350 words.
+        Answer with ONE JSON object and nothing else (no code fence):
+        {"pages":[{"group":"","title":"Architecture","summary":"one or two sentences: what this page is about",
+          "facts":[{"label":"Language","value":"Swift 6"}],                       // up to 4 quick facts: language, size, entry point, test command
+          "diagram":{"nodes":[{"id":"app","label":"App","kind":"existing","note":"what it does, one sentence"}],"edges":[{"from":"app","to":"core","label":"calls"}]},
+          "sections":[{"title":"How a request flows","body":"markdown, under 120 words"}],
+          "files":[{"path":"Sources/App/main.swift","role":"entry point"}],
+          "commands":[{"label":"Run the tests","command":"swift test","note":"takes about a minute"}],
+          "terms":[{"term":"Job","meaning":"one agent run on a PR"}],
+          "related":["Glossary"]}, ...]}
+        Use only the parts a page needs; leave the others out. A diagram has 3 to 12 nodes and a node's id is a short slug. Node note and edge label explain the part and the relationship. \
+        Pages, in this order: "Overview" (group "", what the project is, who uses it, the one-paragraph mental model, facts, a diagram of the main parts), "Architecture" (the diagram of how the parts fit, the main flows as sections, key files), \
+        "Getting started" (commands you verified in the build files, with notes), "Glossary" (terms), then one page per main package or module with group "Packages" (its job, its interface as files, who calls it as a diagram, where its tests are), \
+        then "Development workflow" and "Testing" with group "How to contribute". Keep each section body under 120 words; prefer a diagram, a table of files or a list of commands to a paragraph.
         """, stdin: "")
     }
 

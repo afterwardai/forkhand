@@ -76,6 +76,7 @@ struct PipelineView: View {
                 HStack(spacing: 8) {
                     Text(pr.author).font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(1)
                     Spacer(minLength: 4)
+                    PostedIcons(pr: pr.number)
                     if cc > 0 { Label("\(cc)", systemImage: "arrow.triangle.merge").labelStyle(.titleAndIcon).font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.warn).help("May conflict with \(cc) other open PRs") }
                     Text("+\(pr.additions)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.good)
                     Text("−\(pr.deletions)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.bad)

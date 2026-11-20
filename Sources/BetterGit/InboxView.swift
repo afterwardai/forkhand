@@ -212,8 +212,7 @@ struct PRDetailPane: View {
                 if let d = detail {
                     if !d.failing.isEmpty { failingBox(d.failing) }
                     if !(d.changesRequested.isEmpty && comments.isEmpty) { feedbackBox(d, comments) }
-                    readingOrder(risk, selected: path)
-                    diffBlock(file, loading: state.prDetailLoading.contains(pr.number) && patch.isEmpty)
+                    filesBox(risk, selected: path)
                 }
             }.padding(16)
         }
@@ -351,6 +350,16 @@ struct PRDetailPane: View {
         }
     }
 
+    /// The files in reading order and the diff of the chosen one, side by side, with a button to give it the whole window.
+    private func filesBox(_ risk: [RiskFile], selected: String?) -> some View {
+        Box(title: "Files", count: risk.count, trailing: AnyView(HStack(spacing: 8) {
+            Text("Riskiest first").font(.system(size: 12)).foregroundStyle(Theme.dim)
+            IconButton(symbol: "arrow.up.left.and.arrow.down.right", help: "Read the code full screen") { state.fullReview = FullReview(pr: pr.number, path: selected) }
+        })) {
+            ReviewSplit(pr: pr, selected: $chosenPath, listDefault: 200).frame(height: 560)
+        }
+    }
+
     private func readingOrder(_ risk: [RiskFile], selected: String?) -> some View {
         Box(title: "Reading order", count: risk.count, trailing: AnyView(
             Text("Riskiest first").font(.system(size: 12)).foregroundStyle(Theme.dim))) {
@@ -393,7 +402,7 @@ struct PRDetailPane: View {
     }
 }
 
-private struct RiskMeter: View {
+struct RiskMeter: View {
     let score: Int
     var body: some View {
         let color: Color = score >= 80 ? Theme.bad : score >= 60 ? Theme.warn : score >= 35 ? Theme.accent : Theme.faint

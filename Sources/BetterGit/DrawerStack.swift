@@ -1,64 +1,73 @@
 import SwiftUI
 import BetterGitCore
 
-/// The panels over the right side of the app. They sit on top of the page rather than pushing it, stand side by side, scroll sideways when they
-/// don't all fit, and each can be dragged wider or narrower by its left edge.
+/// One drawer over the right side of the app, holding every open panel. The drawer has a single width, which you drag from its left edge;
+/// the panels inside all share it equally, and scroll sideways once splitting it would make them narrower than `minPanel`.
 struct DrawerStack: View {
     @Environment(AppState.self) private var state
+    static let minPanel: CGFloat = 420
+    static let autoPanel: CGFloat = 520
 
     var body: some View {
-        @Bindable var state = state
         GeometryReader { geo in
-            let avail = max(geo.size.width - 48, 360)                       // always leave a strip of the page visible
-            let total = state.drawers.reduce(0) { $0 + CGFloat($1.width) + 1 }
-            let last = state.drawers.last?.id
+            let n = max(state.drawers.count, 1)
+            let avail = max(geo.size.width - 48, Self.minPanel)             // always leave a strip of the page visible
+            let wanted = state.drawerTotal.map { CGFloat($0) } ?? CGFloat(n) * Self.autoPanel
+            let total = min(max(wanted, Self.minPanel), avail)
+            let panelW = max(Self.minPanel, (total / CGFloat(n)).rounded(.down))
+            let scrolls = panelW * CGFloat(n) > total + 0.5
             let panes = HStack(spacing: 0) {
-                ForEach($state.drawers) { $d in DrawerPane(item: $d, isLast: d.id == last).id(d.id) }
+                ForEach(Array(state.drawers.enumerated()), id: \.element.id) { i, d in
+                    if i > 0 { Rectangle().fill(Theme.line).frame(width: 1) }
+                    DrawerPane(item: d, isLast: d.id == state.drawers.last?.id).frame(width: panelW).id(d.id)
+                }
             }
             Group {
                 if Snapshot.active { panes }
                 else {
                     ScrollViewReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: total > avail) { panes }
+                        ScrollView(.horizontal, showsIndicators: scrolls) { panes }
                             .onChange(of: state.drawerFocus) { _, f in
                                 if let f { withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(f.id, anchor: .center) } }
                             }
-                            .onAppear { if let l = last { proxy.scrollTo(l, anchor: .trailing) } }
                     }
                 }
             }
-            .frame(width: min(total, avail), height: geo.size.height)
+            .frame(width: total, height: geo.size.height)
             .background(Theme.background)
-            .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
+            .overlay(alignment: .leading) { EdgeHandle(total: total, avail: avail) }
             .shadow(color: .black.opacity(0.55), radius: 24, x: -8)
-            .overlay(alignment: .bottomLeading) {
-                if state.drawers.count > 1 {
-                    Button { state.closeAllDrawers() } label: { Label("Close all \(state.drawers.count)", systemImage: "xmark") }
-                        .buttonStyle(PrimerButtonStyle(variant: .secondary, size: .sm)).padding(12).shadow(color: .black.opacity(0.4), radius: 8, y: 2)
-                }
-            }
-            .allowsHitTesting(true)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .trailing)
         }
         .allowsHitTesting(!state.drawers.isEmpty)
     }
 }
 
-/// One panel: a drag handle on its left edge and its content.
+/// The drawer's left edge: drag to make the whole drawer wider or narrower. Double-click lets it size itself again.
+private struct EdgeHandle: View {
+    @Environment(AppState.self) private var state
+    let total: CGFloat
+    let avail: CGFloat
+    @State private var start: CGFloat?
+
+    var body: some View {
+        DrawerHandle(help: "Drag to resize the drawer. Double-click to size it to its panels.",
+                     drag: { t in
+                         if start == nil { start = total }
+                         state.drawerTotal = Double(min(max((start ?? total) - t, DrawerStack.minPanel), avail))
+                     },
+                     end: { start = nil },
+                     reset: { state.drawerTotal = nil })
+    }
+}
+
+/// One panel's content.
 private struct DrawerPane: View {
     @Environment(AppState.self) private var state
-    @Binding var item: DrawerItem
+    let item: DrawerItem
     let isLast: Bool
 
     var body: some View {
-        HStack(spacing: 0) {
-            ResizeHandle(width: $item.width, range: 380...1100, direction: -1, reset: item.kind.isRun ? 640 : 560)
-            content.frame(width: CGFloat(item.width))
-        }
-        .onChange(of: item.width) { _, w in if !item.kind.isRun { state.drawerWidth = w } }
-    }
-
-    @ViewBuilder private var content: some View {
         switch item.kind {
         case .pr(let n):
             if let pr = state.pullRequest(n) { PRDrawer(pr: pr, drawerID: item.id, isLast: isLast) }
@@ -85,7 +94,12 @@ struct DrawerClose: View {
     let isLast: Bool
     var body: some View {
         let b = IconButton(symbol: "xmark", help: isLast ? "Close (Esc)" : "Close this panel") { state.closeDrawer(id) }
-        if isLast { b.keyboardShortcut(.cancelAction) } else { b }
+        HStack(spacing: 6) {
+            if isLast && state.drawers.count > 1 {
+                IconButton(symbol: "rectangle.stack.badge.minus", help: "Close all \(state.drawers.count) panels") { state.closeAllDrawers() }
+            }
+            if isLast { b.keyboardShortcut(.cancelAction) } else { b }
+        }
     }
 }
 
@@ -110,6 +124,7 @@ struct RunDrawer: View {
                 case .queued: Chip(text: "Queued", tone: .neutral)
                 case .awaitingApproval: Chip(text: "Needs approval", tone: .warn, dot: true)
                 }
+                if let p = live.posts.last, let k = PostKind(rawValue: p.kind) { Chip(text: k.label, tone: .good, icon: k.icon) }
                 Spacer(minLength: 8)
                 if let n = live.prNumber, state.pullRequest(n) != nil {
                     Button { state.openPR(n, from: drawerID) } label: { Label(Theme.prNumber(n), systemImage: "arrow.triangle.pull") }
@@ -128,57 +143,116 @@ struct RunDrawer: View {
 
 // MARK: Related pull requests
 
-/// Where a PR leads: the PR it is stacked on, PRs stacked on it, PRs that may conflict with it, and PRs its description mentions.
+/// Where a PR leads, grouped by why: stacked PRs, PRs that may conflict (with how many files they share), PRs its description mentions.
+/// Short by default so a PR that clashes with many others doesn't push its own content off the panel.
 struct RelatedBar: View {
     @Environment(AppState.self) private var state
     let pr: PullRequest
     let drawerID: UUID
+    @State private var open = true
+    @State private var expanded: Set<String> = []
+    private let shown = 5
 
-    private struct Rel: Identifiable { let number: Int; let why: String; let icon: String; var id: Int { number } }
+    private struct Rel: Identifiable { let number: Int; let files: Int?; var id: Int { number } }
+    private struct Group: Identifiable { let title: String; let icon: String; let tint: Color; let items: [Rel]; var id: String { title } }
 
-    private var related: [Rel] {
-        var out: [Rel] = []
-        func add(_ n: Int, _ why: String, _ icon: String) { if n != pr.number, !out.contains(where: { $0.number == n }), state.pullRequest(n) != nil { out.append(Rel(number: n, why: why, icon: icon)) } }
-        if let parent = state.pullRequests.first(where: { $0.head == pr.base }) { add(parent.number, "stacked on", "arrow.turn.left.up") }
-        for c in state.pullRequests where c.base == pr.head { add(c.number, "stacked on this", "arrow.turn.right.down") }
-        for c in state.conflicts where c.involves(pr.number) && !c.realFiles.isEmpty && !state.isVerifiedClean(c) { add(c.other(than: pr.number), "may conflict", "arrow.triangle.merge") }
+    private var groups: [Group] {
+        var seen: Set<Int> = [pr.number]
+        func take(_ items: [Rel]) -> [Rel] { items.filter { seen.insert($0.number).inserted && state.pullRequest($0.number) != nil } }
+        let stack = take(([state.pullRequests.first(where: { $0.head == pr.base })?.number].compactMap { $0 } + state.pullRequests.filter { $0.base == pr.head }.map(\.number)).map { Rel(number: $0, files: nil) })
+        let clashes = take(state.conflicts.filter { $0.involves(pr.number) && !$0.realFiles.isEmpty && !state.isVerifiedClean($0) }
+            .sorted { $0.realFiles.count > $1.realFiles.count }.map { Rel(number: $0.other(than: pr.number), files: $0.realFiles.count) })
+        var mentioned: [Rel] = []
         let body = state.prDetails[pr.number]?.body ?? ""
         var i = body.startIndex
         while let h = body[i...].firstIndex(of: "#") {
             let digits = body[body.index(after: h)...].prefix { $0.isNumber }
-            if let n = Int(digits), !digits.isEmpty { add(n, "mentioned", "number") }
+            if let n = Int(digits), !digits.isEmpty { mentioned.append(Rel(number: n, files: nil)) }
             i = body.index(after: h)
         }
-        return out
+        return [Group(title: "Stacked", icon: "square.stack.3d.up", tint: Theme.mutedForeground, items: stack),
+                Group(title: "May conflict", icon: "arrow.triangle.merge", tint: Theme.warning, items: clashes),
+                Group(title: "Mentioned", icon: "number", tint: Theme.mutedForeground, items: take(mentioned))].filter { !$0.items.isEmpty }
     }
 
     var body: some View {
-        let rel = related
-        if !rel.isEmpty {
+        let gs = groups, total = gs.reduce(0) { $0 + $1.items.count }
+        if total > 0 {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
-                    Text("Related").font(Theme.Font.bodyStrong)
-                    Text("opens beside this one").font(Theme.Font.caption).foregroundStyle(Theme.faint)
-                }
-                FlowLayout(spacing: 6) {
-                    ForEach(rel.prefix(12)) { r in
-                        Button { state.openPR(r.number, from: drawerID) } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: r.icon).font(.system(size: 10)).foregroundStyle(r.why == "may conflict" ? Theme.warning : Theme.mutedForeground)
-                                Text(Theme.prNumber(r.number)).font(Theme.Font.mono.monospacedDigit())
-                                Text(r.why).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
-                                if let t = state.pullRequest(r.number)?.title { Text(t).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1).frame(maxWidth: 160) }
+                Button { open.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint)
+                        Text("Related").font(Theme.Font.bodyStrong)
+                        Text("\(total)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
+                        Text("open beside this one").font(Theme.Font.caption).foregroundStyle(Theme.faint)
+                        Spacer(minLength: 0)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                if open {
+                    ForEach(gs) { g in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label { Text("\(g.title) · \(g.items.count)") } icon: { Image(systemName: g.icon) }
+                                .font(Theme.Font.caption).foregroundStyle(g.tint)
+                            let all = expanded.contains(g.title)
+                            FlowLayout(spacing: 5) {
+                                ForEach(all ? g.items : Array(g.items.prefix(shown))) { r in chip(r, g) }
+                                if g.items.count > shown {
+                                    Button { if all { expanded.remove(g.title) } else { expanded.insert(g.title) } } label: {
+                                        Text(all ? "Show fewer" : "+\(g.items.count - shown) more").font(Theme.Font.caption).foregroundStyle(Theme.info).padding(.horizontal, 6).frame(height: 24)
+                                    }.buttonStyle(.plain)
+                                }
                             }
-                            .padding(.horizontal, 8).frame(height: 24)
-                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
-                            .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }
                     }
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.card)
+            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
+    }
+
+    private func chip(_ r: Rel, _ g: Group) -> some View {
+        let title = state.pullRequest(r.number)?.title ?? ""
+        return Button { state.openPR(r.number, from: drawerID) } label: {
+            HStack(spacing: 5) {
+                Text(Theme.prNumber(r.number)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.foreground)
+                if let f = r.files { Text("\(f) file\(f == 1 ? "" : "s")").font(Theme.Font.caption).foregroundStyle(g.tint) }
+                else { Text(title).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1).frame(maxWidth: 130, alignment: .leading) }
+            }
+            .padding(.horizontal, 8).frame(height: 24)
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(g.title == "May conflict" ? Theme.warning.opacity(0.35) : Theme.input))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).help("\(Theme.prNumber(r.number)) \(title)" + (r.files.map { " shares \($0) file\($0 == 1 ? "" : "s") with this PR" } ?? ""))
+    }
+}
+
+/// The grab bar on the drawer's left edge: a visible grip that lights up on hover, with a generous hit area and the resize cursor.
+struct DrawerHandle: View {
+    var help = ""
+    let drag: (CGFloat) -> Void           // total horizontal drag so far; negative is leftwards
+    let end: () -> Void
+    let reset: () -> Void
+    @State private var hover = false
+    @State private var dragging = false
+
+    var body: some View {
+        ZStack {
+            Rectangle().fill(hover || dragging ? Theme.primary.opacity(0.7) : Theme.line).frame(width: hover || dragging ? 2 : 1)
+            Capsule().fill(hover || dragging ? Theme.primary : Theme.faint.opacity(0.7)).frame(width: 4, height: 34)
+        }
+        .frame(width: 14).frame(maxHeight: .infinity).contentShape(Rectangle())
+        .padding(.horizontal, -3)                                           // overlap the neighbours so the visible line stays one point wide
+        .onHover { inside in
+            hover = inside
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+        .onTapGesture(count: 2) { reset() }
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { v in dragging = true; drag(v.translation.width) }
+                .onEnded { _ in dragging = false; end() }
+        )
+        .help(help)
+        .onDisappear { if hover { NSCursor.pop(); hover = false } }
     }
 }

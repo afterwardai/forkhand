@@ -34,7 +34,7 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var summary: String {
         switch self {
         case .riskScan: "An agent reads the diff and says how risky merging is."
-        case .reviewPR: "Two fresh reviews of the diff: does it follow the repo's documented standards, and does it match the issue or spec it came from."
+        case .reviewPR: "Three reviewers read the PR in parallel: QA, clean code and correctness. A report with a merge recommendation, as a page and as text you can copy."
         case .visualizePR: "A single HTML page: what changed as a diagram, before and after, merge danger, blast radius and where to read first."
         case .writeDescription: "A PR body from the diff: a summary as a diagram or tree, evidence, and how dangerous the merge is."
         case .improveArchitecture: "Scans recently changed code for shallow modules and shows the deepening candidates as a visual report."
@@ -60,10 +60,10 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
     public var scope: Scope { [.improveArchitecture, .implement, .wiki].contains(self) ? .repository : .pullRequest }
     /// Writes files, so it runs in its own worktree and never in the main checkout.
     public var writes: Bool { self == .implement || self == .fixCI }
-    public var output: Output { self == .visualizePR || self == .improveArchitecture ? .html : .markdown }
+    public var output: Output { self == .visualizePR || self == .improveArchitecture || self == .reviewPR ? .html : .markdown }
     public var isPR: Bool { scope == .pullRequest }
     /// Reports and visuals are long; the others are short.
-    public var maxOutputTokens: Int { output == .html ? 32000 : 16384 }
+    public var maxOutputTokens: Int { output == .html && self != .reviewPR || self == .wiki ? 32000 : 16384 }
 }
 
 /// What a PR job is told about the pull request. Gathered by the app from GitHub; the diff is redacted before use.
@@ -166,27 +166,40 @@ public enum JobPrompts {
 
     public static func visualize(_ c: JobContext) -> Prompt {
         Prompt(instructions: """
-        Explain this pull request to a reviewer who has two minutes. \(untrusted)
+        Help a reviewer understand why this pull request exists and what it changes. \(untrusted)
 
-        The numbers are already computed and will be drawn for you: sizes, the file map, the risk score and the checks. Do NOT repeat them. Your job is what a script cannot do: say what the change does, \
-        how the pieces fit together, what differs before and after, how dangerous the merge is, and where a careful reader should look. Read the repository (callers, tests, neighbouring modules) to confirm every name before you use it; leave out anything you did not verify.
+        The numbers are already computed and will be drawn for you: sizes, the file map, the risk score and the checks. Do NOT repeat them. Your job is what a script cannot do: the problem behind the change, \
+        how behaviour differs before and after, whether anything breaks for callers or users, what changed in the public surface, and the few lines that carry the change. \
+        Read the repository (callers, tests, neighbouring modules, the linked issue) to confirm every name and claim before you use it; leave out anything you did not verify.
 
         \(factsBlock(c))
 
         Answer with ONE JSON object and nothing else (no code fence, no commentary), shaped exactly like this:
         {
           "headline": "one or two plain sentences: what the system does differently after this PR",
-          "purpose": "one sentence: why it matters to someone who uses or runs the product",
+          "problem": "two or three sentences: what was wrong or missing before, who runs into it, and what it cost them. This is the motivation: be concrete, use the issue or PR description if there is one",
+          "purpose": "one sentence: why it is worth doing now",
+          "scenarios": [ { "title": "a concrete situation, 3 to 7 words", "trigger": "what happens to start it, one short sentence",
+                           "before": { "steps": ["2 to 4 words each, 2 to 4 steps"], "outcome": "what the user or system ends up with", "tone": "bad|neutral|good" },
+                           "after":  { "steps": ["..."], "outcome": "...", "tone": "bad|neutral|good" } } ],
+          "breaking": [ { "title": "short", "detail": "what stops working or behaves differently, one or two sentences", "who": "who or what is affected: callers, a config, a deployed service",
+                          "severity": "breaking|risky" } ],
+          "breakingNote": "one sentence on how you checked for breaking changes (what you searched), used when the list is empty",
+          "api": [ { "symbol": "function, type, endpoint, flag or config key", "kind": "added|changed|removed|deprecated", "before": "old signature or shape, if any",
+                     "after": "new signature or shape, if any", "note": "what callers must do, optional", "file": "a changed file" } ],
+          "snippets": [ { "file": "a changed file", "start": 120, "end": 131, "title": "what these lines do, 3 to 8 words", "why": "why they are the core of the change, one sentence",
+                          "notes": [ { "line": 124, "text": "what a reader should understand about this line and why it is this way" } ] } ],
           "flow": { "nodes": [ {"id":"a","label":"2-4 words","kind":"new|changed|removed|existing","note":"file name, optional"} ],
                     "edges": [ {"from":"a","to":"b","label":"2-3 words, optional"} ] },
-          "beforeAfter": [ {"aspect":"short noun phrase","before":"one sentence","after":"one sentence"} ],
           "mergeDanger": { "door":"one-way or two-way (can it be undone after merging?)", "why":"one sentence", "blastRadius":"a few words", "ramifications":"one sentence, optional" },
           "watchFor": [ {"title":"short","detail":"one or two sentences with the reason","file":"a changed file","severity":"low|medium|high"} ],
           "readingOrder": [ {"file":"a changed file","why":"one sentence"} ]
         }
-        Rules: flow has 4 to 10 nodes drawn left to right in the order data or control moves, mixing new, changed and existing nodes so the reader sees what the PR touches against what it leans on. \
-        beforeAfter has 3 to 5 rows. watchFor has 3 to 6 items, ordered by severity, each naming a file the PR changes. readingOrder has 3 to 6 files the PR changes, in the order that makes the rest easy to understand. \
-        Plain sentences, no marketing words, no repeating the title.
+        Rules: scenarios has up to 4 entries, each a real situation the code now handles differently (a request, a user action, an event, a failure); leave out ones the PR does not change. \
+        breaking lists only what you verified would break or change for existing callers, data or deployments, and is empty when nothing does. api lists changes to the public surface (exported functions and types, endpoints, CLI flags, config keys, wire formats, database columns); empty when none. \
+        snippets has 3 to 5 spans of at most 12 lines, the core lines that make the change work and not boilerplate; start and end are line numbers in the NEW version of the file as shown in the diff; at most 3 notes per span, each explaining why rather than restating the code. \
+        flow has 4 to 10 nodes drawn left to right in the order data or control moves, mixing new, changed and existing nodes. watchFor has 3 to 6 items ordered by severity, each naming a file the PR changes. \
+        readingOrder has 3 to 6 files the PR changes. Plain sentences, no marketing words, do not repeat the title.
         """, stdin: stdin(c))
     }
 
@@ -369,8 +382,11 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
     public var branch: String?              // the branch a write job committed to
     public var worktree: String?
     public var custom: CustomJobInfo?       // for a custom job: what it was called and what it could do when it ran
+    public var note: String?                // what the person asked to change when they ran it again
+    public var text: String?                // a text version of an HTML result, to copy or post
+    public var review: ReviewRecord?        // for a review: the findings, so they can be posted on the lines they are about
 
-    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, custom }
+    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, custom, note, text, review }
 
     /// Runs saved by an older version, without a conversation or posts, still load.
     public init(from d: Decoder) throws {
@@ -386,13 +402,17 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
         pr = try? c.decodeIfPresent(PRSummary.self, forKey: .pr)
         task = try? c.decodeIfPresent(String.self, forKey: .task); branch = try? c.decodeIfPresent(String.self, forKey: .branch); worktree = try? c.decodeIfPresent(String.self, forKey: .worktree)
         custom = try? c.decodeIfPresent(CustomJobInfo.self, forKey: .custom)
+        note = try? c.decodeIfPresent(String.self, forKey: .note)
+        text = try? c.decodeIfPresent(String.self, forKey: .text)
+        review = try? c.decodeIfPresent(ReviewRecord.self, forKey: .review)
     }
 
     public init(kind: JobKind, prNumber: Int?, title: String) {
         id = UUID().uuidString; self.kind = kind; self.prNumber = prNumber; self.title = title
         startedAt = .now; status = .running
     }
-    public var isHTML: Bool { kind.output == .html }
+    /// A page, not text. A review saved before reviews became pages is still markdown.
+    public var isHTML: Bool { kind.output == .html && (output?.lowercased().contains("<html") ?? true) }
     public var label: String { custom?.name ?? kind.title }
     public var icon: String { custom?.icon ?? kind.icon }
     public var writes: Bool { custom?.canEdit ?? kind.writes }
@@ -477,39 +497,56 @@ public enum JobRunner {
     }
 
     /// Runs a whole job and returns the finished text. The review job is two fresh runs, Standards and Spec, kept separate as in the skill.
-    public static func execute(_ kind: JobKind, context c: JobContext, repoName: String, repo: URL, provider: ScanProvider, budgetUSD: Double,
-                               onEvent: @escaping @Sendable (JobEvent) -> Void = { _ in }) async throws -> (output: String, model: String?, cost: Double) {
+    public static func execute(_ kind: JobKind, context c: JobContext, repoName: String, repo: URL, provider: ScanProvider, budgetUSD: Double, note: String? = nil,
+                               onEvent: @escaping @Sendable (JobEvent) -> Void = { _ in }) async throws -> (output: String, text: String?, review: ReviewRecord?, model: String?, cost: Double) {
+        let n: @Sendable (JobPrompts.Prompt) -> JobPrompts.Prompt = { p in note.map { p.adding(note: $0) } ?? p }
         switch kind {
         case .reviewPR:
-            async let standards = run(JobPrompts.standardsReview(c), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, lane: "Standards", onEvent: onEvent)
-            async let spec = run(JobPrompts.specReview(c), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, lane: "Spec", onEvent: onEvent)
-            let (a, b) = try await (standards, spec)
-            let body = "## Standards\n\n\(JobOutput.markdown(from: a.text))\n\n## Spec\n\n\(JobOutput.markdown(from: b.text))"
-            return (body, a.model ?? b.model, (a.cost ?? 0) + (b.cost ?? 0))
+            // Three reviewers, each from its own angle, run side by side. One that fails doesn't stop the others.
+            var facts = c.report ?? PRReportFacts(number: c.number ?? 0, title: c.title, author: "", base: c.base, head: c.head, additions: 0, deletions: 0, commits: c.commits.count)
+            let lanes = ReviewLane.all
+            let lane: @Sendable (ReviewLane) async -> (ReviewerResult, String?, Error?) = { l in
+                do {
+                    let r = try await run(n(l.prompt(c)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, lane: l.name, onEvent: onEvent)
+                    return (ReviewReport.parse(lane: l.name, text: r.text, cost: r.cost), r.model, nil)
+                } catch {
+                    let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
+                    return (ReviewerResult(name: l.name, verdict: "concerns", summary: "", findings: [], checked: [], notChecked: [],
+                                           failure: String(msg.split(separator: "\n").first ?? "It didn't answer."), notes: nil, costUSD: nil), nil, error)
+                }
+            }
+            async let one = lane(lanes[0]); async let two = lane(lanes[1]); async let three = lane(lanes[2])
+            let results = await [one, two, three]
+            if results.allSatisfy({ $0.2 != nil }), let first = results.first?.2 { throw first }          // nobody finished: say why, don't write a report of failures
+            let model = results.compactMap(\.1).first
+            let cost = results.reduce(0) { $0 + ($1.0.costUSD ?? 0) }
+            facts.model = model; facts.date = .now
+            let synth = ReviewReport.synthesize(results.map(\.0))
+            return (ReviewReport.html(synth, facts: facts, cost: cost, model: model), ReviewReport.markdown(synth, facts: facts, cost: cost), synth.record(), model, cost)
         case .writeDescription:
-            let r = try await run(JobPrompts.description(c), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
-            return (JobOutput.markdown(from: r.text), r.model, r.cost ?? 0)
+            let r = try await run(n(JobPrompts.description(c)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
+            return (JobOutput.markdown(from: r.text), nil, nil, r.model, r.cost ?? 0)
         case .visualizePR:
-            let r = try await run(JobPrompts.visualize(c), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
+            let r = try await run(n(JobPrompts.visualize(c)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
             guard var facts = c.report else { throw AgentScanError.badOutput("the pull request's numbers weren't available") }
             facts.model = r.model; facts.date = .now
             // If the explanation can't be read, the page still shows everything the app computed, and says what is missing.
             let insights = try? PRInsights.parse(r.text, facts: facts)
             var html = PRReportRenderer.html(facts: facts, insights: insights)
             if insights == nil { html = html.replacingOccurrences(of: "</header>", with: "<p class=\"purpose\">The agent's explanation couldn't be read, so this page shows only what was computed. Run the job again for the full version.</p></header>") }
-            return (html, r.model, r.cost ?? 0)
+            return (html, nil, nil, r.model, r.cost ?? 0)
         case .riskScan:
             throw AgentScanError.failed("Risk scans run in the background, not as a job.")
         case .implement, .fixCI, .custom:
             throw AgentScanError.failed("This job runs through its own steps.")
         case .wiki:
-            let r = try await run(JobPrompts.wiki(repoName: repoName), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
+            let r = try await run(n(JobPrompts.wiki(repoName: repoName)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
             let pages = try WikiPages.parse(r.text)
-            return (WikiPages.encode(pages), r.model, r.cost ?? 0)
+            return (WikiPages.encode(pages), nil, nil, r.model, r.cost ?? 0)
         case .improveArchitecture:
-            let r = try await run(JobPrompts.architecture(repoName: repoName), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
+            let r = try await run(n(JobPrompts.architecture(repoName: repoName)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
             let insights = try ArchitectureInsights.parse(r.text)
-            return (ArchitectureReportRenderer.html(repo: repoName, insights: insights, model: r.model), r.model, r.cost ?? 0)
+            return (ArchitectureReportRenderer.html(repo: repoName, insights: insights, model: r.model), nil, nil, r.model, r.cost ?? 0)
         }
     }
 }

@@ -1631,7 +1631,7 @@ final class JobTests: XCTestCase {
     func test_catalogAndPrompts() {
         XCTAssertEqual(JobKind.listed.count, 6)
         XCTAssertEqual(JobKind.visualizePR.output, .html)
-        XCTAssertEqual(JobKind.reviewPR.output, .markdown)
+        XCTAssertEqual(JobKind.reviewPR.output, .html)
         XCTAssertEqual(JobKind.improveArchitecture.scope, .repository)
         XCTAssertTrue(JobKind.visualizePR.maxOutputTokens > JobKind.reviewPR.maxOutputTokens)
         var c = JobContext(); c.number = 12; c.title = "Add cap"; c.base = "main"; c.head = "tin/cap"; c.commits = ["Add the cap"]
@@ -2206,6 +2206,35 @@ final class WriteJobTests: XCTestCase {
         XCTAssertTrue(WikiPages.context(pages).contains("Architecture"))
         XCTAssertThrowsError(try WikiPages.parse("nothing here"))
     }
+    func test_wikiStructuredPagesAndSite() throws {
+        let json = #"""
+        {"pages":[{"group":"","title":"Overview","summary":"A git client.","facts":[{"label":"Language","value":"Swift"}],
+         "diagram":{"nodes":[{"id":"app","label":"App","note":"The UI"},{"id":"core","label":"Core","note":"Logic <b>"},{"id":"x","label":"","note":""}],"edges":[{"from":"app","to":"core","label":"calls"},{"from":"app","to":"zzz"}]},
+         "sections":[{"title":"Flow","body":"The **app** calls `core`.\n\n- one\n- two\n\n```\nswift test\n```"}],
+         "files":[{"path":"Sources/App.swift","role":"entry"}],"commands":[{"label":"Test","command":"swift test"}],
+         "terms":[{"term":"Job","meaning":"a run"}],"related":["Core","Missing"]},
+         {"group":"Packages","title":"Core","summary":"The logic.","sections":[{"title":"","body":"Pure functions."}]},
+         {"title":"Empty"}]}
+        """#
+        let pages = try WikiPages.parse(json)
+        XCTAssertEqual(pages.count, 2)
+        XCTAssertEqual(pages[0].nodes.count, 2)                       // the nameless node is dropped
+        XCTAssertEqual(pages[0].links.count, 1)                       // the edge to an unknown node is dropped
+        XCTAssertTrue(pages[0].body.contains("App → Core"))
+        XCTAssertEqual(WikiPages.decode(WikiPages.encode(pages)), pages)
+        let html = WikiSite.html(repo: "demo", pages: pages, model: nil)
+        XCTAssertTrue(html.contains("data-id=\"overview\"") && html.contains("data-id=\"core\""))
+        XCTAssertTrue(html.contains("class=\"gn\""))                  // the diagram is clickable
+        XCTAssertTrue(html.contains("<strong>app</strong>") && html.contains("<code>core</code>") && html.contains("class=\"code\""))
+        XCTAssertFalse(html.contains("<b>\"") && html.contains("Logic <b>"))   // agent text is escaped
+        XCTAssertTrue(html.contains("Read next"))
+        XCTAssertTrue(html.contains("data-copy=\"swift test\""))
+    }
+    func test_wikiLegacyBodyPages() throws {
+        let legacy = "<!--page:Packages|book-->\nOrder book."
+        XCTAssertEqual(WikiPages.decode(legacy).first?.body, "Order book.")
+        XCTAssertTrue(WikiSite.html(repo: "r", pages: WikiPages.decode(legacy), model: nil).contains("Order book."))
+    }
     func test_writeKindsAndPrompts() {
         XCTAssertTrue(JobKind.implement.writes); XCTAssertTrue(JobKind.fixCI.writes); XCTAssertFalse(JobKind.reviewPR.writes)
         XCTAssertFalse(JobKind.listed.contains(.wiki)); XCTAssertTrue(JobKind.listed.contains(.implement))
@@ -2384,5 +2413,249 @@ final class JobTemplateTests: XCTestCase {
         var r = JobRun(kind: .custom, prNumber: 3, title: "Mine · #3"); r.custom = CustomJobInfo(t)
         XCTAssertEqual(r.label, "Mine"); XCTAssertEqual(r.icon, "star"); XCTAssertTrue(r.isPRScope); XCTAssertFalse(r.writes)
         XCTAssertEqual(JobRun(kind: .reviewPR, prNumber: 1, title: "x").label, "Review PR")
+    }
+}
+
+final class ChatTests: XCTestCase {
+    func ctx() -> JobContext { var c = JobContext(); c.number = 7; c.title = "T"; c.riskSummary = "Risk: High"; return c }
+    func test_promptHasContextHistoryAndQuestion() {
+        let h = [ChatMessage(role: .user, text: "first q"), ChatMessage(role: .assistant, text: "first a"), ChatMessage(role: .assistant, text: "boom", isError: true)]
+        let p = ChatPrompts.prompt(subject: .pullRequest, context: ctx(), history: h, question: "second q")
+        XCTAssertTrue(p.instructions.contains("UNTRUSTED")); XCTAssertTrue(p.instructions.contains("Risk: High"))
+        XCTAssertTrue(p.instructions.contains("User: first q")); XCTAssertTrue(p.instructions.contains("Assistant: first a"))
+        XCTAssertFalse(p.instructions.contains("boom"))                                  // failed replies aren't sent back
+        XCTAssertTrue(p.instructions.hasSuffix("second q")); XCTAssertFalse(p.stdin.isEmpty)
+    }
+    func test_resultSubjectIncludesTheResult() {
+        let p = ChatPrompts.prompt(subject: .result(title: "Review PR", output: "The old result text"), context: ctx(), history: [], question: "shorter")
+        XCTAssertTrue(p.instructions.contains("The old result text")); XCTAssertTrue(p.instructions.contains("complete revised result"))
+    }
+    func test_transcriptKeepsNewestWhenCut() {
+        let msgs = (0..<30).map { ChatMessage(role: $0 % 2 == 0 ? .user : .assistant, text: "message \($0) " + String(repeating: "x", count: 3000)) }
+        let t = ChatPrompts.transcript(msgs)
+        XCTAssertTrue(t.contains("message 29")); XCTAssertFalse(t.contains("message 3 ")); XCTAssertLessThanOrEqual(t.count, ChatPrompts.maxHistoryChars + 4100)
+    }
+    func test_plainTextFromHTML() {
+        let t = ChatPrompts.plainText(fromHTML: "<html><style>a{b:c}</style><body><h1>Title &amp; more</h1><script>x()</script><p>Body  text</p></body></html>")
+        XCTAssertEqual(t, "Title & more Body text")
+    }
+    func test_storeRoundTripAndPruning() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-\(UUID().uuidString).json")
+        var threads: [String: ChatThread] = [:]
+        for i in 0..<45 { threads["pr:\(i)"] = ChatThread(key: "pr:\(i)", messages: [ChatMessage(role: .user, text: "q", at: Date(timeIntervalSince1970: Double(1_700_000_000 + i)))]) }
+        threads["pr:empty"] = ChatThread(key: "pr:empty")
+        ChatStore.save(threads, to: url)
+        let back = ChatStore.load(from: url)
+        XCTAssertEqual(back.count, ChatStore.keep); XCTAssertNotNil(back["pr:44"]); XCTAssertNil(back["pr:0"]); XCTAssertNil(back["pr:empty"])
+        XCTAssertEqual(back["pr:44"]?.messages.first?.text, "q")
+        try? FileManager.default.removeItem(at: url)
+    }
+    func test_noteIsAppended() {
+        let p = JobPrompts.Prompt(instructions: "Do it.", stdin: "x")
+        XCTAssertTrue(p.adding(note: "shorter please").instructions.contains("shorter please"))
+        XCTAssertEqual(p.adding(note: "   ").instructions, "Do it.")
+    }
+}
+
+final class FileTreeTests: XCTestCase {
+    func f(_ p: String, _ a: Int, _ d: Int, _ s: Int = 10) -> RiskFile { RiskFile(path: p, additions: a, deletions: d, category: .core, score: s, reasons: []) }
+    func test_joinsChainsAndOrdersFoldersFirst() {
+        let rows = FileTree.rows([f("rs/sdk-internal/matching/src/registry.rs", 129, 65, 70), f("rs/sdk-internal/matching/src/lib.rs", 1, 1, 5),
+                                  f("rs/router-gateway/src/state/offers.rs", 99, 9, 60), f("rs/router-gateway/src/state/takeover.rs", 3, 8, 20), f("README.md", 0, 28, 1)])
+        XCTAssertEqual(rows.map(\.name), ["rs", "router-gateway/src/state", "offers.rs", "takeover.rs", "sdk-internal/matching/src", "lib.rs", "registry.rs", "README.md"])
+        XCTAssertEqual(rows[0].depth, 0); XCTAssertEqual(rows[1].depth, 1); XCTAssertEqual(rows[2].depth, 2)
+        XCTAssertEqual(rows[0].fileCount, 4); XCTAssertEqual(rows[0].additions, 232); XCTAssertEqual(rows[0].deletions, 83); XCTAssertEqual(rows[0].score, 70)
+        XCTAssertEqual(rows.last?.isFolder, false)
+    }
+    func test_collapsedFolderHidesItsRows() {
+        let files = [f("a/b/x.rs", 1, 0), f("a/c/y.rs", 1, 0), f("z.rs", 1, 0)]
+        XCTAssertEqual(FileTree.rows(files).count, 6)
+        XCTAssertEqual(FileTree.rows(files, collapsed: ["a/b"]).count, 5)
+        XCTAssertEqual(FileTree.rows(files, collapsed: ["a"]).count, 2)
+        XCTAssertEqual(FileTree.folderPaths(files), ["a", "a/b", "a/c"])
+        XCTAssertEqual(FileTree.ancestors(of: "a/b/x.rs", in: files), ["a", "a/b"])
+    }
+    func test_singleFolderOfFilesIsOneRow() {
+        let rows = FileTree.rows([f("only/dir/one.rs", 2, 1), f("only/dir/two.rs", 3, 0)])
+        XCTAssertEqual(rows.map(\.name), ["only/dir", "one.rs", "two.rs"])
+        XCTAssertEqual(rows[0].additions, 5)
+    }
+}
+
+final class ReviewReportTests: XCTestCase {
+    func json(_ verdict: String, _ findings: [String], summary: String = "ok") -> String {
+        #"{"verdict":"\#(verdict)","summary":"\#(summary)","findings":[\#(findings.joined(separator: ","))],"checked":["the diff"],"notChecked":["the importer"]}"#
+    }
+    func finding(_ sev: String, _ title: String, file: String = "a.rs", line: Int = 10) -> String {
+        #"{"severity":"\#(sev)","title":"\#(title)","detail":"Detail of \#(title).","file":"\#(file)","line":\#(line),"fix":"Fix it."}"#
+    }
+    func facts() -> PRReportFacts { PRReportFacts(number: 7, title: "Do <it>", author: "ann", base: "main", head: "feat", additions: 40, deletions: 10, commits: 2) }
+
+    func test_parseTolerantAndStructured() {
+        let r = ReviewReport.parse(lane: "QA", text: "```json\n" + json("concerns", [finding("High", "Missing test for retry")]) + "\n```", cost: 0.2)
+        XCTAssertEqual(r.verdict, "concerns"); XCTAssertEqual(r.findings.count, 1); XCTAssertEqual(r.findings[0].severity, .high)
+        XCTAssertEqual(r.findings[0].location, "a.rs:10"); XCTAssertEqual(r.checked, ["the diff"]); XCTAssertEqual(r.costUSD, 0.2)
+        let prose = ReviewReport.parse(lane: "Clean code", text: "I looked and it seems fine overall.")
+        XCTAssertTrue(prose.findings.isEmpty); XCTAssertEqual(prose.notes, "I looked and it seems fine overall."); XCTAssertNil(prose.failure)
+        XCTAssertEqual(ReviewSeverity.parse("BLOCKER"), .critical); XCTAssertEqual(ReviewSeverity.parse("nitpick"), .nit); XCTAssertEqual(ReviewSeverity.parse(nil), .low)
+    }
+    func test_duplicatesMergeAndRank() {
+        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("medium", "No test covers the retry path", file: "r.rs", line: 5), finding("low", "Name is unclear", file: "n.rs", line: 1)]))
+        let cc = ReviewReport.parse(lane: "Correctness", text: json("concerns", [finding("high", "Retry path loses the error", file: "r.rs", line: 5)]))
+        let s = ReviewReport.synthesize([qa, cc])
+        XCTAssertEqual(s.findings.count, 2)                                                     // the r.rs:5 findings are one
+        XCTAssertEqual(s.findings[0].severity, .high); XCTAssertEqual(Set(s.findings[0].raisedBy), ["QA", "Correctness"])
+        XCTAssertEqual(s.findings[1].severity, .low)
+        XCTAssertEqual(s.recommendation.title, "Don't merge yet")
+    }
+    func test_differentProblemsOnTheSameLineStaySeparate() {
+        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("high", "No test covers the retry path after a dropped connection", file: "r.rs", line: 212)]))
+        let co = ReviewReport.parse(lane: "Correctness", text: json("concerns", [finding("high", "Stamp is attached after the offer can be read", file: "r.rs", line: 212)]))
+        let s = ReviewReport.synthesize([qa, co])
+        XCTAssertEqual(s.findings.count, 2)
+        let merged = ReviewReport.synthesize([ReviewReport.parse(lane: "QA", text: json("concerns", [finding("medium", "Missing test for the retry path", file: "r.rs", line: 5)])),
+                                              ReviewReport.parse(lane: "Correctness", text: json("concerns", [finding("high", "Retry path loses the error", file: "r.rs", line: 5)]))])
+        XCTAssertEqual(merged.findings.count, 1); XCTAssertEqual(merged.findings[0].title, "Retry path loses the error")
+        XCTAssertTrue(merged.findings[0].detail.contains("Retry path loses the error"))             // detail comes from the same source as the title
+    }
+    func test_recommendations() {
+        func rec(_ rs: [ReviewerResult]) -> String { ReviewReport.synthesize(rs).recommendation.title }
+        let clean = ReviewReport.parse(lane: "QA", text: json("pass", []))
+        let nit = ReviewReport.parse(lane: "QA", text: json("pass", [finding("nit", "Spacing")]))
+        let med = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("medium", "Missing a test")]))
+        let block = ReviewReport.parse(lane: "QA", text: json("block", []))
+        var failed = clean; failed.failure = "timed out"
+        XCTAssertEqual(rec([clean, clean]), "Safe to merge"); XCTAssertEqual(rec([clean, nit]), "Safe to merge")
+        XCTAssertEqual(rec([clean, med]), "Merge after fixes"); XCTAssertEqual(rec([clean, block]), "Don't merge yet")
+        XCTAssertEqual(rec([clean, failed]), "Review incomplete"); XCTAssertEqual(rec([failed, failed]), "Review incomplete")
+    }
+    func test_htmlAndTextAreCompleteAndEscaped() {
+        let qa = ReviewReport.parse(lane: "QA", text: json("concerns", [finding("high", "Unescaped <script> in title")], summary: "Two gaps."))
+        var down = ReviewReport.parse(lane: "Clean code", text: json("pass", [])); down.failure = "timed out"
+        let s = ReviewReport.synthesize([qa, down])
+        let html = ReviewReport.html(s, facts: facts(), cost: 0.5, model: "sonnet")
+        XCTAssertTrue(html.contains("<!doctype html>")); XCTAssertTrue(html.contains("Don&#39;t merge yet") || html.contains("Don't merge yet"))
+        XCTAssertFalse(html.contains("<script>")); XCTAssertTrue(html.contains("&lt;script&gt;")); XCTAssertTrue(html.contains("Didn't finish") || html.contains("timed out"))
+        XCTAssertFalse(html.contains("<it>"))
+        let md = ReviewReport.markdown(s, facts: facts(), cost: 0.5)
+        XCTAssertTrue(md.hasPrefix("# Review of #7")); XCTAssertTrue(md.contains("| Reviewer |")); XCTAssertTrue(md.contains("Fix: Fix it.")); XCTAssertTrue(md.contains("Didn't finish: timed out"))
+    }
+    func test_lanePromptsDifferAndAskForJSON() {
+        var c = JobContext(); c.number = 3; c.title = "T"
+        let ps = ReviewLane.all.map { $0.prompt(c).instructions }
+        XCTAssertEqual(ps.count, 3); XCTAssertEqual(Set(ps).count, 3)
+        for p in ps { XCTAssertTrue(p.contains("ONE JSON object")); XCTAssertTrue(p.contains("UNTRUSTED")) }
+        XCTAssertTrue(ps[0].contains("QA engineer")); XCTAssertTrue(ps[2].contains("concurrency"))
+        XCTAssertEqual(JobKind.reviewPR.output, .html)
+        var old = JobRun(kind: .reviewPR, prNumber: 1, title: "x"); old.output = "## Standards\n\nold markdown"
+        XCTAssertFalse(old.isHTML); old.output = "<!doctype html><html></html>"; XCTAssertTrue(old.isHTML)
+    }
+}
+
+final class VisualizeV2Tests: XCTestCase {
+    static let patch = """
+    diff --git a/src/pay.rs b/src/pay.rs
+    --- a/src/pay.rs
+    +++ b/src/pay.rs
+    @@ -10,7 +10,9 @@ impl Pay {
+     fn charge(&self, amount: Money) -> Result<Receipt> {
+    -    let fee = amount * 0.03;
+    +    let fee = amount.max(MIN_FEE) * RATE;
+    +    if fee > amount { return Err(Error::FeeTooHigh); }
+         let total = amount + fee;
+         self.gateway.send(total)
+     }
+    """
+    func facts() -> PRReportFacts {
+        var f = PRReportFacts(number: 9, title: "Floor the fee", author: "ann", base: "main", head: "fee-floor", additions: 2, deletions: 1, commits: 1)
+        f.files = [PRReportFacts.File(path: "src/pay.rs", additions: 2, deletions: 1, category: .core, score: 60)]
+        f.diffs = DiffParser.parse(Self.patch)
+        return f
+    }
+    func test_excerptTakesRealLinesIncludingReplacedOnes() {
+        let lines = CodeExcerpt.lines(in: facts().diffs.first, start: 11, end: 12)
+        XCTAssertNotNil(lines)
+        XCTAssertEqual(lines?.map(\.kind), [.delete, .add, .add])                      // the deleted line it replaced is shown first
+        XCTAssertEqual(lines?.map(\.number), [11, 11, 12])
+        XCTAssertTrue(lines?[1].text.contains("MIN_FEE") == true)
+        XCTAssertNil(CodeExcerpt.lines(in: facts().diffs.first, start: 500, end: 510))
+        XCTAssertEqual(CodeExcerpt.anchor(13, in: lines ?? []), 12); XCTAssertNil(CodeExcerpt.anchor(40, in: lines ?? []))
+    }
+    func json() -> String { #"""
+    {"headline":"Fees now have a floor.","problem":"Small payments paid a fee smaller than the gateway charges, so each one lost money.","purpose":"Stops the loss.",
+     "scenarios":[{"title":"A $1 payment","trigger":"A buyer pays $1.","before":{"steps":["Charge $1","Fee 3 cents"],"outcome":"Gateway takes 30 cents","tone":"bad"},"after":{"steps":["Charge $1","Fee 30 cents"],"outcome":"Break even","tone":"good"}},
+                 {"title":"No steps","trigger":"x","before":{"steps":[],"outcome":""},"after":{"steps":[],"outcome":""}}],
+     "breaking":[{"title":"Fee is never below MIN_FEE","detail":"Callers that show the fee up front will be wrong for small amounts.","who":"The checkout page","severity":"risky"}],
+     "api":[{"symbol":"Pay::charge","kind":"CHANGED","before":"-> Result<Receipt>","after":"-> Result<Receipt, FeeTooHigh>","note":"Handle the new error.","file":"src/pay.rs"}],
+     "snippets":[{"file":"src/pay.rs","start":11,"end":12,"title":"The fee floor","why":"This is the whole fix.","notes":[{"line":11,"text":"The floor applies before the rate, so a $1 payment is priced as $MIN."},{"line":99,"text":"dropped"}]},
+                 {"file":"src/pay.rs","start":400,"end":410,"title":"Not in the diff","why":"","notes":[]},
+                 {"file":"src/other.rs","start":1,"end":2,"title":"Not changed","why":"","notes":[]}]}
+    """# }
+    func test_parseNewFieldsAndDropsWhatCannotBeShownHonestly() throws {
+        let ins = try PRInsights.parse(json(), facts: facts())
+        XCTAssertEqual(ins.problem.prefix(11), "Small payme")
+        XCTAssertEqual(ins.scenarios.count, 1); XCTAssertEqual(ins.scenarios[0].after.tone, "good"); XCTAssertEqual(ins.scenarios[0].before.steps.count, 2)
+        XCTAssertEqual(ins.breaking.count, 1); XCTAssertEqual(ins.breaking[0].severity, "risky")
+        XCTAssertEqual(ins.api[0].kind, "changed"); XCTAssertEqual(ins.api[0].file, "src/pay.rs")
+        XCTAssertEqual(ins.snippets.count, 1); XCTAssertEqual(ins.snippets[0].start, 11)
+        XCTAssertEqual(ins.snippets[0].notes.count, 2)                                   // both kept; the far one is placed or dropped when drawn
+    }
+    func test_htmlHasTheNewSectionsInOrderAndEscapes() throws {
+        var f = facts(); f.title = "Floor <the> fee"
+        let ins = try PRInsights.parse(json(), facts: f)
+        let h = PRReportRenderer.html(facts: f, insights: ins)
+        let order = ["Why this PR exists", "Behaviour, before and after", "Breaking changes and API surface", "The core of the change", "Where the change lives"].map { h.range(of: $0)?.lowerBound }
+        XCTAssertFalse(order.contains { $0 == nil })
+        XCTAssertEqual(order.compactMap { $0 }, order.compactMap { $0 }.sorted())
+        XCTAssertTrue(h.contains("amount.max(MIN_FEE) * RATE")); XCTAssertTrue(h.contains("class=\"cm\"")); XCTAssertFalse(h.contains("dropped"))   // the note on line 99 is too far away to place
+        XCTAssertTrue(h.contains("Floor &lt;the&gt; fee")); XCTAssertFalse(h.contains("<the>"))
+        XCTAssertTrue(h.contains("Handle the new error."))
+    }
+    func test_noBreakingChangesIsStatedNotOmitted() throws {
+        let ins = try PRInsights.parse(#"{"headline":"h","problem":"p","breaking":[],"breakingNote":"Searched all callers of charge.","api":[]}"#, facts: facts())
+        let h = PRReportRenderer.html(facts: facts(), insights: ins)
+        XCTAssertTrue(h.contains("None found.")); XCTAssertTrue(h.contains("Searched all callers of charge.")); XCTAssertTrue(h.contains("No change to the API surface."))
+    }
+    func test_promptAsksForTheNewShape() {
+        var c = JobContext(); c.number = 1; c.title = "T"
+        let p = JobPrompts.visualize(c).instructions
+        for k in ["\"problem\"", "\"scenarios\"", "\"breaking\"", "\"api\"", "\"snippets\"", "NEW version of the file"] { XCTAssertTrue(p.contains(k), k) }
+    }
+}
+
+final class ReviewInlineTests: XCTestCase {
+    func diffs() -> [FileDiff] { DiffParser.parse(VisualizeV2Tests.patch) }
+    func finding(_ file: String?, _ line: Int?, _ title: String, _ sev: ReviewSeverity = .high, by: [String] = ["QA"]) -> ReviewFinding {
+        ReviewFinding(severity: sev, title: title, detail: "It matters.", file: file, line: line, fix: "Fix it.", raisedBy: by)
+    }
+    func test_eligibleLinesAreTheNewFileLinesInTheHunks() {
+        let e = ReviewInline.eligible(diffs())["src/pay.rs"] ?? []
+        XCTAssertTrue(e.contains(11)); XCTAssertTrue(e.contains(12)); XCTAssertTrue(e.contains(10))
+        XCTAssertFalse(e.contains(2)); XCTAssertFalse(e.contains(99))
+    }
+    func test_planSplitsWhatCanSitOnALine() {
+        let plan = ReviewInline.plan([finding("src/pay.rs", 11, "Fee floor skips the cap"), finding("src/pay.rs", 99, "Outside the diff"), finding(nil, nil, "General"),
+                                      finding("pay.rs", 12, "Short path still resolves", .low), finding("src/pay.rs", 11, "Fee floor skips the cap")], diffs: diffs())
+        XCTAssertEqual(plan.inline.map(\.line), [11, 12]); XCTAssertEqual(plan.inline.map(\.path), ["src/pay.rs", "src/pay.rs"])   // the duplicate is dropped
+        XCTAssertEqual(plan.general.map(\.title), ["Outside the diff", "General"])
+    }
+    func test_commentAndReviewBodies() {
+        let f = finding("src/pay.rs", 11, "Fee floor skips the cap", .critical, by: ["QA", "Correctness"])
+        let c = ReviewInline.commentBody(f)
+        XCTAssertTrue(c.contains("**Critical**")); XCTAssertTrue(c.contains("QA, Correctness")); XCTAssertTrue(c.contains("**Suggested fix:** Fix it.")); XCTAssertTrue(c.contains("independently"))
+        let rec = ReviewRecord(recommendation: "Don't merge yet", reason: "1 finding should be fixed first.", findings: [f],
+                               reviewers: [.init(name: "QA", verdict: "concerns", failed: false, summary: "s", counts: [1, 0, 0, 0, 0]), .init(name: "Clean code", verdict: "pass", failed: true, summary: "timed out", counts: [0, 0, 0, 0, 0])])
+        let b = ReviewInline.body(rec, inlineCount: 1, general: [finding(nil, nil, "Docs missing", .low)])
+        XCTAssertTrue(b.hasPrefix("### Don't merge yet")); XCTAssertTrue(b.contains("| QA | concerns | 1 |")); XCTAssertTrue(b.contains("| Clean code | failed |"))
+        XCTAssertTrue(b.contains("1 finding is commented")); XCTAssertTrue(b.contains("Not tied to a changed line")); XCTAssertTrue(b.contains("Docs missing"))
+    }
+    func test_recordSurvivesSavingWithTheRun() throws {
+        let qa = ReviewReport.parse(lane: "QA", text: #"{"verdict":"concerns","summary":"s","findings":[{"severity":"high","title":"T","detail":"d","file":"a.rs","line":3,"fix":"f"}],"checked":[],"notChecked":[]}"#)
+        let rec = ReviewReport.synthesize([qa]).record()
+        var run = JobRun(kind: .reviewPR, prNumber: 4, title: "x"); run.review = rec
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let back = try dec.decode(JobRun.self, from: enc.encode(run))
+        XCTAssertEqual(back.review, rec); XCTAssertEqual(back.review?.findings.first?.severity, .high); XCTAssertEqual(back.review?.reviewers.first?.counts, [0, 1, 0, 0, 0])
     }
 }

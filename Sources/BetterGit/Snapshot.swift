@@ -24,9 +24,23 @@ enum Snapshot {
             switch view {
             case "shell-activity": state.section = .activity; await state.loadActivity()
             case "shell-owners": state.section = .owners; state.injectSamplePRs()
-            case "shell-stacks": state.section = .stacks; state.injectSamplePRs()
+            case "shell-stacks": state.section = .owners; state.injectSamplePRs()
             case "shell-changes": state.section = .changes
-            case "shell-drawer": state.section = .pipeline; state.injectSamplePRs(); state.openPR(101); state.openPR(104); state.openPR(102); state.openPR(101); state.customJobs = [JobTemplates.starters[0], JobTemplates.starters[4]]; state.jobRuns = sampleRuns().prefix(0).map { $0 }
+            case "shell-review", "shell-review-full", "shell-review-tree":
+                UserDefaults.standard.set(view == "shell-review-tree", forKey: "reviewFilesAsTree")
+                state.section = .pipeline; state.injectSamplePRs(); injectReview(state)
+                if view == "shell-review-full" || view == "shell-review-tree" { state.fullReview = FullReview(pr: 101, path: nil) } else { state.openPR(101) }
+            case "shell-drawer": state.section = .pipeline; state.injectSamplePRs(); var rr = JobRun(kind: .visualizePR, prNumber: 101, title: "Visualize PR · #101"); rr.status = .done; rr.costUSD = 0.12; rr.model = "cc.anthropic/sonnet-5-5"; rr.finishedAt = .now; rr.output = "<html><body>x</body></html>"; rr.posts = [.init(kind: "preview", url: nil)]
+            rr.pr = PRSummary(number: 101, title: "refactor(router): read tenant visibility through a trait of buyer facts", author: "tin-chung-architect", head: "tin/tenant-book-facts", base: "main", additions: 167, deletions: 30, url: nil)
+            rr.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "a.rs")]
+            state.jobRuns = [rr]
+            state.chats["pr:101"] = ChatThread(key: "pr:101", messages: [
+                ChatMessage(role: .user, text: "What could break because of this?"),
+                ChatMessage(role: .assistant, text: "The ledger schema change adds a **non-null column** without a default, so any writer still on the old version will fail on insert.\n\n- `rs/ledger/src/schema.rs:41` adds `tenant_id` as required\n- The migration doesn't backfill existing rows\n\nI did not check the batch importer.", costUSD: 0.06),
+                ChatMessage(role: .user, text: "Is the importer affected?")])
+            state.chatBusy["pr:101"] = "Grep \"insert_into\" in rs/"
+            state.chats["run:\(rr.id)"] = ChatThread(key: "run:\(rr.id)", messages: [ChatMessage(role: .user, text: "Make it shorter"), ChatMessage(role: .assistant, text: "Visibility rules now read through a `BuyerFacts` trait, so tests can use plain data.", costUSD: 0.03)])
+            state.openPR(101); state.openRun(rr.id, from: state.drawers[0].id); state.openPR(102); state.customJobs = [JobTemplates.starters[0], JobTemplates.starters[4]]
             default: state.section = .history
             }
         }
@@ -77,7 +91,7 @@ enum Snapshot {
         case "failure": failureView(worktreeCase: false)
         case "failure-wt": failureView(worktreeCase: true)
         case "stacks", "stacks-canvas": stacksFixture(state)
-        case "owners", "owners-ann", "owners-cy": AnyView(OwnersView())
+        case "owners", "owners-ann", "owners-cy": AnyView(PullRequestsView())
         default: AnyView(HistoryView())
         }
         let root = content
@@ -318,7 +332,7 @@ private func stacksFixture(_ state: AppState) -> AnyView {
     }
     let verified = state.conflicts.first { $0.involves(3471) && $0.involves(3454) }
     if let v = verified { state.conflictChecks[v.id] = ConflictCheck(outcome: .conflicts(["rs/router/src/quote.rs"])) }
-    return AnyView(StacksView().environment(state))
+    return AnyView(PullRequestsView().environment(state))
 }
 
 
@@ -461,4 +475,16 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
 @MainActor private func jobEditorFixture(_ state: AppState) -> AnyView {
     state.customJobs = [JobTemplates.starters[0], JobTemplates.starters[1], JobTemplates.starters[4]]
     return AnyView(JobEditorSheet().environment(state))
+}
+
+
+/// A pull request with several files and real diffs, for the file list and diff views.
+@MainActor private func injectReview(_ state: AppState) {
+    let names = ["rs/book-service/src/session/sessions.rs", "rs/book-service/Cargo.toml", "rs/book-service/src/session/connection.rs", "rs/book-service/src/main.rs", "rs/book-service/tests/it/support.rs", "docs/plans/book.md", "rs/router-gateway/src/state/offers.rs", "rs/router-gateway/src/state/takeover.rs", "README.md"]
+    let files = names.enumerated().map { PRFileStat(path: $1, additions: [523, 14, 406, 75, 354, 12, 99, 3, 28][$0], deletions: [0, 1, 0, 18, 0, 3, 9, 8, 0][$0]) }
+    state.prDetails[101] = PRDetail(number: 101, title: "x", body: "", head: "ledger-schema", base: "main", url: nil, files: files)
+    func patch(_ path: String) -> String {
+        "diff --git a/\(path) b/\(path)\n--- a/\(path)\n+++ b/\(path)\n@@ -10,7 +10,8 @@ impl Sessions {\n     fn open(&self, id: Id) -> Result<Session> {\n-        let conn = self.pool.get(id)?;\n+        let conn = self.pool.get_or_connect(id)?;\n+        conn.set_timeout(self.timeout);\n         Ok(Session::new(conn))\n     }\n \n     fn close(&self, id: Id) {\n"
+    }
+    state.prPatches[101] = names.map { DiffParser.parse(patch($0)).first.map { FileDiff(path: $0.path.isEmpty ? "" : $0.path, additions: $0.additions, deletions: $0.deletions, text: $0.text) } }.compactMap { $0 }.enumerated().map { FileDiff(path: names[$0.offset], additions: $0.element.additions, deletions: $0.element.deletions, text: $0.element.text) }
 }

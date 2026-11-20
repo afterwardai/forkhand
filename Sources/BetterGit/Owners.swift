@@ -50,6 +50,8 @@ struct TableCols {
 
 struct OwnersView: View {
     @Environment(AppState.self) private var state
+    /// Set for the Stacks view: the same table, every PR, laid out as stacks with indentation, and no list of people.
+    var stacksFilter: StackFilter? = nil
     @AppStorage("ownersWidth") private var listWidth = 230.0
     @State private var role: OwnerGroup.Role = .author
     @State private var selected: String? = Snapshot.owner   // nil = everyone
@@ -67,7 +69,7 @@ struct OwnersView: View {
                                        description: Text("Open PRs on this repository appear here, grouped by person."))
             } else {
                 GeometryReader { geo in
-                    let showList = geo.size.width >= 640
+                    let showList = geo.size.width >= 640 && stacksFilter == nil
                     let listW = CGFloat(min(listWidth, Double(geo.size.width) * 0.4))
                     HStack(spacing: 0) {
                         if showList {
@@ -77,8 +79,8 @@ struct OwnersView: View {
                                 .background(Theme.bg)
                             ResizeHandle(width: $listWidth, range: 200...380, direction: 1, reset: 230)
                         }
-                        OwnerDetail(owner: current?.owner, role: role, prs: current?.prs ?? state.pullRequests,
-                                    groups: groups, selected: $selected, showPicker: !showList,
+                        OwnerDetail(owner: stacksFilter == nil ? current?.owner : nil, role: role, prs: stacksFilter == nil ? (current?.prs ?? state.pullRequests) : state.pullRequests,
+                                    groups: groups, selected: $selected, showPicker: !showList && stacksFilter == nil, stacksFilter: stacksFilter,
                                     width: geo.size.width - (showList ? listW + 1 : 0))
                     }
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -153,6 +155,7 @@ struct OwnerDetail: View {
     let groups: [OwnerGroup]
     @Binding var selected: String?
     let showPicker: Bool
+    var stacksFilter: StackFilter? = nil          // non-nil: show the PRs as stacks, indented by how deep they sit
     let width: CGFloat
 
     @State private var query = ""
@@ -171,8 +174,9 @@ struct OwnerDetail: View {
 
     var body: some View {
         let info = stackInfo
-        let cols = TableCols.forWidth(width, showAuthor: owner == nil || role == .reviewer)
+        let cols = tableCols()
         let rows = visibleRows(info)
+        let items = stacksFilter == nil ? [] : treeItems()
         VStack(spacing: 0) {
             header
             VStack(spacing: 0) {
@@ -182,8 +186,17 @@ struct OwnerDetail: View {
                 Rectangle().fill(Theme.line).frame(height: 1)
                 if rows.isEmpty {
                     ContentUnavailableView(query.isEmpty ? "No pull requests" : "No matches", systemImage: "tray",
-                                           description: Text(query.isEmpty ? "Nothing open for this person." : "Try a different search."))
+                                           description: Text(query.isEmpty ? (stacksFilter == nil ? "Nothing open for this person." : "No stack matches this filter.") : "Try a different search."))
                         .frame(maxHeight: .infinity)
+                } else if stacksFilter != nil {
+                    SnapScroll(spacing: 0) {
+                        ForEach(items) { item in
+                            switch item {
+                            case .header(let s): stackHeader(s)
+                            case .pr(let pr, let depth): row(pr, cols: cols, info: info, depth: depth)
+                            }
+                        }
+                    }.padding(.vertical, -6)
                 } else {
                     SnapScroll(spacing: 0) { ForEach(rows) { pr in row(pr, cols: cols, info: info) } }
                         .padding(.vertical, -6)
@@ -202,7 +215,7 @@ struct OwnerDetail: View {
     private var header: some View {
         HStack(spacing: 10) {
             if let owner { Avatar(login: owner, size: 28) }
-            Text(verbatim: owner ?? "Everyone").font(.system(size: 20, weight: .semibold)).lineLimit(1)
+            Text(verbatim: stacksFilter != nil ? "Stacks" : (owner ?? "Everyone")).font(.system(size: 20, weight: .semibold)).lineLimit(1)
             if showPicker {
                 Menu {
                     Button("Everyone") { selected = nil }
@@ -272,7 +285,64 @@ struct OwnerDetail: View {
         .background(Theme.panel)
     }
 
+    /// Which columns fit. In the Stacks view the Stack column is dropped: the indentation already says it.
+    private func tableCols() -> TableCols {
+        var c = TableCols.forWidth(width, showAuthor: owner == nil || role == .reviewer)
+        if stacksFilter != nil { c.stack = false }
+        return c
+    }
+
+    private enum TreeItem: Identifiable {
+        case header(PRStack)
+        case pr(PullRequest, Int)
+        var id: String { switch self { case .header(let s): "h\(s.id)"; case .pr(let p, _): "p\(p.number)" } }
+    }
+
+    private func matches(_ pr: PullRequest, _ q: String) -> Bool {
+        q.isEmpty || pr.title.localizedCaseInsensitiveContains(q) || pr.head.localizedCaseInsensitiveContains(q)
+            || String(pr.number).contains(q) || pr.author.localizedCaseInsensitiveContains(q)
+    }
+
+    /// The stacks the filter keeps, bottom of each stack first. A search keeps the PRs that match.
+    private func treeStacks() -> [(stack: PRStack, entries: [StackEntry])] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let filter = stacksFilter ?? .all
+        return state.stacks.compactMap { s in
+            if filter == .stacked, !s.isStacked { return nil }
+            if filter == .conflicting, !s.entries.contains(where: { state.conflictCount(for: $0.pr.number) > 0 }) { return nil }
+            let kept = s.entries.filter { matches($0.pr, q) }
+            return kept.isEmpty ? nil : (s, kept)
+        }
+    }
+
+    private func treeItems() -> [TreeItem] {
+        treeStacks().flatMap { (s, entries) -> [TreeItem] in
+            (s.isStacked ? [TreeItem.header(s)] : []) + entries.map { TreeItem.pr($0.pr, $0.depth) }
+        }
+    }
+
+    /// A line above a stack of two or more: how big it is and where it stands.
+    private func stackHeader(_ s: PRStack) -> some View {
+        let n = s.entries.count
+        let count = { (h: PullRequest.Health) in s.entries.filter { $0.pr.health == h }.count }
+        let clashes = s.entries.filter { state.conflictCount(for: $0.pr.number) > 0 }.count
+        let parts = [count(.blocked) > 0 ? "\(count(.blocked)) blocked" : nil, count(.waiting) > 0 ? "\(count(.waiting)) need review" : nil,
+                     count(.ready) > 0 ? "\(count(.ready)) ready" : nil, count(.draft) > 0 ? "\(count(.draft)) draft" : nil,
+                     clashes > 0 ? "\(clashes) may conflict" : nil].compactMap { $0 }
+        return HStack(spacing: 8) {
+            Image(systemName: "square.stack.3d.up").font(.system(size: 11)).foregroundStyle(Theme.mutedForeground)
+            Text("Stack of \(n)").font(Theme.Font.bodyStrong)
+            Text(parts.joined(separator: " · ")).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+            Spacer(minLength: 8)
+            Text("+\(s.entries.reduce(0) { $0 + $1.pr.additions })").foregroundStyle(Theme.success)
+            Text("−\(s.entries.reduce(0) { $0 + $1.pr.deletions })").foregroundStyle(Theme.danger)
+        }
+        .font(Theme.Font.mono.monospacedDigit()).padding(.horizontal, 16).frame(height: 34).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card).overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+    }
+
     private func visibleRows(_ info: [Int: (pos: Int, size: Int)]) -> [PullRequest] {
+        if stacksFilter != nil { return treeStacks().flatMap { $0.entries.map(\.pr) } }
         let q = query.trimmingCharacters(in: .whitespaces)
         let filtered = q.isEmpty ? prs : prs.filter {
             $0.title.localizedCaseInsensitiveContains(q) || $0.head.localizedCaseInsensitiveContains(q)
@@ -301,7 +371,8 @@ struct OwnerDetail: View {
     }
 
     private func head(_ title: String, _ key: PRSort) -> some View {
-        Button {
+        if stacksFilter != nil { return AnyView(Text(title).foregroundStyle(Theme.dim)) }
+        return AnyView(Button {
             if sort == key { ascending.toggle() } else { sort = key; ascending = key == .title || key == .author }
         } label: {
             HStack(spacing: 3) {
@@ -310,13 +381,14 @@ struct OwnerDetail: View {
             }
             .foregroundStyle(sort == key ? Theme.text : Theme.dim)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain))
     }
 
-    private func row(_ pr: PullRequest, cols c: TableCols, info: [Int: (pos: Int, size: Int)]) -> some View {
+    private func row(_ pr: PullRequest, cols c: TableCols, info: [Int: (pos: Int, size: Int)], depth: Int = 0) -> some View {
         let isPicked = picked == pr.number
         return HStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
+                if depth > 0 { TreeElbow().stroke(Theme.faint.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).frame(width: 16, height: 24).padding(.leading, CGFloat(depth - 1) * 22 + 2).padding(.trailing, -4) }
                 PRIcon(color: pr.isDraft ? Theme.faint : Theme.good, size: 16).frame(width: 18).padding(.top, 2)
                     .help(pr.isDraft ? "Draft pull request" : "Open pull request")
                 VStack(alignment: .leading, spacing: 5) {
@@ -325,6 +397,7 @@ struct OwnerDetail: View {
                         Text(verbatim: Theme.prNumber(pr.number)).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
                         BranchRef(name: pr.head)
                         if let k = pr.agent { AgentTag(kind: k) }
+                        PostedIcons(pr: pr.number)
                         if !c.updated, let d = pr.updatedAt {
                             Text(verbatim: shortAge(d)).font(.system(size: 12)).foregroundStyle(Theme.faint)
                         }
@@ -440,5 +513,18 @@ struct OwnerDetail: View {
     private func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
+    }
+}
+
+
+/// The elbow that joins an indented PR to the one it sits on: down from above, then across to the PR's icon.
+struct TreeElbow: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + 2, y: r.minY - 6))
+        p.addLine(to: CGPoint(x: r.minX + 2, y: r.midY + 2))
+        p.addQuadCurve(to: CGPoint(x: r.minX + 8, y: r.midY + 8), control: CGPoint(x: r.minX + 2, y: r.midY + 8))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.midY + 8))
+        return p
     }
 }

@@ -27,6 +27,7 @@ struct RootView: View {
         .background(Theme.bg)
         .sheet(isPresented: $state.showJobEditor) { JobEditorSheet() }
         .overlay(alignment: .bottomTrailing) { ToasterView() }
+        .overlay { if let r = state.fullReview, let pr = state.pullRequest(r.pr) { CodeReviewOverlay(pr: pr).transition(.opacity) } }
         .overlay { if state.showCommand { CommandPalette().transition(.opacity) } }
         .animation(.easeOut(duration: 0.12), value: state.showCommand)
         .background(WindowConfigurator())
@@ -69,8 +70,7 @@ struct RootView: View {
             case .inbox: InboxView()
             case .history: HistoryView()
             case .changes: ChangesView()
-            case .stacks: StacksView()
-            case .owners: OwnersView()
+            case .owners: PullRequestsView()
             case .agents: AgentsView()
             case .activity: ActivityView()
             case .jobs: JobsView()
@@ -264,8 +264,6 @@ struct SidebarView: View {
         case .inbox: state.inboxItems.filter { $0.kind.isPullRequest }.count
         case .jobs: RunLedger.running(state.jobRuns).count
         case .changes: state.changes.count
-        case .stacks: state.stacks.filter(\.isStacked).count
-        case .owners: Set(state.pullRequests.map(\.author)).count
         case .agents: state.fleet.filter { state.fleetStatus($0) == .running }.count
         default: 0
         }

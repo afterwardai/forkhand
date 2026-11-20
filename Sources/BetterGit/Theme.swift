@@ -133,9 +133,11 @@ struct Chip: View {
     let text: String
     var tone: Tone = .neutral
     var dot = false
+    var icon: String? = nil
     var body: some View {
         HStack(spacing: 5) {
             if dot { Circle().fill(tone.color).frame(width: 5, height: 5) }
+            if let icon { Image(systemName: icon).font(.system(size: 9, weight: .semibold)) }
             Text(verbatim: text).lineLimit(1)
         }
         .font(Theme.Font.micro)
