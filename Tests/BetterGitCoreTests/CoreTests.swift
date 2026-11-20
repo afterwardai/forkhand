@@ -2717,6 +2717,54 @@ final class VisualizeV2Tests: XCTestCase {
     }
 }
 
+final class WorktreeActionTests: XCTestCase {
+    func git(_ d: URL, _ args: [String]) async throws { _ = try await Shell.run("git", args, cwd: d) }
+    func test_commitsDiffAndPushToThePullRequestBranch() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("wt-\(UUID().uuidString)")
+        let origin = root.appendingPathComponent("origin.git"), work = root.appendingPathComponent("work"), wt = root.appendingPathComponent("wt")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try await git(root, ["init", "-q", "--bare", "-b", "main", origin.path])
+        try await git(root, ["clone", "-q", origin.path, work.path])
+        for kv in [["user.name", "t"], ["user.email", "t@t"]] { try await git(work, ["config"] + kv) }
+        try "1\n2\n".write(to: work.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        try await git(work, ["add", "."]); try await git(work, ["commit", "-q", "-m", "base"]); try await git(work, ["push", "-q", "origin", "main:pr-head"])
+        let base = try await Shell.run("git", ["rev-parse", "HEAD"], cwd: work).trimmingCharacters(in: .whitespacesAndNewlines)
+        _ = try await JobWorktree.make(repo: work, name: "feedback-9", from: base)             // creates .claude/worktrees/feedback-9 on factory/feedback-9
+        let path = work.appendingPathComponent(".claude/worktrees/feedback-9")
+        _ = wt
+        for kv in [["user.name", "t"], ["user.email", "t@t"]] { try await git(path, ["config"] + kv) }
+        try "1\nTWO\n".write(to: path.appendingPathComponent("a.txt"), atomically: true, encoding: .utf8)
+        try "new\n".write(to: path.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
+        var info = await JobWorktree.info(at: path, base: base, pushTo: "pr-head")
+        XCTAssertEqual(info.commits.count, 0); XCTAssertEqual(info.dirty.count, 2); XCTAssertFalse(info.pushed)
+        let diff = DiffParser.parse(await JobWorktree.diff(at: path, base: base))
+        XCTAssertEqual(Set(diff.map(\.path)), ["a.txt", "b.txt"])                                // uncommitted and new files are shown
+        try await JobWorktree.commit(at: path, message: "fix: address review feedback")
+        info = await JobWorktree.info(at: path, base: base, pushTo: "pr-head")
+        XCTAssertEqual(info.commits.count, 1); XCTAssertTrue(info.dirty.isEmpty); XCTAssertFalse(info.pushed)
+        _ = try await JobWorktree.push(at: path, to: "pr-head")
+        info = await JobWorktree.info(at: path, base: base, pushTo: "pr-head")
+        XCTAssertEqual(info.remoteHead, info.head)
+        XCTAssertTrue(info.pushed)
+        // The branch moves on elsewhere: a second push from the old tip is refused, never forced.
+        try "x\n".write(to: work.appendingPathComponent("c.txt"), atomically: true, encoding: .utf8)
+        try await git(work, ["add", "."]); try await git(work, ["commit", "-q", "-m", "elsewhere"]); try await git(work, ["push", "-q", "origin", "main:pr-head", "--force"])
+        try "y\n".write(to: path.appendingPathComponent("d.txt"), atomically: true, encoding: .utf8)
+        try await JobWorktree.commit(at: path, message: "more")
+        var refused = false
+        do { _ = try await JobWorktree.push(at: path, to: "pr-head") } catch { refused = true }
+        XCTAssertTrue(refused)
+        try? FileManager.default.removeItem(at: root)
+    }
+    func test_decodesPullRequestCommits() {
+        let json = #"{"commits":[{"oid":"e483b9337aaa","messageHeadline":"fix: x","messageBody":"why\n","authoredDate":"2026-11-20T10:00:00Z","authors":[{"login":"ann","name":"Ann"}]},{"oid":"abc1234ffff","messageHeadline":"feat: y","messageBody":"","authoredDate":"bad","authors":[{"login":"","name":"Bob"}]},{"nope":1}]}"#
+        let cs = GitHubClient.decodeCommits(Data(json.utf8))
+        XCTAssertEqual(cs.map(\.short), ["e483b93", "abc1234"]); XCTAssertEqual(cs[0].authors, ["ann"]); XCTAssertEqual(cs[1].authors, ["Bob"])
+        XCTAssertNotNil(cs[0].date); XCTAssertNil(cs[1].date); XCTAssertEqual(cs[0].body, "why")
+        XCTAssertTrue(GitHubClient.decodeCommits(Data("[]".utf8)).isEmpty)
+    }
+}
+
 final class FeedbackTests: XCTestCase {
     static let json = #"""
     {"data":{"repository":{"pullRequest":{"reviewDecision":"CHANGES_REQUESTED",

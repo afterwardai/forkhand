@@ -74,9 +74,9 @@ extension AppState {
 
 /// What has been put on GitHub for a pull request from this app: a preview image, a comment, a new description, a review.
 enum PostKind: String, CaseIterable {
-    case preview, comment, description, review
-    var label: String { switch self { case .preview: "Preview posted"; case .comment: "Comment posted"; case .description: "Description updated"; case .review: "Review posted" } }
-    var icon: String { switch self { case .preview: "photo"; case .comment: "bubble.left"; case .description: "text.alignleft"; case .review: "checkmark.bubble" } }
+    case preview, comment, description, review, push
+    var label: String { switch self { case .preview: "Preview posted"; case .comment: "Comment posted"; case .description: "Description updated"; case .review: "Review posted"; case .push: "Pushed" } }
+    var icon: String { switch self { case .preview: "photo"; case .comment: "bubble.left"; case .description: "text.alignleft"; case .review: "checkmark.bubble"; case .push: "arrow.up.circle" } }
 }
 
 extension AppState {

@@ -344,6 +344,12 @@ final class AppState {
     var feedbackSummaries: [Int: FeedbackSummary] = [:]
     var feedbackLoading: Set<Int> = []
     var feedbackError: [Int: String] = [:]
+    var prCommits: [Int: [PRCommit]] = [:]
+    var prCommitsLoading: Set<Int> = []
+    var commitDiffs: [String: [FileDiff]] = [:]
+    /// Where each write job's worktree stands: commits, files not yet committed, whether the branch was pushed.
+    var worktreeInfo: [String: JobWorktree.Info] = [:]
+    var worktreeBusy: Set<String> = []
     var prPatches: [Int: [FileDiff]] = [:]
     var prDetailLoading: Set<Int> = []
     var prDetailError: [Int: String] = [:]
@@ -779,7 +785,7 @@ final class AppState {
                         }
                         let sha = try await Shell.run("git", ["rev-parse", base], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
                         let wt = try await JobWorktree.make(repo: repo.url, name: "\(t.id)-\(id.prefix(6))", from: sha)
-                        updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                        updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = sha; $0.pushTo = head }
                         let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, cwd: wt.path, write: true, onEvent: emit)
                         let made = await JobWorktree.result(at: wt.path, base: sha)
                         updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
@@ -798,7 +804,7 @@ final class AppState {
                     _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url)
                     let base = try await Shell.run("git", ["rev-parse", "FETCH_HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
                     let wt = try await JobWorktree.make(repo: repo.url, name: "feedback-\(pr.number)-\(id.prefix(6))", from: base)
-                    updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                    updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = base; $0.pushTo = pr.head }
                     let r = try await JobRunner.run(JobPrompts.resolveFeedback(ctx, runID: "r-" + String(id.prefix(6))).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
                     let made = await JobWorktree.result(at: wt.path, base: base)
                     updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
@@ -811,7 +817,7 @@ final class AppState {
                     _ = try await Shell.run("git", ["fetch", "origin", "pull/\(pr.number)/head"], cwd: repo.url)
                     let base = try await Shell.run("git", ["rev-parse", "FETCH_HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
                     let wt = try await JobWorktree.make(repo: repo.url, name: "fix-ci-\(pr.number)-\(id.prefix(6))", from: base)
-                    updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                    updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = base; $0.pushTo = pr.head }
                     let r = try await JobRunner.run(JobPrompts.fixCI(ctx, runID: "r-" + String(id.prefix(6))).with(note), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, onEvent: emit)
                     let made = await JobWorktree.result(at: wt.path, base: base)
                     updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.finishedAt = .now }
@@ -841,7 +847,7 @@ final class AppState {
             do {
                 let base = try await Shell.run("git", ["rev-parse", "HEAD"], cwd: repo.url).trimmingCharacters(in: .whitespacesAndNewlines)
                 let wt = try await JobWorktree.make(repo: repo.url, name: "implement-\(id.prefix(8))", from: base)
-                updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path }
+                updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = base; $0.pushTo = nil }
                 let r = try await JobRunner.run(JobPrompts.implement(task: run.task ?? "", plan: plan, runID: "r-" + String(id.prefix(6)), wiki: wiki), kind: .implement, repo: repo.url,
                                                 provider: provider, budgetUSD: budget, cwd: wt.path, write: true) { e in Task { @MainActor in self.appendJobEvent(id, e) } }
                 let made = await JobWorktree.result(at: wt.path, base: base)

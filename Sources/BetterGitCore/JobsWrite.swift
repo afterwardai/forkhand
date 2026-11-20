@@ -192,4 +192,45 @@ public enum JobWorktree {
         let stat = await Shell.capture("git", ["diff", "--shortstat", "\(base)..HEAD"], cwd: path, timeout: 20)
         return (log.stdout.split(separator: "\n").map(String.init), stat.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
     }
+
+    /// Where a write job's worktree stands: its commits since `base`, files changed but not committed, and the size of it all.
+    public struct Info: Sendable, Hashable {
+        public var commits: [String] = []       // "<sha> <subject>", newest first
+        public var dirty: [String] = []         // porcelain lines
+        public var stat = ""
+        public var head = ""
+        public var remoteHead: String?          // the tip of the branch it would be pushed to, when known
+        public var pushed: Bool { !commits.isEmpty && !head.isEmpty && remoteHead == head }
+        public init() {}
+    }
+
+    public static func info(at path: URL, base: String, pushTo: String?) async -> Info {
+        var i = Info()
+        let r = await result(at: path, base: base)
+        i.commits = r.commits; i.stat = r.stat
+        let st = await Shell.capture("git", ["status", "--porcelain"], cwd: path, timeout: 20)
+        i.dirty = st.stdout.split(separator: "\n").map(String.init)
+        i.head = (await Shell.capture("git", ["rev-parse", "HEAD"], cwd: path, timeout: 10)).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let to = pushTo {
+            let ls = await Shell.capture("git", ["ls-remote", "origin", "refs/heads/" + to], cwd: path, timeout: 20)
+            i.remoteHead = ls.stdout.split(separator: "\t").first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        return i
+    }
+
+    /// Everything the job changed against `base`, committed or not, as a unified diff.
+    public static func diff(at path: URL, base: String) async -> String {
+        _ = await Shell.capture("git", ["add", "-N", "."], cwd: path, timeout: 20)          // so new files show up too
+        return (await Shell.capture("git", ["diff", base], cwd: path, timeout: 60)).stdout
+    }
+
+    public static func commit(at path: URL, message: String) async throws {
+        _ = try await Shell.run("git", ["add", "-A"], cwd: path)
+        _ = try await Shell.run("git", ["commit", "-m", message], cwd: path)
+    }
+
+    /// Sends the worktree's commits to `branch` on origin. A plain push: it is refused if the branch has moved on, never forced.
+    public static func push(at path: URL, to branch: String) async throws -> String {
+        try await Shell.run("git", ["push", "origin", "HEAD:refs/heads/" + branch], cwd: path)
+    }
 }

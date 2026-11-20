@@ -33,7 +33,16 @@ enum Snapshot {
             case "shell-drawer": state.section = .pipeline; state.injectSamplePRs(); injectFeedback(state); var rr = JobRun(kind: .visualizePR, prNumber: 101, title: "Visualize PR · #101"); rr.status = .done; rr.costUSD = 0.12; rr.model = "cc.anthropic/sonnet-5-5"; rr.finishedAt = .now; rr.output = "<html><body>x</body></html>"; rr.posts = [.init(kind: "preview", url: nil)]
             rr.pr = PRSummary(number: 101, title: "refactor(router): read tenant visibility through a trait of buyer facts", author: "tin-chung-architect", head: "tin/tenant-book-facts", base: "main", additions: 167, deletions: 30, url: nil)
             rr.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "a.rs")]
-            state.jobRuns = [rr]
+            var wr = JobRun(kind: .resolveFeedback, prNumber: 101, title: "Resolve feedback · #101"); wr.status = .done; wr.costUSD = 0.34; wr.model = "cc.anthropic/sonnet-5-5"; wr.finishedAt = .now
+            wr.branch = "factory/feedback-101-dee24c"; wr.worktree = "/tmp/wt"; wr.base = "abc"; wr.pushTo = "tin/tenant-book-facts"; wr.pr = rr.pr
+            wr.output = "**Fixed** the cap clamp in `schema.rs`.\n\n**Needs a person:** whether `read` should move down.\n\n---\n\n**Branch** `factory/feedback-101-dee24c`\n\n- `e483b93` fix: address review feedback\n\n4 files changed, 29 insertions(+), 11 deletions(-)"
+            wr.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "a.rs")]
+            var wi = JobWorktree.Info(); wi.commits = ["e483b93aaaa fix: address review feedback"]; wi.dirty = [" M rs/ledger/src/schema.rs"]; wi.stat = "4 files changed, 29 insertions(+), 11 deletions(-)"
+            state.worktreeInfo[wr.id] = wi
+            state.prCommits[101] = [PRCommit(oid: "a1b2c3d4e5f6", headline: "feat(ledger): add tenant_id to the schema", body: "", authors: ["ann"], date: .now.addingTimeInterval(-7200)),
+                                    PRCommit(oid: "e483b9337aaa", headline: "fix: address review feedback", body: "", authors: ["tin-chung-architect"], date: .now.addingTimeInterval(-600))]
+            state.jobRuns = [rr, wr]
+            state.openRun(wr.id)
             state.chats["pr:101"] = ChatThread(key: "pr:101", messages: [
                 ChatMessage(role: .user, text: "What could break because of this?"),
                 ChatMessage(role: .assistant, text: "The ledger schema change adds a **non-null column** without a default, so any writer still on the old version will fail on insert.\n\n- `rs/ledger/src/schema.rs:41` adds `tenant_id` as required\n- The migration doesn't backfill existing rows\n\nI did not check the batch importer.", costUSD: 0.06),

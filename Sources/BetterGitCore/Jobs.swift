@@ -389,12 +389,14 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
     public var task: String?                // what to build, for Implement
     public var branch: String?              // the branch a write job committed to
     public var worktree: String?
+    public var base: String?                // the commit a write job started from, so its changes can be shown
+    public var pushTo: String?              // the PR branch its commits belong on
     public var custom: CustomJobInfo?       // for a custom job: what it was called and what it could do when it ran
     public var note: String?                // what the person asked to change when they ran it again
     public var text: String?                // a text version of an HTML result, to copy or post
     public var review: ReviewRecord?        // for a review: the findings, so they can be posted on the lines they are about
 
-    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, custom, note, text, review }
+    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, base, pushTo, custom, note, text, review }
 
     /// Runs saved by an older version, without a conversation or posts, still load.
     public init(from d: Decoder) throws {
@@ -409,6 +411,7 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
         events = (try? c.decodeIfPresent([JobEvent].self, forKey: .events)) ?? []
         pr = try? c.decodeIfPresent(PRSummary.self, forKey: .pr)
         task = try? c.decodeIfPresent(String.self, forKey: .task); branch = try? c.decodeIfPresent(String.self, forKey: .branch); worktree = try? c.decodeIfPresent(String.self, forKey: .worktree)
+        base = try? c.decodeIfPresent(String.self, forKey: .base); pushTo = try? c.decodeIfPresent(String.self, forKey: .pushTo)
         custom = try? c.decodeIfPresent(CustomJobInfo.self, forKey: .custom)
         note = try? c.decodeIfPresent(String.self, forKey: .note)
         text = try? c.decodeIfPresent(String.self, forKey: .text)

@@ -209,6 +209,7 @@ struct JobResultView: View {
             }
             metaStrip(live)
             Rectangle().fill(Theme.line).frame(height: 1)
+            if live.status == .done, live.writes, live.worktree != nil { WorktreeBar(run: live) }
             if live.status == .running || tab == .conversation { JobConversationView(run: live) }
             else if tab == .replay && !live.events.isEmpty { ReplayView(run: live) }
             else {
@@ -273,7 +274,7 @@ struct JobResultView: View {
                 if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
                 ForEach(Array(r.posts.enumerated()), id: \.offset) { _, p in
                     PostedLink(url: state.postLink(p, pr: r.prNumber), label: "Posted \(p.kind)") {
-                        Label("Posted \(p.kind) \(p.at.formatted(.relative(presentation: .named)))" + " ↗", systemImage: "paperplane.fill").foregroundStyle(Theme.good)
+                        Label("\(PostKind(rawValue: p.kind)?.label ?? "Posted " + p.kind) \(p.at.formatted(.relative(presentation: .named)))" + " ↗", systemImage: PostKind(rawValue: p.kind)?.icon ?? "paperplane.fill").foregroundStyle(Theme.good)
                     }
                 }
             }.font(.scaled(size: 12)).foregroundStyle(Theme.dim)

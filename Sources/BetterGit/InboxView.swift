@@ -212,11 +212,12 @@ struct PRDetailPane: View {
                 if let e = state.prDetailError[pr.number] { errorBox(e) }
                 if let d = detail {
                     if !d.failing.isEmpty { failingBox(d.failing) }
+                    CommitsCard(pr: pr)
                     filesBox(risk, selected: path)
                 }
             }.padding(16)
         }
-        .task(id: pr.number) { if !Snapshot.active { await state.loadPRDetail(pr.number); await state.loadFeedback(pr.number) } }
+        .task(id: pr.number) { if !Snapshot.active { await state.loadPRDetail(pr.number); await state.loadFeedback(pr.number); await state.loadPRCommits(pr.number) } }
     }
 
     // MARK: pieces
