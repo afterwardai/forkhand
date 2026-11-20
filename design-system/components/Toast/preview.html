@@ -1,0 +1,18 @@
+<!-- @dsCard group="Feedback" height=320 subtitle="Success, error and loading toasts with an action" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+.t{display:flex;gap:10px;align-items:flex-start;width:360px;padding:12px;background:var(--popover);color:var(--popover-foreground);border-radius:var(--radius-lg);box-shadow:var(--shadow-popover)}
+.t b{display:block;font-weight:500}.t small{color:var(--muted-foreground);font-size:12px;display:block}.t .x{flex:1}.t svg{margin-top:3px}
+.btn{height:26px;padding:0 10px;border-radius:var(--radius-md);border:1px solid var(--input);background:transparent;color:var(--foreground);font:500 12.5px/1 var(--font-sans)}
+.sp{width:13px;height:13px;margin-top:4px;border:1.6px solid var(--agent);border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite}@keyframes s{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.sp{animation:none}}
+</style>
+<div class="col">
+<div class="t"><svg viewBox="0 0 16 16" style="color:var(--success)"><circle cx="8" cy="8" r="6"/><path d="m5.5 8 2 2 3-3.5"/></svg><div class="x"><b>Comment posted</b><small>Review of #3473 is on the pull request.</small></div><button class="btn">View</button></div>
+<div class="t"><svg viewBox="0 0 16 16" style="color:var(--danger)"><circle cx="8" cy="8" r="6"/><path d="M8 5v3.5M8 11h.01"/></svg><div class="x"><b>GitHub refused the comment</b><small>The token can't write to this repository. Check it in Settings.</small></div><button class="btn">Settings</button></div>
+<div class="t"><span class="sp"></span><div class="x"><b>Posting preview</b><small>Publishing the image to better-git-previews.</small></div></div></div>

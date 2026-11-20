@@ -1,0 +1,12 @@
+<!-- @dsCard group="Display" height=120 subtitle="Shortcuts in a field, a menu row and a tooltip" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>.kbd{font:500 11px/1 var(--font-mono);padding:3px 5px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--muted);color:var(--muted-foreground)}.g{display:inline-flex;gap:3px}
+.tip{display:inline-flex;gap:8px;align-items:center;background:var(--popover);box-shadow:var(--shadow-popover);border-radius:var(--radius-md);padding:5px 8px;font-size:12px}
+.m{display:flex;justify-content:space-between;width:220px;padding:6px 8px;border-radius:var(--radius-md);background:var(--accent)}</style>
+<div class="row" style="gap:24px"><div class="g"><span class="kbd">⌘</span><span class="kbd">⇧</span><span class="kbd">K</span></div><div class="m"><span>Open command palette</span><span class="kbd">⌘K</span></div><div class="tip">Toggle sidebar <span class="kbd">⌘B</span></div></div>

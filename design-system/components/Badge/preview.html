@@ -1,0 +1,23 @@
+<!-- @dsCard group="Display" height=250 subtitle="Status chips, counts and inline status" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:var(--radius-sm);border:1px solid;font:500 11.5px/16px var(--font-sans);white-space:nowrap}
+.d{width:5px;height:5px;border-radius:50%;background:currentColor}
+.success{color:var(--success);background:var(--success-bg);border-color:var(--success-border)}.warning{color:var(--warning);background:var(--warning-bg);border-color:var(--warning-border)}
+.danger{color:var(--danger);background:var(--danger-bg);border-color:var(--danger-border)}.info{color:var(--info);background:var(--info-bg);border-color:var(--info-border)}
+.agent{color:var(--agent);background:var(--agent-bg);border-color:var(--agent-border)}.neutral{color:var(--muted-foreground);background:var(--muted);border-color:var(--border)}
+.outline{color:var(--foreground);border-color:var(--input)}
+.count{display:inline-flex;min-width:20px;height:18px;padding:0 6px;align-items:center;justify-content:center;border-radius:var(--radius-sm);background:var(--muted);border:1px solid var(--border);color:var(--muted-foreground);font:500 11.5px/1 var(--font-mono)}
+.inl{display:inline-flex;align-items:center;gap:6px;color:var(--muted-foreground)}
+</style>
+<div class="col">
+<div><p class="cap">Status chips</p><div class="row"><span class="chip success">Done</span><span class="chip warning">Needs approval</span><span class="chip danger">Checks failing</span><span class="chip info">Review</span><span class="chip agent"><span class="d"></span>Running</span><span class="chip neutral">Queued</span><span class="chip outline">Draft</span></div></div>
+<div><p class="cap">Risk</p><div class="row"><span class="chip danger">High</span><span class="chip warning">Medium</span><span class="chip success">Low</span></div></div>
+<div><p class="cap">Counts and inline status</p><div class="row"><b>Needs you</b><span class="count">3</span><span class="inl"><span class="d" style="color:var(--success)"></span>Passing</span><span class="inl"><span class="d" style="color:var(--agent)"></span>Running</span></div></div>
+</div>

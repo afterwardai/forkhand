@@ -1,0 +1,26 @@
+<!-- @dsCard group="Display" height=330 subtitle="Card with header and rows, and the KPI card" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+.card{background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:var(--radius-xl);overflow:hidden}
+.ch{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}.ch b{font-weight:600;font-size:14px}.ch .sp{flex:1}
+.ch svg{color:var(--muted-foreground)}
+.count{display:inline-flex;min-width:20px;height:18px;padding:0 6px;align-items:center;justify-content:center;border-radius:var(--radius-sm);background:var(--muted);border:1px solid var(--border);color:var(--muted-foreground);font:500 11.5px/1 var(--font-mono)}
+.btn{height:26px;padding:0 10px;border-radius:var(--radius-md);border:1px solid var(--input);background:transparent;color:var(--foreground);font:500 12.5px/1 var(--font-sans)}
+.r{display:flex;align-items:center;gap:12px;padding:9px 16px;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent)}.r:last-child{border:0}.r .t{flex:1;min-width:0}.r small{display:block;color:var(--muted-foreground);font-size:12px}
+.chip{display:inline-flex;padding:2px 7px;border-radius:var(--radius-sm);border:1px solid;font:500 11.5px/16px var(--font-sans)}.danger{color:var(--danger);background:var(--danger-bg);border-color:var(--danger-border)}.warning{color:var(--warning);background:var(--warning-bg);border-color:var(--warning-border)}
+.kpi{padding:16px;display:flex;flex-direction:column;gap:6px;width:200px}.kpi .l{display:flex;gap:6px;align-items:center;color:var(--muted-foreground);font-size:12px}
+.kpi .n{font:600 28px/32px var(--font-sans);letter-spacing:-.4px;font-variant-numeric:tabular-nums}.kpi .s{color:var(--muted-foreground);font-size:12px}
+.bar{height:4px;border-radius:99px;background:var(--muted);overflow:hidden}.bar i{display:block;height:100%;background:var(--primary)}
+</style>
+<div class="row" style="align-items:flex-start;gap:16px">
+<div class="card" style="flex:1;min-width:340px"><div class="ch"><svg viewBox="0 0 16 16"><path d="M8 1.5v6M5 4v5l-1.5-1.5M11 3.5v5.5M8 14.5a5 5 0 0 1-5-5V6h10v3.5a5 5 0 0 1-5 5Z"/></svg><b>Needs you</b><span class="count">2</span><span class="sp"></span><button class="btn">Open Review</button></div>
+<div class="r"><span class="chip danger">CI failed</span><div class="t">refactor(router): feed, sent quotes and admission<small>Failing step: cargo test -p router-gateway</small></div><button class="btn">Fix with agent</button></div>
+<div class="r"><span class="chip warning">High risk</span><div class="t">refactor(matching): drive the registry with book events<small>May conflict with #3454</small></div><button class="btn">Open</button></div></div>
+<div class="card kpi"><div class="l"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5v7M6 6.5h3a1 1 0 0 1 0 2H7a1 1 0 0 0 0 2h3"/></svg>Spend today</div><div class="n">$12.40</div><div class="s">of $40 a day</div><div class="bar"><i style="width:31%"></i></div></div>
+</div>

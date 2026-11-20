@@ -1,0 +1,3 @@
+Toasts confirm an action that finished somewhere the person is not looking. They are popovers in the bottom right: `popover` fill, `radius-lg`, `shadow-popover`, 360px wide, 12px padding. A 14px status icon in the status colour, a title in `body-strong`, an optional description in `caption`, and at most one action on the right.
+
+Types: success, info, warning, error, loading. The title repeats the verb of the button that caused it in the past tense: "Comment posted". Success and info dismiss after 4 seconds; warning and error stay until dismissed; loading becomes success or error when it resolves (`toast.promise`). Maximum three visible; older ones collapse.

@@ -1,0 +1,1 @@
+Kbd shows a keyboard shortcut. 11px mono, `radius-sm`, 1px `border`, `muted` fill, `muted-foreground` text, 3px by 5px padding. Group several with 3px between: Command, Shift, K. Use the macOS symbols (⌘ ⇧ ⌥ ⌃) and capital letters. It appears inside menus, tooltips, search fields and button labels, never on its own as decoration.

@@ -1,0 +1,21 @@
+<!-- @dsCard group="Forms" height=250 subtitle="Field, search with shortcut, invalid, disabled" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+.f{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;width:300px;border-radius:var(--radius-md);border:1px solid var(--input);background:transparent;color:var(--foreground);font:400 13px/1 var(--font-sans)}
+.f input{all:unset;flex:1;min-width:0}.f input::placeholder{color:var(--muted-foreground)}.f svg{color:var(--muted-foreground)}
+.f.focus{border-color:var(--ring);box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}.f.bad{border-color:var(--danger)}.f.off{opacity:.45}
+.kbd{font:500 11px/1 var(--font-mono);padding:3px 5px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--muted);color:var(--muted-foreground)}
+label{display:block;font-weight:500;margin-bottom:4px}.h{color:var(--muted-foreground);font-size:12px;margin-top:4px}.e{color:var(--danger);font-size:12px;margin-top:4px}
+</style>
+<div class="row" style="align-items:flex-start;gap:24px"><div class="col" style="gap:14px">
+<div><label for="a">Task</label><div class="f"><input id="a" placeholder="What should it build or change?"></div><div class="h">The agent plans first. Nothing is written until you approve.</div></div>
+<div><label for="b">Search</label><div class="f focus"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><input id="b" value="router" aria-label="Search"><span class="kbd">⌘K</span></div></div></div>
+<div class="col" style="gap:14px">
+<div><label for="c">Daily budget</label><div class="f bad"><input id="c" value="forty"></div><div class="e">Enter a number above 0, for example 40.</div></div>
+<div><label for="d">Model</label><div class="f off"><input id="d" value="Add an API key in Settings" disabled></div></div></div></div>

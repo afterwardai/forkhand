@@ -1,0 +1,18 @@
+<!-- @dsCard group="Display" height=270 subtitle="Dot-matrix columns and thin bars" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+.m{display:flex;gap:10px;align-items:flex-end}.col2{display:flex;flex-direction:column;gap:5px}.col2 i{width:7px;height:7px;border-radius:2px;background:var(--muted);display:block}.col2 i.on{background:var(--chart-1)}.col2 i.f{background:var(--chart-4)}
+.bar{height:4px;border-radius:99px;background:var(--muted);overflow:hidden;width:260px}.bar i{display:block;height:100%}.lab{display:flex;justify-content:space-between;width:260px;font:12px var(--font-mono);color:var(--muted-foreground);margin-top:4px}
+</style>
+<div class="row" style="align-items:flex-start;gap:40px"><div><p class="cap">Runs per week</p>
+<div class="m" id="m"></div><div class="lab" style="width:100%"><span>Oct 19</span><span>Nov 16</span></div></div>
+<div class="col" style="gap:16px"><div><p class="cap">Spend today, $12.40 of $40</p><div class="bar"><i style="width:31%;background:var(--primary)"></i></div></div>
+<div><p class="cap">Agent slots, 4 of 4</p><div class="bar"><i style="width:100%;background:var(--agent)"></i></div></div>
+<div><p class="cap">Budget past 80%</p><div class="bar"><i style="width:86%;background:var(--warning)"></i></div></div></div></div>
+<script>(function(){var v=[3,5,8,9,6,7,4],h=9,el=document.getElementById('m');v.forEach(function(n){var c=document.createElement('div');c.className='col2';for(var r=h-1;r>=0;r--){var d=document.createElement('i');if(r<n)d.className='on';c.appendChild(d)}el.appendChild(c)})})()</script>

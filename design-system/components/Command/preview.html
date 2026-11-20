@@ -1,0 +1,22 @@
+<!-- @dsCard group="Forms" height=380 subtitle="Command palette: input, groups, shortcuts" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+.p{width:520px;background:var(--popover);color:var(--popover-foreground);border-radius:var(--radius-xl);box-shadow:var(--shadow-popover);overflow:hidden}
+.in{display:flex;gap:10px;align-items:center;height:44px;padding:0 14px;border-bottom:1px solid var(--border);color:var(--muted-foreground)}.in span{color:var(--foreground)}
+.g{padding:6px}.h{font-size:12px;color:var(--muted-foreground);padding:8px 8px 4px}
+.it{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:var(--radius-md)}.it svg{color:var(--muted-foreground)}.it.on{background:var(--accent)}.it .sp{flex:1}
+.kbd{font:500 11px/1 var(--font-mono);padding:3px 5px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--muted);color:var(--muted-foreground)}
+</style>
+<div class="p"><div class="in"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span>rev</span></div>
+<div class="g"><div class="h">Run</div>
+<div class="it on"><svg viewBox="0 0 16 16"><path d="M3 5h10M3 8h10M3 11h6"/></svg>Review PR #3473<span class="sp"></span><span class="kbd">⌘R</span></div>
+<div class="it"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/></svg>Visualize PR #3473</div>
+<div class="h">Go to</div>
+<div class="it"><svg viewBox="0 0 16 16"><path d="M2 9l2-6h8l2 6v4H2V9Z"/></svg>Review<span class="sp"></span><span class="kbd">⌘4</span></div>
+<div class="it"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/></svg>Readiness</div></div></div>

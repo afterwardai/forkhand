@@ -1,0 +1,22 @@
+<!-- @dsCard height=288 -->
+<style>html,body{margin:0;background:var(--background)}svg{display:block;width:960px;height:288px}
+.bg{fill:var(--background)}.p{fill:var(--primary)}.a{fill:var(--agent)}.c{fill:var(--card);stroke:var(--border)}.m{fill:var(--muted)}.s{fill:var(--success)}.w{fill:var(--warning)}
+.n{font:600 96px/0.95 var(--font-sans);letter-spacing:-3px;fill:var(--foreground)}.t{font:400 14px var(--font-sans);fill:var(--muted-foreground)}.dot{fill:var(--muted)}</style>
+<svg viewBox="0 0 960 288" role="img" aria-label="Factory UI">
+<!-- derivation
+blocks: primary 224x120 (space-8 x 7.5), agent 112x120, card 336x96 with border, success 112x56, warning 112x56 — the two accents lead because they are the system's two meanings.
+arrangement: one wide blue slab with an orange block beside it, a bordered card under, two small status tiles stacked at the right edge.
+pattern: dot grid at 16px pitch (space-4) in muted, cut from the ground between blocks — precise, dense, a tool for scanning rows, so a dot matrix like its charts.
+steps and radii: gaps space-4 (16), corners radius-xl (14) on slabs, radius-md (8) on tiles. -->
+<rect class="bg" width="960" height="288"/>
+<g id="dots"></g>
+<rect class="p" x="496" y="24" width="224" height="120" rx="14"/>
+<rect class="a" x="736" y="24" width="112" height="120" rx="14"/>
+<rect class="s" x="864" y="24" width="72" height="56" rx="8"/>
+<rect class="w" x="864" y="88" width="72" height="56" rx="8"/>
+<rect class="c" x="496" y="160" width="336" height="104" rx="14"/>
+<rect class="m" x="848" y="160" width="88" height="104" rx="14"/>
+<text class="n" x="32" y="196">Factory</text><text class="n" x="32" y="260">UI</text>
+<text class="t" x="260" y="256">Dense, near-black, two accents.</text>
+<script>var g=document.getElementById('dots'),ns='http://www.w3.org/2000/svg';for(var x=496;x<=944;x+=16)for(var y=8;y<=280;y+=16){if(y>16&&y<152&&x>488&&x<944)continue;var c=document.createElementNS(ns,'circle');c.setAttribute('cx',x);c.setAttribute('cy',y);c.setAttribute('r',1.5);c.setAttribute('class','dot');g.appendChild(c)}</script>
+</svg>

@@ -1,0 +1,22 @@
+<!-- @dsCard group="Display" height=290 subtitle="Runs table with status chips, ids and costs" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:var(--radius-xl);overflow:hidden;display:table}
+th{font:500 11px/14px var(--font-mono);letter-spacing:.9px;text-transform:uppercase;color:var(--muted-foreground);background:var(--muted);text-align:left;padding:9px 14px;height:32px}
+td{padding:0 14px;height:40px;border-top:1px solid color-mix(in srgb,var(--border) 60%,transparent)}tr:hover td{background:var(--accent)}
+.r{text-align:right}.id{font-family:var(--font-mono);color:var(--muted-foreground);margin-right:8px}.m{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.chip{display:inline-flex;gap:5px;align-items:center;padding:2px 7px;border-radius:var(--radius-sm);border:1px solid;font:500 11.5px/16px var(--font-sans)}.d{width:5px;height:5px;border-radius:50%;background:currentColor}
+.agent{color:var(--agent);background:var(--agent-bg);border-color:var(--agent-border)}.success{color:var(--success);background:var(--success-bg);border-color:var(--success-border)}.neutral{color:var(--muted-foreground);background:var(--muted);border-color:var(--border)}.warning{color:var(--warning);background:var(--warning-bg);border-color:var(--warning-border)}
+</style>
+<table><thead><tr><th>Run</th><th>Status</th><th class="r">Time</th><th class="r">Cost</th></tr></thead><tbody>
+<tr><td><span class="id">r-482</span>Implement · send-cap-in-dispatch-body</td><td><span class="chip agent"><span class="d"></span>Running</span></td><td class="r m">1:12:00</td><td class="r m">$4.80</td></tr>
+<tr><td><span class="id">r-481</span>Implement · registry events</td><td><span class="chip success">Done</span></td><td class="r m">38:00</td><td class="r m">$1.12</td></tr>
+<tr><td><span class="id">r-480</span>Review PR · #3473</td><td><span class="chip agent"><span class="d"></span>Running</span></td><td class="r m">1:20</td><td class="r m">$0.31</td></tr>
+<tr><td><span class="id">r-478</span>Fix CI · #3499</td><td><span class="chip neutral">Queued</span></td><td class="r m">–</td><td class="r m">–</td></tr>
+<tr><td><span class="id">r-470</span>Implement · quote expiry</td><td><span class="chip warning">Stopped at budget</span></td><td class="r m">52:00</td><td class="r m">$2.00</td></tr></tbody></table>

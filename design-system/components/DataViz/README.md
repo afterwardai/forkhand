@@ -1,0 +1,3 @@
+Two ways to draw a measurement. **Dot-matrix bars**: one column of dots per bucket, filled dots up to the value, faint `muted` dots above, 4 to 7px dots on an 8 to 9 row grid. Use for spend and runs over time. Colour is one series colour; a second series (failures) sits beneath in `chart-4`. **Thin bar**: a 4px track in `muted` and a fill in `primary`, or `agent` for slot use, or `warning` past 80%. Use for budgets and progress.
+
+Every chart has a text equivalent: the value as a number next to or above it. Axis labels use `mono` in `muted-foreground`, first and last bucket only. Never a gradient, never a 3D effect, never a legend with more than three entries.

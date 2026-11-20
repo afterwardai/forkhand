@@ -1,0 +1,26 @@
+<!-- @dsCard group="Actions" height=330 subtitle="Seven variants, five sizes, five states" -->
+<style>
+*{box-sizing:border-box}body{margin:0;padding:20px;background:var(--background);color:var(--foreground);font:400 13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.col{display:flex;flex-direction:column;gap:12px}
+.cap{font:500 11.5px/16px var(--font-sans);color:var(--muted-foreground);margin:0 0 6px}
+.mono{font-family:var(--font-mono)}.num{font-variant-numeric:tabular-nums}
+.ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--ring) 50%,transparent)}
+svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style><style>
+.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:var(--radius-md);border:1px solid transparent;font:500 13px/1 var(--font-sans);cursor:pointer;white-space:nowrap;transition:background .12s}
+.b.xs{height:22px;padding:0 8px;font-size:12px;border-radius:var(--radius-sm)}.b.sm{height:26px;padding:0 10px;font-size:12.5px}.b.lg{height:36px;padding:0 16px}.b.icon{width:30px;padding:0}
+.default{background:var(--primary);color:var(--primary-foreground)}.default:hover{filter:brightness(1.1)}
+.secondary{background:var(--secondary);color:var(--secondary-foreground)}.secondary:hover{background:var(--accent)}
+.outline{background:transparent;color:var(--foreground);border-color:var(--input)}.outline:hover{background:var(--accent)}
+.ghost{background:transparent;color:var(--foreground)}.ghost:hover{background:var(--accent)}
+.destructive{background:var(--destructive);color:var(--destructive-foreground)}.destructive:hover{filter:brightness(1.1)}
+.agent{background:var(--agent);color:var(--agent-foreground)}.agent:hover{filter:brightness(1.08)}
+.link{background:none;color:var(--info);padding:0;height:auto}.link:hover{text-decoration:underline}
+.b[disabled]{opacity:.45;pointer-events:none}.sp{width:12px;height:12px;border:1.6px solid currentColor;border-right-color:transparent;border-radius:50%;animation:s .8s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.sp{animation:none}}
+</style>
+<div class="col">
+<div><p class="cap">Variants</p><div class="row"><button class="b default">Approve and run</button><button class="b secondary">Edit plan</button><button class="b outline">Open Review</button><button class="b ghost">Cancel</button><button class="b destructive">Decline</button><button class="b agent">Fix with agent</button><button class="b link">View run</button></div></div>
+<div><p class="cap">Sizes</p><div class="row"><button class="b default xs">Extra small</button><button class="b default sm">Small</button><button class="b default">Default</button><button class="b default lg">Large</button><button class="b outline icon" aria-label="Refresh"><svg viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg></button></div></div>
+<div><p class="cap">States: default, hover, focus, disabled, loading</p><div class="row"><button class="b outline">Default</button><button class="b outline" style="background:var(--accent)">Hover</button><button class="b outline ring" style="border-color:var(--ring)">Focus</button><button class="b outline" disabled>Disabled</button><button class="b default"><span class="sp"></span>Posting</button></div></div>
+</div>
