@@ -71,7 +71,7 @@ struct TaskSheet: View {
                     }
                     Spacer()
                     Button("Done") { dismiss() }.buttonStyle(PrimerButtonStyle()).keyboardShortcut(.cancelAction)
-                }.padding(18)
+                }.padding(15)
                 Rectangle().fill(Theme.line).frame(height: 1)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -79,11 +79,11 @@ struct TaskSheet: View {
                         if let plan = waitingPlan(t) {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("The plan").font(Theme.Font.bodyStrong)
-                                MarkdownView(text: plan.output ?? "").padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                MarkdownView(text: plan.output ?? "").padding(10).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-                            }.padding(.horizontal, 18).padding(.vertical, 8)
+                            }.padding(.horizontal, 18).padding(.vertical, 6)
                         }
-                    }.padding(.vertical, 6)
+                    }.padding(.vertical, 5)
                 }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 footer(t)
@@ -122,7 +122,7 @@ struct TaskSheet: View {
                         .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.scanProvider.ready)
                 }
             }
-        }.padding(14)
+        }.padding(12)
     }
 
     private func send(_ t: FactoryTask) { state.answerTask(t.id, answer); answer = "" }
@@ -213,7 +213,7 @@ struct QuestionBar: View {
             }
             Text("The task goes back to the queue with your answer. A job that edits carries on in the same worktree, so its work so far is kept.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
         }
-        .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.warning.opacity(0.08))
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
@@ -247,7 +247,7 @@ struct TaskThreadList: View {
                 }
                 Text(verbatim: n.text).font(Theme.Font.body).foregroundStyle(Theme.foreground).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
-        }.padding(.horizontal, 18).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.horizontal, 18).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func label(_ n: FactoryTask.Note) -> String {

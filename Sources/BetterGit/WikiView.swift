@@ -23,7 +23,7 @@ struct WikiView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) { title; Spacer(minLength: 8); status(run, building); actions(pages, building) }
             VStack(alignment: .leading, spacing: 8) { HStack { title; Spacer(); status(run, building) }; actions(pages, building) }
-        }.padding(.horizontal, 24).padding(.vertical, 10).frame(minHeight: 56)
+        }.padding(.horizontal, 24).padding(.vertical, 8).frame(minHeight: 50)
     }
 
     private var title: some View {

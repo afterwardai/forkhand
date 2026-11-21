@@ -23,7 +23,7 @@ private struct SheetFrame<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(verbatim: title).font(.scaled(size: 15, weight: .semibold))
             content
-        }.padding(20).frame(width: 520)
+        }.padding(16).frame(width: 520)
     }
 }
 

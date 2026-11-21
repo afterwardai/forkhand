@@ -16,6 +16,7 @@ enum Snapshot {
     nonisolated(unsafe) static var view = ""
     nonisolated(unsafe) static var file2: String?
     static func run(repo: URL, out: String, width: CGFloat, height: CGFloat, view: String) async {
+        if let t = ProcessInfo.processInfo.environment["BG_THEME"].flatMap(AppTheme.init(rawValue:)) { Theme.current = t }
         active = true
         Snapshot.view = view
         if let r = view.range(of: "="), !view.hasPrefix("inbox-fleet") { file = String(view[r.upperBound...]) }
@@ -149,7 +150,7 @@ enum Snapshot {
         }
         let root = content
             .environment(state)
-            .environment(\.colorScheme, .dark)
+            .environment(\.colorScheme, Theme.current.isDark ? .dark : .light)
             .frame(width: width, height: height)
             .background(Theme.bg)
         let renderer = ImageRenderer(content: root)

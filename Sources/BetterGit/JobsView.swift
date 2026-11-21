@@ -76,14 +76,14 @@ struct JobsView: View {
                 Spacer()
                 if state.selectedJobID != nil { Button { state.selectedJobID = nil } label: { Label("New", systemImage: "plus") }.buttonStyle(PrimerButtonStyle()) }
             }.padding(.horizontal, 16).frame(height: 56)
-            SegmentedTabs(items: RunFilter.allCases.map { ($0, $0.rawValue) }, selection: $filter).padding(.horizontal, 14).padding(.vertical, 8)
+            SegmentedTabs(items: RunFilter.allCases.map { ($0, $0.rawValue) }, selection: $filter).padding(.horizontal, 14).padding(.vertical, 6)
             Rectangle().fill(Theme.line).frame(height: 1)
             let shown = state.jobRuns.filter { filter.matches($0) || (filter == .needsYou && state.task(forRun: $0.id)?.state == .blocked) }
             if state.jobRuns.isEmpty {
-                Text("Nothing run yet.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Nothing run yet.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(13).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
             } else if shown.isEmpty {
-                Text("No runs match.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                Text("No runs match.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(13).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
             } else {
                 SnapScroll(spacing: 0) { ForEach(shown) { runRow($0) } }
@@ -116,7 +116,7 @@ struct JobsView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? Theme.rowSelected : Color.clear)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
             .contentShape(Rectangle())
@@ -148,7 +148,7 @@ struct JobsView: View {
                 if !state.scanProvider.ready {
                     Label("Add an API key in Settings to run jobs.", systemImage: "exclamationmark.triangle.fill").font(.scaled(size: 12.5)).foregroundStyle(Theme.warn)
                 }
-            }.padding(24).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
+            }.padding(20).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
         }
     }
 
@@ -181,7 +181,7 @@ struct JobsView: View {
                         }
                     }.padding(.top, 2)
                 }
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -202,7 +202,9 @@ struct JobResultView: View {
     enum Tab: Hashable { case chat, result, changes, commits, replay, thread, session }
     private func tabItems(_ live: JobRun, wide: Bool) -> [(Tab, String)] {
         var items: [(Tab, String)] = wide ? [] : [(.chat, "Chat")]
-        items.append((.result, live.status == .failed ? "Error" : live.status == .awaitingApproval ? "Plan" : "Result"))
+        // A written answer is in the thread, as the agent's message. The tab is for what isn't a message: a report page, a plan to approve,
+        // an error with its way out, or a run that hasn't answered yet.
+        if live.isHTML || live.status != .done { items.append((.result, live.status == .failed ? "Error" : live.status == .awaitingApproval ? "Plan" : live.isHTML ? "Report" : "Result")) }
         let info = state.worktreeInfo[live.id]
         if live.writes || live.prNumber != nil { items.append((.changes, "Changes" + ((info?.commits.count ?? 0) + (info?.dirty.count ?? 0) > 0 ? " ·" : ""))) }
         if live.writes || live.prNumber != nil { items.append((.commits, "Commits" + (info.map { $0.commits.isEmpty ? "" : " \($0.commits.count)" } ?? ""))) }
@@ -288,7 +290,7 @@ struct JobResultView: View {
                     Button { state.fullRun = live.id } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(size: 11, weight: .semibold)) }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("View this in full")
                 }
-            }.padding(.vertical, 8).padding(.horizontal, 12).padding(.leading, full ? 72 : 0)     // clear of the window's close buttons
+            }.padding(.vertical, 6).padding(.horizontal, 12).padding(.leading, full ? 72 : 0)     // clear of the window's close buttons
             Rectangle().fill(Theme.lineMuted).frame(height: 1)
             Group {
                 switch current {
@@ -308,9 +310,9 @@ struct JobResultView: View {
                                     HStack(spacing: 8) {
                                         Text("Other attempts").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
                                         ForEach(others) { r in Button(r.startedAt.formatted(.relative(presentation: .named))) { state.selectedJobID = r.id }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)) }
-                                    }.padding(.horizontal, 18).padding(.vertical, 10)
+                                    }.padding(.horizontal, 18).padding(.vertical, 8)
                                 }
-                            }.padding(.vertical, 8).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
+                            }.padding(.vertical, 6).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
                         }
                     }
                 }
@@ -341,7 +343,7 @@ struct JobResultView: View {
         case .done:
             if live.isHTML, format == .text, let text = live.text { TextResult(text: text) }
             else if live.isHTML, let html = live.output { WebPreview(html: html) }
-            else { PageScroll { MarkdownView(text: live.output ?? "").padding(24).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity) } }
+            else { PageScroll { MarkdownView(text: live.output ?? "").padding(20).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity) } }
         }
     }
 
@@ -362,7 +364,7 @@ struct JobResultView: View {
             meta("Time", ReplayClock.format(end.timeIntervalSince(r.startedAt)))
             meta("Tools", r.writes ? "Read, search, edit, run checks" : "Read and search only")
             if let b = r.branch { meta("Branch", b) }
-        }.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.inset)
+        }.padding(.horizontal, 16).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).background(Theme.inset)
     }
     private func meta(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -397,7 +399,7 @@ struct JobResultView: View {
                     if r.status == .done { FlowLayout(spacing: 8) { rerunButton(r); actions(r) } }
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
             if let pr = state.prSummary(for: r) { prLine(pr).padding(.horizontal, 16).padding(.bottom, 10) }
         }
     }
@@ -506,7 +508,7 @@ struct PostPreviewSheet: View {
                 } else {
                     HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Capturing the page…").foregroundStyle(Theme.dim) }
                 }
-            }.frame(maxWidth: .infinity, minHeight: 80, alignment: .leading)
+            }.frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
             Text("Comment text (optional)").font(.scaled(size: 12, weight: .medium)).foregroundStyle(Theme.dim)
             TextEditor(text: $text).font(.scaled(size: 12.5)).scrollContentBackground(.hidden).padding(6).frame(height: 70)
                 .background(Theme.inset, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
@@ -521,7 +523,7 @@ struct PostPreviewSheet: View {
                     .buttonStyle(PrimerButtonStyle(accent: true)).disabled(png == nil || busy)
             }
         }
-        .padding(20).frame(width: 680)
+        .padding(16).frame(width: 680)
         .task {
             guard png == nil, let html = run.output else { return }
             do { png = try await HTMLCapture.png(html: html) } catch { failure = error.localizedDescription }
@@ -564,7 +566,7 @@ struct PostTextSheet: View {
                     .buttonStyle(PrimerButtonStyle(accent: !isDescription, danger: isDescription)).disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(20).frame(width: 680)
+        .padding(16).frame(width: 680)
         .onAppear { if text.isEmpty { text = run.text ?? run.output ?? "" } }
     }
 }
@@ -575,7 +577,7 @@ struct TextResult: View {
     var body: some View {
         PageScroll {
             Text(verbatim: text).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.foreground).textSelection(.enabled)
-                .padding(24).frame(maxWidth: 860, alignment: .leading).frame(maxWidth: .infinity)
+                .padding(20).frame(maxWidth: 860, alignment: .leading).frame(maxWidth: .infinity)
         }
     }
 }
@@ -622,10 +624,10 @@ struct JobConversationView: View {
                     Text("The first steps appear here as soon as it begins.").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if Snapshot.active {
-                VStack(alignment: .leading, spacing: 0) { openingBubble; rows; followUps }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                VStack(alignment: .leading, spacing: 0) { openingBubble; rows; resultMessage; followUps }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView { LazyVStack(alignment: .leading, spacing: 0) { openingBubble; rows; followUps; Color.clear.frame(height: 1).id("thread-end") }.padding(.vertical, 8) }
+                    ScrollView { LazyVStack(alignment: .leading, spacing: 0) { openingBubble; rows; resultMessage; followUps; Color.clear.frame(height: 1).id("thread-end") }.padding(.vertical, 6) }
                         .onChange(of: events.count) { _, _ in
                             if run.status == .running || upTo != nil, let last = events.last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) } }
                         }
@@ -651,7 +653,7 @@ struct JobConversationView: View {
                 Text(verbatim: "\(tools) tool call\(tools == 1 ? "" : "s")").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                 Spacer()
                 Text("The page or report is written at the end, so the last step can take a few minutes.").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
-            }.padding(.horizontal, 16).frame(height: 36).background(Theme.panel)
+            }.padding(.horizontal, 16).frame(height: 32).background(Theme.panel)
         }
     }
 
@@ -660,9 +662,52 @@ struct JobConversationView: View {
             HStack {
                 Spacer(minLength: 40)
                 Text(verbatim: opening).font(Theme.Font.body).foregroundStyle(Theme.foreground)
-                    .padding(.horizontal, 12).padding(.vertical, 9).background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+                    .padding(.horizontal, 12).padding(.vertical, 7).background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }.padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 8)
+        }
+    }
+
+    /// The run's answer has its place in the thread, as the agent's message, once the run is done.
+    private var answer: String? {
+        guard upTo == nil, run.status == .done, let out = run.output, !out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return out
+    }
+
+    /// The agent's last words are the answer itself, so that step isn't shown a second time above it.
+    private var shownEvents: [JobEvent] {
+        guard let out = answer, !run.isHTML, let last = events.last, last.kind == .said else { return events }
+        let head = String(last.text.prefix(120))
+        return out.contains(head) || JobStream.readable(last.text) != last.text ? Array(events.dropLast()) : events
+    }
+
+    /// What the agent answered, in the thread where you asked. A report is a page, so it is named here and shown beside the thread.
+    @ViewBuilder private var resultMessage: some View {
+        if let out = answer {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle().fill(Theme.agent).frame(width: 6, height: 6)
+                    Text("Agent").font(Theme.Font.micro).foregroundStyle(Theme.mutedForeground)
+                    if let m = run.model { ModelLabel(model: m, size: 12).foregroundStyle(Theme.faint) }
+                    if let c = run.costUSD { Text(String(format: "$%.2f", c)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }
+                    if let t = run.finishedAt { Text(verbatim: t.formatted(date: .omitted, time: .shortened)).font(Theme.Font.mono).foregroundStyle(Theme.faint) }
+                }
+                if run.isHTML {
+                    Text("The report is ready. It is shown beside this thread.").font(.scaled(size: 13)).foregroundStyle(Theme.foreground)
+                    Button { state.fullRun = run.id } label: { Label("View it in full", systemImage: "arrow.up.left.and.arrow.down.right") }
+                        .buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+                } else {
+                    MarkdownView(text: out).font(.scaled(size: 13)).textSelection(.enabled)
+                    Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(out, forType: .string) } label: { Label("Copy", systemImage: "doc.on.doc") }
+                        .buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).id("answer")
+        } else if upTo == nil, run.status == .failed {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2)
+                Text(verbatim: run.error ?? "The job failed.").font(.scaled(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }.padding(.horizontal, 14).padding(.vertical, 8)
         }
     }
 
@@ -672,17 +717,17 @@ struct JobConversationView: View {
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
                 Text("Follow-up").font(Theme.Font.caption).foregroundStyle(Theme.faint).fixedSize()
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
-            }.padding(.horizontal, 14).padding(.vertical, 10)
+            }.padding(.horizontal, 14).padding(.vertical, 8)
             ChatMessages(key: chatKey, subject: { RunChat.subject(run) }, pr: run.prNumber.flatMap { state.pullRequest($0) }, runID: run.id)
                 .padding(.horizontal, 14).padding(.bottom, 10)
         }
     }
 
     @ViewBuilder private var rows: some View {
-        ForEach(events) { e in row(e).id(e.id) }
+        ForEach(shownEvents) { e in row(e).id(e.id) }
         // The message being written right now, word by word, until it lands above as a step.
         if upTo == nil, run.status == .running, let live = state.runLive[run.id], !live.text.isEmpty || !live.thinking.isEmpty {
-            LiveReplyView(live: live, showSteps: false).padding(.horizontal, 16).padding(.vertical, 6).id("live")
+            LiveReplyView(live: live, showSteps: false).padding(.horizontal, 16).padding(.vertical, 5).id("live")
         }
     }
 
@@ -778,7 +823,7 @@ struct ReplayView: View {
                 Text(ReplayClock.format(t)).font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 40, alignment: .trailing)
                 Slider(value: $t, in: 0...length)
                 Text(ReplayClock.format(length)).font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 40, alignment: .leading)
-            }.padding(.horizontal, 16).frame(height: 40).background(Theme.panel)
+            }.padding(.horizontal, 16).frame(height: 36).background(Theme.panel)
             Rectangle().fill(Theme.line).frame(height: 1)
             JobConversationView(run: run, upTo: t)
         }
@@ -806,9 +851,9 @@ struct PlanApprovalView: View {
                 Spacer()
                 Button("Decline") { state.rejectPlan(run.id) }.buttonStyle(PrimerButtonStyle())
                 Button { state.approvePlan(run.id, plan: plan) } label: { Label("Approve and run", systemImage: "checkmark") }.buttonStyle(PrimerButtonStyle(accent: true))
-            }.padding(.horizontal, 16).padding(.vertical, 10).background(Theme.panel)
+            }.padding(.horizontal, 16).padding(.vertical, 8).background(Theme.panel)
             Rectangle().fill(Theme.line).frame(height: 1)
-            TextEditor(text: $plan).font(.scaled(size: 13, design: .monospaced)).scrollContentBackground(.hidden).padding(12).background(Theme.inset)
+            TextEditor(text: $plan).font(.scaled(size: 13, design: .monospaced)).scrollContentBackground(.hidden).padding(10).background(Theme.inset)
         }
         .onAppear { if !loaded { plan = run.output ?? ""; loaded = true } }
     }

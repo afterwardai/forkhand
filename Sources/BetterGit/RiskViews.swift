@@ -79,12 +79,12 @@ struct RiskCard: View {
                             .font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                     }
                     footer
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if state.riskScanning {
             Box(title: "Risk") {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the changed files…").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim) }
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -221,7 +221,7 @@ struct PostReviewSheet: View {
                     .buttonStyle(PrimerButtonStyle(accent: true)).disabled(busy || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(20).frame(width: 640)
+        .padding(16).frame(width: 640)
         .onAppear { if text.isEmpty { text = ReviewComposer.body(risk: risk, verdict: verdict) } }
     }
 }

@@ -83,7 +83,7 @@ struct ActivityView: View {
             HStack(spacing: 12) { title; Spacer(minLength: 8); filters }
             VStack(alignment: .leading, spacing: 10) { title; filters }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
     private var title: some View {
@@ -155,7 +155,7 @@ struct ActivityView: View {
             leaderboard(s, sorted: sorted, width: w)
             if let c = current { ContributorDetail(summary: s, contributor: c, rank: (s.contributors.firstIndex { $0.id == c.id } ?? 0) + 1, wide: w >= 900) }
         }
-        .padding(16)
+        .padding(13)
     }
 
     // MARK: summary
@@ -185,7 +185,7 @@ struct ActivityView: View {
                                 Text(verbatim: cell.1).font(.scaled(size: 24, weight: .semibold).monospacedDigit()).foregroundStyle(cell.2)
                                 Text(verbatim: cell.3).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)
                             }
-                            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(13).frame(maxWidth: .infinity, alignment: .leading)
                             .overlay(alignment: .leading) { if ci > 0 { Rectangle().fill(Theme.line).frame(width: 1) } }
                         }
                         ForEach(0..<(perRow - row.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity) }
@@ -199,9 +199,9 @@ struct ActivityView: View {
 
     @ViewBuilder private func teamCharts(_ s: ActivitySummary, wide: Bool) -> some View {
         let perUnit = s.unit == .day ? "day" : "week"
-        let commits = Box(title: "Commits per \(perUnit)") { CommitsChart(buckets: s.buckets, unit: s.unit).padding(16) }
+        let commits = Box(title: "Commits per \(perUnit)") { CommitsChart(buckets: s.buckets, unit: s.unit).padding(13) }
         let lines = Box(title: "Lines changed per \(perUnit)", trailing: AnyView(Legend())) {
-            LinesChart(buckets: s.buckets, unit: s.unit).padding(16)
+            LinesChart(buckets: s.buckets, unit: s.unit).padding(13)
         }
         if wide { HStack(alignment: .top, spacing: 16) { commits; lines } }
         else { VStack(spacing: 16) { commits; lines } }
@@ -246,7 +246,7 @@ struct ActivityView: View {
             if c.trend { Text("Trend").frame(width: 100, alignment: .leading) }
         }
         .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
-        .padding(.horizontal, 16).frame(height: 34).background(Theme.panel)
+        .padding(.horizontal, 16).frame(height: 31).background(Theme.panel)
     }
 
     private func sortHead(_ title: String, _ key: LeaderKey) -> some View {
@@ -348,7 +348,7 @@ private struct ContributorDetail: View {
                 }
                 if wide { HStack(alignment: .top, spacing: 16) { charts } } else { VStack(spacing: 16) { charts } }
             }
-            .padding(16)
+            .padding(13)
         }
     }
 
@@ -504,7 +504,7 @@ private struct Meter: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(hex: 0x6A737D, opacity: 0.3))
+                Capsule().fill(Theme.faint.opacity(0.3))
                 Capsule().fill(color).frame(width: max(3, g.size.width * min(max(value, 0), 1)))
             }
         }.frame(height: 6)
@@ -533,7 +533,7 @@ struct Segmented<T: Hashable>: View {
                 Button { selection = item.0 } label: {
                     Text(item.1).font(.scaled(size: 12.5, weight: on ? .semibold : .regular))
                         .foregroundStyle(on ? Theme.text : Theme.dim)
-                        .padding(.horizontal, 10).frame(height: 28)
+                        .padding(.horizontal, 10).frame(height: 25)
                         .background(on ? Theme.rowSelected : .clear)
                 }.buttonStyle(.plain)
                 if i < items.count - 1 { Rectangle().fill(Theme.line).frame(width: 1) }
@@ -563,7 +563,7 @@ struct Box<Content: View>: View {
                     Spacer(minLength: 8)
                     trailing.lineLimit(1).fixedSize()
                 }
-                .padding(.horizontal, 16).frame(height: 44)
+                .padding(.horizontal, 16).frame(height: 40)
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
             }
             content
@@ -600,7 +600,7 @@ private struct HelpPopover: View {
             Text("Merge commits aren't counted. People who commit under several emails are combined by name. With the switch on, lockfiles, minified files, snapshots, protobuf output and vendor, dist and node_modules folders are left out of line counts.")
                 .foregroundStyle(Theme.dim)
         }
-        .font(.scaled(size: 12.5)).padding(16).frame(width: 340)
+        .font(.scaled(size: 12.5)).padding(13).frame(width: 340)
     }
 }
 
@@ -672,7 +672,7 @@ private struct AgentInvolvement: View {
             Group {
                 if wide { HStack(alignment: .top, spacing: 32) { bar.frame(maxWidth: .infinity); models.frame(maxWidth: .infinity) } }
                 else { VStack(alignment: .leading, spacing: 20) { bar; models } }
-            }.padding(16)
+            }.padding(13)
         }
     }
 }

@@ -79,7 +79,7 @@ struct InboxView: View {
                     } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 14)
+            .padding(.horizontal, 16).padding(.vertical, 11)
             Rectangle().fill(Theme.line).frame(height: 1)
 
             if state.githubUser == nil && state.inboxLoading {
@@ -120,7 +120,7 @@ struct InboxView: View {
                 Spacer()
                 Counter(n: count)
             }
-            .padding(.horizontal, 14).frame(height: 34).background(Theme.panel).contentShape(Rectangle())
+            .padding(.horizontal, 14).frame(height: 31).background(Theme.panel).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 
@@ -143,7 +143,7 @@ struct InboxView: View {
                     if let d = item.date { Text(verbatim: shortAge(d)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint) }
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 14).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isSelected ? Theme.accent.opacity(0.12) : .clear)
 
@@ -162,7 +162,7 @@ struct InboxView: View {
                         Button { selectedID = nil } label: { Label("Inbox", systemImage: "chevron.left") }.buttonStyle(.plain)
                             .foregroundStyle(Theme.accent).font(.scaled(size: 13))
                         Spacer()
-                    }.padding(.horizontal, 14).frame(height: 36).background(Theme.panel)
+                    }.padding(.horizontal, 14).frame(height: 32).background(Theme.panel)
                     Rectangle().fill(Theme.line).frame(height: 1)
                 }
                 if let pr = item.pr { PRDetailPane(item: item, pr: pr, onDismiss: { state.dismiss(item); selectedID = nil }).id(item.id) }
@@ -228,7 +228,7 @@ struct PRDetailPane: View {
                     CommitsCard(pr: pr)
                     filesBox(risk, selected: path)
                 }
-            }.padding(16)
+            }.padding(13)
         }
         .task(id: pr.number) { if !Snapshot.active { await state.loadPRDetail(pr.number); await state.loadFeedback(pr.number); await state.loadPRCommits(pr.number) } }
     }
@@ -265,7 +265,7 @@ struct PRDetailPane: View {
                     Text(verbatim: item.detail).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .background(item.kind.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
         }
     }
@@ -304,7 +304,7 @@ struct PRDetailPane: View {
 
     private var loadingBox: some View {
         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the pull request…").foregroundStyle(Theme.dim) }
-            .font(.scaled(size: 13)).padding(14)
+            .font(.scaled(size: 13)).padding(12)
     }
 
     private func errorBox(_ e: String) -> some View {
@@ -313,7 +313,7 @@ struct PRDetailPane: View {
             Text(verbatim: e).font(.scaled(size: 12.5))
             Spacer()
             Button("Try again") { Task { await state.loadPRDetail(pr.number) } }.buttonStyle(PrimerButtonStyle())
-        }.padding(12).background(Theme.warn.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        }.padding(10).background(Theme.warn.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func failingBox(_ f: [FailingCheck]) -> some View {
@@ -325,7 +325,7 @@ struct PRDetailPane: View {
                         HoverLink(text: c.name, url: c.url, font: .scaled(size: 13), color: Theme.text)
                         Spacer()
                     }
-                    .padding(.horizontal, 14).frame(height: 36)
+                    .padding(.horizontal, 14).frame(height: 32)
                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                 }
             }
@@ -363,7 +363,7 @@ struct PRDetailPane: View {
                         Text(verbatim: "−\(r.deletions)").foregroundStyle(Theme.bad)
                     }
                     .font(.scaled(size: 12).monospacedDigit())
-                    .padding(.horizontal, 14).frame(height: 34)
+                    .padding(.horizontal, 14).frame(height: 31)
                     .background(isSel ? Theme.accent.opacity(0.12) : .clear)
 
                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
@@ -380,7 +380,7 @@ struct PRDetailPane: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
         } else if loading {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading the diff…").foregroundStyle(Theme.dim) }.font(.scaled(size: 13)).padding(14)
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading the diff…").foregroundStyle(Theme.dim) }.font(.scaled(size: 13)).padding(12)
         }
     }
 }
@@ -391,7 +391,7 @@ struct RiskMeter: View {
         let color: Color = score >= 80 ? Theme.bad : score >= 60 ? Theme.warn : score >= 35 ? Theme.accent : Theme.faint
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(hex: 0x6A737D, opacity: 0.3))
+                Capsule().fill(Theme.faint.opacity(0.3))
                 Capsule().fill(color).frame(width: max(4, g.size.width * CGFloat(score) / 100))
             }
         }.frame(height: 5).help("Risk \(score) of 100")
@@ -428,7 +428,7 @@ struct WorktreeDetailPane: View {
                         Text(verbatim: item.detail).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                     }
                 }
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(item.kind.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
 
                 if let e = entry {
@@ -461,13 +461,13 @@ struct WorktreeDetailPane: View {
                         VStack(spacing: 0) {
                             ForEach(e.dirtyFiles.prefix(40), id: \.self) { f in
                                 Text(verbatim: f).font(.scaled(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
-                                    .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                                    .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 27, alignment: .leading)
                                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                             }
                         }
                     }
                 }
-            }.padding(16)
+            }.padding(13)
         }
     }
 }

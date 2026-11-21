@@ -108,7 +108,7 @@ struct RunsOverview<Catalog: View>: View {
             }
             StackedBars(values: b.values, colors: split == .status ? statusColors : Theme.series, markers: b.markers.map { (index: $0.0, label: $0.1) }, height: 110)
             ChartLegend(items: b.legend.map { (name: $0.0, color: $0.1) })
-        }.padding(18).panel()
+        }.padding(15).panel()
     }
 
     private var filters: some View {
@@ -138,7 +138,7 @@ struct RunsOverview<Catalog: View>: View {
             head("Model", nil).frame(width: wModel, alignment: .leading)
             head("Status", .status).frame(width: wStatus, alignment: .leading)
             head("Updated", nil).frame(width: wAgo, alignment: .trailing)
-        }.padding(.horizontal, 24).frame(height: 40)
+        }.padding(.horizontal, 24).frame(height: 36)
     }
 
     private func dayTitle(_ d: Date) -> String {
@@ -148,7 +148,7 @@ struct RunsOverview<Catalog: View>: View {
     @ViewBuilder private var table: some View {
         let rows = shown
         if rows.isEmpty {
-            Text("No runs match.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(24)
+            Text("No runs match.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(20)
         } else {
             let groups = Dictionary(grouping: rows) { cal.startOfDay(for: $0.startedAt) }
             let order = groups.keys.sorted(by: { ascending ? $0 < $1 : $0 > $1 })

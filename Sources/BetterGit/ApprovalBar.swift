@@ -41,7 +41,7 @@ struct ApprovalBar: View {
                     .help("I'll do these steps myself")
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.warn.opacity(0.08))
+        .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.warn.opacity(0.08))
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
         .alert("Run with every permission check off?", isPresented: $confirmYolo) {
             Button("YOLO", role: .destructive) { state.resolveDenials(run, pr: pr, yolo: true) }

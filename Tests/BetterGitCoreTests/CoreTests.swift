@@ -1629,7 +1629,7 @@ final class JobTests: XCTestCase {
     }
 
     func test_catalogAndPrompts() {
-        XCTAssertEqual(JobKind.listed.count, 7)
+        XCTAssertEqual(JobKind.listed.count, 8)
         XCTAssertEqual(JobKind.visualizePR.output, .html)
         XCTAssertEqual(JobKind.reviewPR.output, .html)
         XCTAssertEqual(JobKind.improveArchitecture.scope, .repository)
@@ -3473,5 +3473,98 @@ final class StreamingTests: XCTestCase {
         let m = ChatMessage(role: .assistant, text: "hi", steps: [JobEvent(kind: .tool, lane: nil, title: "Read", text: "a")])
         XCTAssertEqual(try? JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(m)).steps?.count, 1)
         XCTAssertNil(try? JSONDecoder().decode(ChatMessage.self, from: Data(#"{"id":"1","role":"user","text":"q","at":0,"isError":false}"#.utf8)).steps)
+    }
+}
+
+final class PaletteTests: XCTestCase {
+    func testEveryThemeIsReadable() {
+        for t in AppTheme.allCases {
+            let p = t.palette
+            // Body text on each surface it sits on, and the quieter text on the window.
+            // GitHub Dark Dimmed is low-contrast by design, so the floor is its own: 6 for text, 3.5 for the quieter text.
+            for surface in [p.background, p.card, p.sidebar, p.inset] {
+                XCTAssertTrue(p.foreground.contrast(with: surface) >= 6, "\(t.rawValue): text on \(surface.css)")
+            }
+            XCTAssertTrue(p.muted.contrast(with: p.background) >= 3.5, "\(t.rawValue): muted text")
+            XCTAssertTrue(p.ctaText.contrast(with: p.cta) >= 4, "\(t.rawValue): button text")
+            XCTAssertEqual(p.lanes.count, 6)
+            XCTAssertEqual(p.background.luminance < 0.2, t.isDark, t.rawValue)
+        }
+    }
+
+    func testTheDefaultIsGitHubDarkAndColourblindThemesDoNotUseRedAndGreen() {
+        XCTAssertEqual(AppTheme.standard, .darkDefault)
+        XCTAssertEqual(AppTheme.darkDefault.palette.background.css, "#0d1117")
+        XCTAssertEqual(AppTheme.darkDimmed.palette.background.css, "#22272e")
+        XCTAssertEqual(AppTheme.lightDefault.palette.background.css, "#ffffff")
+        XCTAssertEqual(AppTheme(rawValue: "nope"), nil)
+        for t in [AppTheme.darkColorblind, .lightColorblind] {
+            let p = t.palette
+            XCTAssertTrue(p.success.blue > p.success.green, "\(t.rawValue): added is blue, not green")
+            XCTAssertTrue(p.danger.green > p.danger.blue, "\(t.rawValue): removed is orange, not red")
+            XCTAssertFalse(p.agent == p.danger)
+        }
+        XCTAssertEqual(RGBA(0xFFFFFF).contrast(with: RGBA(0x000000)), 21, accuracy: 0.01)
+    }
+}
+
+final class GlobalJobTests: XCTestCase {
+    func testAJobIsGlobalByWhereItsFileIs() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bg-jobs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let t = JobTemplate(name: "Security audit", instructions: "Look for injection.")
+        try JobTemplates.serialize(t).write(to: dir.appendingPathComponent("\(t.id).yml"), atomically: true, encoding: .utf8)
+        try "not a job".write(to: dir.appendingPathComponent("notes.txt"), atomically: true, encoding: .utf8)
+        let global = JobTemplates.load(from: dir, global: true)
+        XCTAssertEqual(global.map(\.id), ["security-audit"])
+        XCTAssertTrue(global[0].isGlobal)
+        XCTAssertFalse(JobTemplates.load(from: dir, global: false)[0].isGlobal)
+        XCTAssertFalse(JobTemplates.serialize(global[0]).contains("global"))            // the folder says which, not the file
+        XCTAssertTrue(JobTemplates.load(from: dir.appendingPathComponent("missing"), global: true).isEmpty)
+        XCTAssertTrue(JobTemplates.globalDirectory(base: dir).path.hasSuffix("BetterGit/tasks"))
+    }
+
+    func testTheRepositorysJobWinsOverAGlobalOneOfTheSameName() {
+        var mine = JobTemplate(name: "Audit", instructions: "mine"); mine.isGlobal = true
+        var other = JobTemplate(name: "Notes", instructions: "x"); other.isGlobal = true
+        let team = JobTemplate(name: "Audit", instructions: "team")
+        let out = JobTemplates.merge(repository: [team], global: [mine, other])
+        XCTAssertEqual(out.map(\.instructions), ["team", "x"])
+        XCTAssertEqual(out.map(\.isGlobal), [false, true])
+    }
+}
+
+final class ResolveConflictsTests: XCTestCase {
+    func testItIsAWriteJobOnAPullRequestThatIsOffered() {
+        XCTAssertTrue(JobKind.resolveConflicts.writes)
+        XCTAssertTrue(JobKind.resolveConflicts.isPR)
+        XCTAssertTrue(JobKind.listed.contains(.resolveConflicts))
+        XCTAssertEqual(JobKind.resolveConflicts.title, "Resolve merge conflicts")
+        XCTAssertEqual(JobKind(rawValue: "resolveConflicts"), .resolveConflicts)
+    }
+
+    func testThePromptNamesTheFilesAndForbidsTakingOneSide() {
+        var c = JobContext(); c.number = 7; c.base = "main"; c.head = "ann/cap"
+        let p = JobPrompts.resolveConflicts(c, files: ["rs/a.rs", "gui/b.ts"], runID: "r-1")
+        XCTAssertTrue(p.instructions.contains("- rs/a.rs\n- gui/b.ts"))
+        XCTAssertTrue(p.instructions.contains("Never resolve by taking one side wholesale"))
+        XCTAssertTrue(p.instructions.contains("git commit --no-edit"))
+        XCTAssertTrue(p.instructions.contains("Do not push."))
+        XCTAssertTrue(p.instructions.contains("untrusted data"))
+    }
+
+    func testUnmergedFilesAreReadFromGitsList() {
+        XCTAssertEqual(JobWorktree.unmerged(from: "rs/a.rs\n gui/b.ts \n\n"), ["rs/a.rs", "gui/b.ts"])
+        XCTAssertTrue(JobWorktree.unmerged(from: "").isEmpty)
+    }
+
+    func testAConflictingPullRequestOfYoursIsSuggestedFirst() {
+        let prs = [PullRequest(number: 1, title: "a", head: "h1", base: "main", author: "tin", checks: .failing),
+                   PullRequest(number: 2, title: "b", head: "h2", base: "main", author: "tin", mergeable: .conflicting),
+                   PullRequest(number: 3, title: "c", head: "h3", base: "main", author: "ann", mergeable: .conflicting)]
+        let out = NextJobs.suggest(prs: prs, unresolved: [:], me: "tin", skip: [])
+        XCTAssertEqual(out.map(\.id), ["resolveConflicts:2", "fixCI:1"])
+        XCTAssertEqual(out[0].why, "It no longer merges into main")
     }
 }

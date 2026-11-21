@@ -80,7 +80,7 @@ struct ReviewPostSheet: View {
                     .buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.info).disabled(drafts.isEmpty)
             }.padding(.bottom, 8)
             if drafts.isEmpty {
-                Text("None of the findings point at a changed line, so the review is one summary.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).padding(12)
+                Text("None of the findings point at a changed line, so the review is one summary.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).padding(10)
             } else {
                 VStack(spacing: 0) {
                     ForEach($drafts) { $d in
@@ -100,7 +100,7 @@ struct ReviewPostSheet: View {
                                     .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md)).overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
                             }
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 9).opacity(d.include ? 1 : 0.5)
+                        .padding(.horizontal, 12).padding(.vertical, 7).opacity(d.include ? 1 : 0.5)
                         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                     }
                 }

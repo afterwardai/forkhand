@@ -5,7 +5,7 @@ import Foundation
 // show-me skill it credits. Every job is read-only: the agent can read and search the repository, and run read-only git commands.
 
 public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
-    case reviewPR, visualizePR, writeDescription, improveArchitecture, implement, fixCI, resolveFeedback, wiki
+    case reviewPR, visualizePR, writeDescription, improveArchitecture, implement, fixCI, resolveFeedback, resolveConflicts, wiki
     /// A job someone wrote, kept as a file in `.factory/tasks/`. Its name, scope and tools come from the run, not from the kind.
     case custom
     /// The background risk scan of a PR. It has its own path and is recorded in the ledger; it isn't offered as a job to start.
@@ -28,6 +28,7 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .implement: "Implement"
         case .fixCI: "Fix CI"
         case .resolveFeedback: "Resolve feedback"
+        case .resolveConflicts: "Resolve merge conflicts"
         case .wiki: "Wiki"
         case .custom: "Custom job"
         }
@@ -42,6 +43,7 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .implement: "Plans a change, waits for your approval, then writes it in its own worktree and commits. Nothing is pushed."
         case .fixCI: "Reads the failing checks of a PR, fixes the cause in a worktree on its branch and commits. Nothing is pushed."
         case .resolveFeedback: "Reads the reviewers' unresolved comments and requested changes, fixes each in a worktree on the PR's branch, and commits. Nothing is pushed or replied."
+        case .resolveConflicts: "Merges the base branch into the PR's branch in a worktree, resolves each conflict keeping what both sides meant, checks it builds, and commits the merge. Nothing is pushed."
         case .wiki: "Writes the architecture, glossary and package pages from the code, for people and for agents to read."
         case .custom: "A job defined in .factory/tasks/."
         }
@@ -56,13 +58,14 @@ public enum JobKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .implement: "hammer"
         case .fixCI: "wrench.and.screwdriver"
         case .resolveFeedback: "text.bubble"
+        case .resolveConflicts: "arrow.triangle.merge"
         case .wiki: "books.vertical"
         case .custom: "slider.horizontal.3"
         }
     }
     public var scope: Scope { [.improveArchitecture, .implement, .wiki].contains(self) ? .repository : .pullRequest }
     /// Writes files, so it runs in its own worktree and never in the main checkout.
-    public var writes: Bool { self == .implement || self == .fixCI || self == .resolveFeedback }
+    public var writes: Bool { self == .implement || self == .fixCI || self == .resolveFeedback || self == .resolveConflicts }
     public var output: Output { self == .visualizePR || self == .improveArchitecture || self == .reviewPR ? .html : .markdown }
     public var isPR: Bool { scope == .pullRequest }
     /// Reports and visuals are long; the others are short.
@@ -645,7 +648,7 @@ public enum JobRunner {
             return (html, nil, nil, r.model, r.cost ?? 0)
         case .riskScan:
             throw AgentScanError.failed("Risk scans run in the background, not as a job.")
-        case .implement, .fixCI, .resolveFeedback, .custom:
+        case .implement, .fixCI, .resolveFeedback, .resolveConflicts, .custom:
             throw AgentScanError.failed("This job runs through its own steps.")
         case .wiki:
             // Citations link to the code as it is at this commit, when the repository is on GitHub.

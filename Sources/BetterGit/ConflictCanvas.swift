@@ -194,9 +194,9 @@ struct ConflictCanvasView: View {
             Button { zoom = min(4, zoom * 1.25) } label: { Image(systemName: "plus") }
         }
         .buttonStyle(.plain).foregroundStyle(Theme.dim)
-        .padding(.horizontal, 10).frame(height: 28)
+        .padding(.horizontal, 10).frame(height: 25)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.line))
-        .padding(12)
+        .padding(10)
     }
 }
 
@@ -209,7 +209,7 @@ struct ConflictInspector: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 14) {
                 if let n = selected, let pr = state.pullRequests.first(where: { $0.number == n }) { detail(pr) } else { overview }
-            }.padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
+            }.padding(13).frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .background(Theme.panel)
     }

@@ -18,7 +18,7 @@ struct BetterGitApp: App {
             RootView()
                 .environment(state)
                 .frame(minWidth: 820, minHeight: 540)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(state.theme.isDark ? .dark : .light)
                 .task {
                     let args = CommandLine.arguments
                     if let arg = args.dropFirst().first, !arg.hasPrefix("-") {
@@ -47,6 +47,10 @@ struct BetterGitApp: App {
                 Button("Toggle Sidebar") { withAnimation(.snappy(duration: 0.2)) { sidebarVisible.toggle() } }
                     .keyboardShortcut("s", modifiers: [.command, .control])
                 Toggle("Use Gravatar for Commit Authors", isOn: $useGravatar)
+                Divider()
+                Button("Zoom In") { state.zoom(1) }.keyboardShortcut("=", modifiers: .command).disabled(state.textScale >= Theme.maxTextScale - 0.001)
+                Button("Zoom Out") { state.zoom(-1) }.keyboardShortcut("-", modifiers: .command).disabled(state.textScale <= Theme.minTextScale + 0.001)
+                Button("Actual Size") { state.zoom(0) }.keyboardShortcut("0", modifiers: .command)
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { state.section = .settings }.keyboardShortcut(",", modifiers: .command)

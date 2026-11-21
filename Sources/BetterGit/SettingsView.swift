@@ -25,7 +25,7 @@ struct SettingsView: View {
                 Text("Keys are kept in your Keychain. Diffs are redacted for secrets before an agent sees them, and agents get read-only tools.")
                     .font(.scaled(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(24).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
+            .padding(20).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Theme.bg)
         .onAppear {
@@ -41,13 +41,21 @@ struct SettingsView: View {
         @Bindable var s = state
         return Box(title: "Appearance") {
             VStack(alignment: .leading, spacing: 10) {
+                Text("Theme").font(Theme.Font.bodyStrong)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], alignment: .leading, spacing: 10) {
+                    ForEach(AppTheme.allCases) { t in ThemeSwatch(theme: t, selected: t == s.theme) { s.theme = t } }
+                }
+                Text("GitHub's own themes. The colourblind themes mark added and removed with blue and orange in place of green and red.")
+                    .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                Rectangle().fill(Theme.lineMuted).frame(height: 1).padding(.vertical, 4)
                 HStack(spacing: 12) {
                     Text("Text size").font(Theme.Font.bodyStrong)
-                    SegmentedTabs(items: [(0.95, "Small"), (1.08, "Default"), (1.2, "Large"), (1.32, "Largest")], selection: Binding(
-                        get: { [0.95, 1.08, 1.2, 1.32].min { abs($0 - s.textScale) < abs($1 - s.textScale) } ?? 1.08 }, set: { s.textScale = $0 }))
+                    SegmentedTabs(items: [(0.86, "Small"), (Theme.defaultTextScale, "Default"), (1.08, "Large"), (1.2, "Largest")], selection: Binding(
+                        get: { [0.86, Theme.defaultTextScale, 1.08, 1.2].min { abs($0 - s.textScale) < abs($1 - s.textScale) } ?? Theme.defaultTextScale }, set: { s.textScale = $0 }))
+                    Text(verbatim: "\(Int((s.textScale / Theme.defaultTextScale * 100).rounded()))%").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
                 }
-                Text("Applies to the whole app. Paths, numbers and code stay in a fixed-width font.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Applies to the whole app. ⌘+ and ⌘− zoom in steps; ⌘0 goes back to the default. Paths, numbers and code stay in a fixed-width font.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -62,7 +70,7 @@ struct SettingsView: View {
                      ? "Claude Code runs against any Anthropic- or OpenAI-compatible endpoint you point it at: your own router, a hosted API, or a local server."
                      : "Uses the account the `claude` command is signed in to. Run `claude` in a terminal to sign in.")
                     .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -111,7 +119,7 @@ struct SettingsView: View {
                     Text("Added in front of the chosen model when the endpoint routes Claude Code by prefixed ids. Leave empty for Anthropic, OpenAI and most local servers.")
                         .font(.scaled(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
                 }.font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -152,7 +160,7 @@ struct SettingsView: View {
                             Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                             TextField("Filter models", text: $filter).textFieldStyle(.plain).font(.scaled(size: 13))
                         }
-                        .padding(.horizontal, 10).frame(height: 30)
+                        .padding(.horizontal, 10).frame(height: 27)
                         .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
                         if hasKinds {
                             Picker("", selection: $textOnly) { Text("Text").tag(true); Text("All").tag(false) }
@@ -164,7 +172,7 @@ struct SettingsView: View {
                 if state.scanKind == .endpoint, state.scanProvider.fullModel != state.scanModel {
                     Text(verbatim: "Sent to the endpoint as \(state.scanProvider.fullModel)").font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.faint)
                 }
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -219,7 +227,7 @@ struct SettingsView: View {
                 if state.agentSpend > 0 {
                     Text(verbatim: String(format: "$%.2f spent this session", state.agentSpend)).font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
                 }
-            }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

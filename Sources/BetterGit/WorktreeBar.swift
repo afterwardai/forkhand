@@ -20,7 +20,7 @@ struct DiffBrowser: View {
                                 Text(verbatim: "+\(f.additions)").foregroundStyle(Theme.success); Text(verbatim: "−\(f.deletions)").foregroundStyle(Theme.danger)
                             }
                             .font(Theme.Font.mono.monospacedDigit())
-                            .padding(.horizontal, 12).frame(height: 30).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 12).frame(height: 27).frame(maxWidth: .infinity, alignment: .leading)
                             .background(f.path == current?.path ? Theme.accentFill : Color.clear).contentShape(Rectangle())
                         }.buttonStyle(.plain).help(f.path)
                     }
@@ -85,7 +85,7 @@ struct WorktreeBar: View {
             }
             if let error { Text(verbatim: error).font(Theme.Font.caption).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true) }
         }
-        .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card)
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
         .task(id: run.id) { if !Snapshot.active { await state.refreshWorktree(run) } }
         .sheet(isPresented: $showChanges) { ChangesSheet(run: run) }
@@ -120,7 +120,7 @@ struct ChangesSheet: View {
                 Spacer()
                 Text(verbatim: "\(files.count) file\(files.count == 1 ? "" : "s")  +\(files.reduce(0) { $0 + $1.additions })  −\(files.reduce(0) { $0 + $1.deletions })").font(Theme.Font.mono).foregroundStyle(Theme.mutedForeground)
                 Button("Done") { dismiss() }.buttonStyle(PrimerButtonStyle()).keyboardShortcut(.cancelAction)
-            }.padding(16)
+            }.padding(13)
             Rectangle().fill(Theme.line).frame(height: 1)
             DiffBrowser(files: files, loading: loading)
         }
@@ -151,7 +151,7 @@ struct CommitMessageSheet: View {
                 Button("Commit") { Task { error = await state.commitWorktree(run, message: message); if error == nil { dismiss() } } }
                     .buttonStyle(PrimerButtonStyle(variant: .default)).disabled(message.trimmingCharacters(in: .whitespaces).isEmpty).keyboardShortcut(.defaultAction)
             }
-        }.padding(20).frame(width: 520).background(Theme.popover)
+        }.padding(16).frame(width: 520).background(Theme.popover)
     }
 }
 
@@ -182,7 +182,7 @@ struct ResolveThreadsSheet: View {
                             }
                             Text(verbatim: t.comments.first.map { "@\($0.author): \($0.body)" } ?? "").font(Theme.Font.body).lineLimit(3).foregroundStyle(Theme.foreground)
                             TextField("Reply (optional)", text: Binding(get: { replies[t.id] ?? "" }, set: { replies[t.id] = $0 }), axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...4)
-                        }.padding(12).overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+                        }.padding(10).overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                     }
                 }
             }.frame(minHeight: 160, maxHeight: 440)
@@ -204,7 +204,7 @@ struct ResolveThreadsSheet: View {
                 } label: { if working { ProgressView().controlSize(.small) } else { Text("Update threads") } }
                     .buttonStyle(PrimerButtonStyle(variant: .default)).disabled(working || (resolve.isEmpty && replies.values.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }))
             }
-        }.padding(20).frame(width: 640).background(Theme.popover)
+        }.padding(16).frame(width: 640).background(Theme.popover)
     }
 }
 
@@ -237,7 +237,7 @@ struct CommitsCard: View {
                                 Spacer(minLength: 4)
                                 Image(systemName: "chevron.right").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
                             }
-                            .padding(.horizontal, 14).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            .padding(.horizontal, 14).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).help("Read what this commit changed")
                         .overlay(alignment: .top) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                     }
@@ -264,7 +264,7 @@ struct CommitDiffSheet: View {
                 }
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(PrimerButtonStyle()).keyboardShortcut(.cancelAction)
-            }.padding(16)
+            }.padding(13)
             Rectangle().fill(Theme.line).frame(height: 1)
             DiffBrowser(files: files ?? [], loading: files == nil)
         }

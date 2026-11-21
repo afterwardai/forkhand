@@ -44,14 +44,14 @@ struct RunsWorkspace: View {
                     Text("New chat").font(Theme.Font.bodyStrong)
                     Spacer()
                 }
-                .padding(.horizontal, 10).frame(height: 32)
+                .padding(.horizontal, 10).frame(height: 29)
                 .background(shown == nil ? Theme.accentFill : Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(shown == nil ? Theme.ring : Theme.input))
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).padding(10).help("Start a conversation with an agent about this pull request")
             Rectangle().fill(Theme.lineMuted).frame(height: 1)
             if runs.isEmpty {
-                Text("Nothing has run here yet. Chats and jobs you start are listed here.").font(Theme.Font.caption).foregroundStyle(Theme.faint).padding(12)
+                Text("Nothing has run here yet. Chats and jobs you start are listed here.").font(Theme.Font.caption).foregroundStyle(Theme.faint).padding(10)
                 Spacer(minLength: 0)
             } else if Snapshot.active {
                 VStack(spacing: 0) { ForEach(runs.prefix(12)) { row($0, on: $0.id == shown) } }
@@ -80,7 +80,7 @@ struct RunsWorkspace: View {
                     }.font(Theme.Font.caption)
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, 12).padding(.vertical, 6)
             .background(on ? Theme.accentFill : .clear)
             .overlay(alignment: .leading) { if on { Rectangle().fill(Theme.agent).frame(width: 2) } }
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
@@ -135,7 +135,7 @@ struct NewChatPane: View {
                 TextField(worktree ? "What should the agent change?" : "What do you want to know?", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain).font(Theme.Font.body).lineLimit(3...10).focused($focused)
                     .onSubmit { send() }
-                    .padding(12)
+                    .padding(10)
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
                 HStack(spacing: 12) {
                     SegmentedTabs(items: [(false, "Read only"), (true, "In a worktree")], selection: $worktree)
@@ -150,7 +150,7 @@ struct NewChatPane: View {
                             .buttonStyle(PrimerButtonStyle(variant: worktree ? .agent : .default)).disabled(empty || !ready)
                             .help(ready ? "Start the chat (Return)" : "This model's account needs a key first")
                     }
-                }.padding(.horizontal, 10).padding(.vertical, 8)
+                }.padding(.horizontal, 10).padding(.vertical, 6)
             }
             .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(focused ? Theme.ring : Theme.input))
@@ -178,7 +178,7 @@ struct NewChatPane: View {
             JobBar(pr: pr, drawerID: viewID, onRun: started).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
             Spacer(minLength: 0)
         }
-        .padding(28).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(22).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { focused = true }
         .task { await state.detectHarnesses() }
     }

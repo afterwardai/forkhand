@@ -74,7 +74,7 @@ struct PipelineView: View {
                 Counter(n: items.count)
                 Spacer()
                 if items.count > 4 { Button(allNeeds ? "Show fewer" : "Show all \(items.count)") { withAnimation(.snappy(duration: 0.18)) { allNeeds.toggle() } }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.info) }
-            }.padding(.horizontal, 14).padding(.vertical, 9)
+            }.padding(.horizontal, 14).padding(.vertical, 7)
             ForEach(shown) { item in
                 Button { open(item) } label: {
                     HStack(spacing: 10) {
@@ -86,7 +86,7 @@ struct PipelineView: View {
                         Text(action(item.attention)).font(Theme.Font.caption).foregroundStyle(Theme.info)
                         Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
                     }
-                    .padding(.horizontal, 14).frame(height: 36).contentShape(Rectangle())
+                    .padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())
                     .overlay(alignment: .top) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                 }.buttonStyle(.plain)
             }
@@ -120,7 +120,7 @@ struct PipelineView: View {
                 Counter(n: count + working.count)
                 Spacer(minLength: 4)
                 Text(lane.hint).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
-            }.padding(.horizontal, 6).frame(height: 28)
+            }.padding(.horizontal, 6).frame(height: 25)
             PageScroll { VStack(alignment: .leading, spacing: 8) {
                 ForEach(working, id: \.path) { w in
                     VStack(alignment: .leading, spacing: 6) {

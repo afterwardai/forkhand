@@ -58,7 +58,7 @@ struct ReviewFileList: View {
                         collapsed = collapsed.isEmpty ? FileTree.folderPaths(files) : []
                     }
                 }
-            }.padding(.horizontal, 10).frame(height: 38)
+            }.padding(.horizontal, 10).frame(height: 34)
             Rectangle().fill(Theme.line).frame(height: 1)
             PageScroll {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -97,7 +97,7 @@ struct ReviewFileList: View {
                     Text(verbatim: "−\(r.deletions)").foregroundStyle(Theme.danger)
                 }
                 .font(.scaled(size: 11.5).monospacedDigit())
-                .padding(.leading, 10 + indent).padding(.trailing, 12).frame(height: 28).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                .padding(.leading, 10 + indent).padding(.trailing, 12).frame(height: 25).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain))
         }
         let on = r.path == selected
@@ -112,7 +112,7 @@ struct ReviewFileList: View {
                 Text(verbatim: "−\(r.deletions)").foregroundStyle(Theme.danger)
             }
             .font(.scaled(size: 11.5).monospacedDigit())
-            .padding(.leading, 10 + indent).padding(.trailing, 12).frame(height: 28).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 10 + indent).padding(.trailing, 12).frame(height: 25).frame(maxWidth: .infinity, alignment: .leading)
             .background(on ? Theme.accentFill : .clear)
             .overlay(alignment: .leading) { if on { Rectangle().fill(Theme.primary).frame(width: 2) } }
             .contentShape(Rectangle())
@@ -141,7 +141,7 @@ struct ReviewFileList: View {
                     Spacer(minLength: 0)
                 }.font(.scaled(size: 11))
             }
-            .padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
             .background(on ? Theme.accentFill : .clear)
             .overlay(alignment: .leading) { if on { Rectangle().fill(Theme.primary).frame(width: 2) } }
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
@@ -173,7 +173,7 @@ struct CodeReviewOverlay: View {
                         Button { NSWorkspace.shared.open(u) } label: { Label("View on GitHub", systemImage: "arrow.up.right.square") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
                     }
                     IconButton(symbol: "xmark", help: "Close (Esc)") { state.fullReview = nil }.keyboardShortcut(.cancelAction)
-                }.padding(.horizontal, 16).frame(height: 48).background(Theme.card)
+                }.padding(.horizontal, 16).frame(height: 43).background(Theme.card)
                 Rectangle().fill(Theme.line).frame(height: 1)
                 ReviewSplit(pr: pr, selected: $selected, listDefault: 320)
             }
@@ -181,7 +181,7 @@ struct CodeReviewOverlay: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xl))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xl).strokeBorder(Theme.lineStrong))
             .shadow(color: .black.opacity(0.6), radius: 30, y: 12)
-            .padding(28)
+            .padding(22)
         }
         .onAppear { selected = state.fullReview?.path }
     }

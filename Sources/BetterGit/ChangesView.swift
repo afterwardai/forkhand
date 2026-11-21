@@ -104,7 +104,7 @@ struct ChangesView: View {
             }
             .padding(.horizontal, 10).frame(height: Theme.Control.md)
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
-        }.padding(.horizontal, 12).padding(.vertical, 10)
+        }.padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     private var header: some View {
@@ -116,7 +116,7 @@ struct ChangesView: View {
                 Text("\(state.includedCount) included").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
             }
         }
-        .padding(.horizontal, 14).frame(height: 36)
+        .padding(.horizontal, 14).frame(height: 32)
         .contextMenu {
             Button("Discard All Changes…") { discarding = state.changes }.disabled(state.changes.isEmpty)
             Button("Stash All Changes…") { Task { await state.stashAll() } }.disabled(state.changes.isEmpty)
@@ -133,7 +133,7 @@ struct ChangesView: View {
             Spacer(minLength: 4)
             StatusGlyph(file: f)
         }
-        .padding(.horizontal, 14).frame(height: 32)
+        .padding(.horizontal, 14).frame(height: 29)
         .actionRow(selected: selected, radius: 0)
         .contentShape(Rectangle())
         .onTapGesture { focused = true; selPath = f.path }
@@ -177,7 +177,7 @@ struct ChangesView: View {
                     Counter(n: state.stashList.count)
                     Spacer()
                     Image(systemName: "chevron.right").font(.scaled(size: 11, weight: .semibold)).foregroundStyle(Theme.mutedForeground)
-                }.padding(.horizontal, 14).frame(height: 40).contentShape(Rectangle())
+                }.padding(.horizontal, 14).frame(height: 36).contentShape(Rectangle())
             }.buttonStyle(.plain)
         }
     }
@@ -198,7 +198,7 @@ struct ChangesView: View {
             VStack(spacing: 0) {
                 TextEditor(text: $state.commitDescription).font(Theme.Font.body).scrollContentBackground(.hidden).padding(6).frame(height: 76)
                     .overlay(alignment: .topLeading) {
-                        if state.commitDescription.isEmpty { Text("Description").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 11).padding(.vertical, 14).allowsHitTesting(false) }
+                        if state.commitDescription.isEmpty { Text("Description").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 11).padding(.vertical, 11).allowsHitTesting(false) }
                     }
                 HStack(spacing: 8) {
                     Button { showCoAuthor.toggle() } label: { Image(systemName: "person.badge.plus").font(.scaled(size: 12)) }
@@ -225,7 +225,7 @@ struct ChangesView: View {
                 Text("Commit \(n) file\(n == 1 ? "" : "s") to **\(branch)**").frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimerButtonStyle(variant: .default, size: .lg)).disabled(n == 0)
-        }.padding(12)
+        }.padding(10)
     }
 
     private var coAuthorPopover: some View {
@@ -239,7 +239,7 @@ struct ChangesView: View {
                 guard !n.isEmpty, e.contains("@") else { return }
                 state.coAuthors.append("\(n) <\(e)>"); coName = ""; coEmail = ""; showCoAuthor = false
             }.buttonStyle(PrimerButtonStyle(variant: .default, size: .sm)) }
-        }.padding(14).frame(width: 280)
+        }.padding(12).frame(width: 280)
     }
 
     // MARK: diff and keyboard
@@ -311,7 +311,7 @@ struct StashSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack { Text("Stashed Changes").font(Theme.Font.title); Spacer(); Button("Done") { dismiss() }.buttonStyle(PrimerButtonStyle(variant: .default)) }.padding(20)
+            HStack { Text("Stashed Changes").font(Theme.Font.title); Spacer(); Button("Done") { dismiss() }.buttonStyle(PrimerButtonStyle(variant: .default)) }.padding(16)
             Rectangle().fill(Theme.line).frame(height: 1)
             if state.stashList.isEmpty {
                 Text("Nothing is stashed.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -332,7 +332,7 @@ struct StashSheet: View {
                                 if let list = files[e.ref], !list.isEmpty {
                                     Text(list.prefix(6).joined(separator: "\n") + (list.count > 6 ? "\n+ \(list.count - 6) more" : "")).font(Theme.Font.mono).foregroundStyle(Theme.mutedForeground)
                                 }
-                            }.padding(.horizontal, 20).padding(.vertical, 12)
+                            }.padding(.horizontal, 20).padding(.vertical, 10)
                             .overlay(alignment: .bottom) { Rectangle().fill(Theme.borderMuted).frame(height: 1) }
                         }
                     }

@@ -19,14 +19,14 @@ struct ToasterView: View {
                     Button { state.dismissToast(t.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .medium)) }
                         .buttonStyle(.plain).foregroundStyle(Theme.faint).help("Dismiss")
                 }
-                .padding(12).frame(width: 360, alignment: .leading)
+                .padding(10).frame(width: 360, alignment: .leading)
                 .background(Theme.popover, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border))
                 .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .padding(16).animation(.snappy(duration: 0.2), value: state.toasts.map(\.id))
+        .padding(13).animation(.snappy(duration: 0.2), value: state.toasts.map(\.id))
         .allowsHitTesting(!state.toasts.isEmpty)
     }
 
@@ -97,7 +97,7 @@ struct CommandPalette: View {
                 }.padding(.horizontal, 14).frame(height: Theme.Control.lg + 8)
                 Rectangle().fill(Theme.border).frame(height: 1)
                 if list.isEmpty {
-                    Text("No match. Try a PR number or the name of a page.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).padding(20).frame(maxWidth: .infinity)
+                    Text("No match. Try a PR number or the name of a page.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).padding(16).frame(maxWidth: .infinity)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
@@ -133,7 +133,7 @@ struct CommandPalette: View {
             Spacer(minLength: 8)
             if let k = item.shortcut { Kbd(keys: k) }
         }
-        .padding(.horizontal, 8).frame(height: 32).background(active ? Theme.accentFill : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md)).contentShape(Rectangle())
+        .padding(.horizontal, 8).frame(height: 29).background(active ? Theme.accentFill : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md)).contentShape(Rectangle())
     }
 
     private func run(_ list: [PaletteItem]) {

@@ -42,7 +42,7 @@ struct RunDrawer: View {
                     .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).help("Open in Runs")
                 DrawerClose(id: drawerID, isLast: isLast)
             }
-            .padding(.horizontal, 14).frame(height: 46).background(Theme.card)
+            .padding(.horizontal, 14).frame(height: 41).background(Theme.card)
             Rectangle().fill(Theme.line).frame(height: 1)
             JobResultView(run: live).id(live.id)
         }.background(Theme.background)
@@ -114,7 +114,7 @@ struct RelatedBar: View {
                     }
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card)
+            .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.card)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
         }
     }

@@ -39,7 +39,7 @@ struct RunChangesPane: View {
         } else if let n = run.prNumber, let pr = state.pullRequest(n) {
             VStack(spacing: 0) {
                 Text("This job only reads. These are the pull request's changes, which is what it read.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
-                    .padding(.horizontal, 14).frame(height: 32).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14).frame(height: 29).frame(maxWidth: .infinity, alignment: .leading)
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
                 ReviewSplit(pr: pr, selected: $chosen, listDefault: 220)
             }
@@ -75,7 +75,7 @@ struct RunCommitsPane: View {
                                         Text(verbatim: String(line.dropFirst(sha.count + 1))).font(Theme.Font.bodyStrong).foregroundStyle(Theme.foreground).lineLimit(2).multilineTextAlignment(.leading)
                                         Text(verbatim: String(sha.prefix(7))).font(Theme.Font.mono).foregroundStyle(Theme.info)
                                     }
-                                    .padding(.horizontal, 12).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(sha == current ? Theme.accentFill : Color.clear).contentShape(Rectangle())
                                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                                 }.buttonStyle(.plain)
@@ -95,7 +95,7 @@ struct RunCommitsPane: View {
                 VStack(alignment: .leading, spacing: 12) {
                     CommitsCard(pr: pr)
                     if (state.prCommits[n] ?? []).isEmpty { Text("Reading the pull request's commits…").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground) }
-                }.padding(16)
+                }.padding(13)
             }
             .task(id: n) { if !Snapshot.active { await state.loadPRCommits(n) } }
         } else {

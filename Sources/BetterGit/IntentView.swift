@@ -19,7 +19,7 @@ struct IntentCard: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     Text("Reading agent sessions on this Mac…").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if let s = sessions.first {
             let evidence = prFiles.map { IntentEvidence.build(sessions: sessions, prFiles: $0) } ?? []
@@ -37,7 +37,7 @@ struct IntentCard: View {
                         Button(expanded ? "Show less" : "Show more") { expanded.toggle() }.buttonStyle(.plain)
                             .font(.scaled(size: 12)).foregroundStyle(Theme.accent)
                     }
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if !loading {
             Box(title: heading) {
@@ -45,7 +45,7 @@ struct IntentCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let first = e.first { evidenceList([first]) }
                     else { Text("No agent session found for this.").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim) }
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

@@ -36,7 +36,7 @@ struct InsightsView: View {
                                         Text(MissionControlView.money(row.cost)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 56, alignment: .trailing)
                                     }
                                 }
-                            }.padding(16)
+                            }.padding(13)
                         }
                     }
                 } second: {
@@ -47,7 +47,7 @@ struct InsightsView: View {
                                 Pill(text: "Runs", color: Theme.accent)
                                 Pill(text: "Failed", color: Theme.warn)
                             }
-                        }.padding(16)
+                        }.padding(13)
                     }
                 }
                 Box(title: "What the numbers suggest", icon: "lightbulb", trailing: AnyView(Text("from the run ledger").font(.scaled(size: 12)).foregroundStyle(Theme.faint))) {
@@ -62,20 +62,20 @@ struct InsightsView: View {
                                     }
                                     Spacer(minLength: 8)
                                     Button(sg.tone == .fix ? "Open runs" : "Open Factory") { state.section = sg.tone == .fix ? .jobs : .factory }.buttonStyle(PrimerButtonStyle()).lineLimit(1).fixedSize()
-                                }.padding(.horizontal, 16).padding(.vertical, 12)
+                                }.padding(.horizontal, 16).padding(.vertical, 10)
                                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                             }
                         }
                     }
                 }
-            }.padding(24).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top).measuredWidth($width)
+            }.padding(20).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top).measuredWidth($width)
         }.onAppear { state.loadJobs() }
     }
 
     private func tone(_ t: InsightsSummary.Suggestion.Tone) -> String { switch t { case .save: "Save"; case .fix: "Fix"; case .learn: "Learn" } }
     private func color(_ t: InsightsSummary.Suggestion.Tone) -> Color { switch t { case .save: Theme.good; case .fix: Theme.warn; case .learn: Theme.accent } }
 
-    private func empty(_ t: String) -> some View { Text(t).font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(16) }
+    private func empty(_ t: String) -> some View { Text(t).font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).frame(maxWidth: .infinity, alignment: .leading).padding(13) }
 }
 
 /// Runs per week as columns of dots, with the failed ones drawn beneath in amber.

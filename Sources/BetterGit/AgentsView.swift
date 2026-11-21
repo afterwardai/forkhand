@@ -86,7 +86,7 @@ struct AgentsView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) { title; Spacer(minLength: 8); controls }
             VStack(alignment: .leading, spacing: 10) { title; controls }
-        }.padding(.horizontal, 16).padding(.vertical, 12)
+        }.padding(.horizontal, 16).padding(.vertical, 10)
     }
 
     private var title: some View {
@@ -109,7 +109,7 @@ struct AgentsView: View {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
                 }
             }
-            .padding(.horizontal, 10).frame(height: 30)
+            .padding(.horizontal, 10).frame(height: 27)
             .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
             Button { Task { await state.loadFleet() } } label: { Label("Rescan", systemImage: "arrow.clockwise") }
@@ -130,7 +130,7 @@ struct AgentsView: View {
             if !state.fleetPRDataOK { notice("GitHub's merged pull requests couldn't be loaded, so merge detection is limited to what git shows. A deleted remote branch is treated as merged.", Theme.warn) }
             if !overlaps.isEmpty { radar(overlaps) }
             table(rows, width: w)
-        }.padding(16)
+        }.padding(13)
     }
 
     private func summary(_ rows: [FleetRow]) -> some View {
@@ -150,7 +150,7 @@ struct AgentsView: View {
                         Text(verbatim: c.1).font(.scaled(size: 24, weight: .semibold).monospacedDigit()).foregroundStyle(c.2)
                         Text(verbatim: c.3).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).lineLimit(1)
                     }
-                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(13).frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(alignment: .leading) { if i > 0 { Rectangle().fill(Theme.line).frame(width: 1) } }
                 }
             }
@@ -169,7 +169,7 @@ struct AgentsView: View {
             Button("Review and remove…") { targets = removable.map(\.entry); showRemove = true }
                 .buttonStyle(PrimerButtonStyle(accent: true))
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.accent.opacity(0.35)))
     }
@@ -181,7 +181,7 @@ struct AgentsView: View {
             Spacer()
             Button("Clear records") { Task { await state.pruneMissingWorktrees() } }.buttonStyle(PrimerButtonStyle())
         }
-        .padding(12).background(Theme.warn.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        .padding(10).background(Theme.warn.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.warn.opacity(0.35)))
     }
 
@@ -190,7 +190,7 @@ struct AgentsView: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
             Text(text).font(.scaled(size: 12.5)).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
         .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color.opacity(0.35)))
     }
@@ -213,7 +213,7 @@ struct AgentsView: View {
                             .font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
                         Counter(n: o.worktrees.count)
                     }
-                    .padding(.horizontal, 16).frame(height: 38)
+                    .padding(.horizontal, 16).frame(height: 34)
                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                 }
                 if overlaps.count > 6 {
@@ -271,7 +271,7 @@ struct AgentsView: View {
             Color.clear.frame(width: 26)
         }
         .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
-        .padding(.horizontal, 16).frame(height: 34).background(Theme.panel)
+        .padding(.horizontal, 16).frame(height: 31).background(Theme.panel)
     }
 
     private func head(_ title: String, _ key: FleetSort) -> some View {
@@ -395,8 +395,8 @@ private struct RemoveSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: "trash").font(.title2).foregroundStyle(Theme.bad)
-                Text(verbatim: "Remove \(targets.count) worktree\(targets.count == 1 ? "" : "s")?").font(.title3.weight(.semibold))
+                Image(systemName: "trash").font(.scaled(size: 17)).foregroundStyle(Theme.bad)
+                Text(verbatim: "Remove \(targets.count) worktree\(targets.count == 1 ? "" : "s")?").font(.scaled(size: 15, weight: .semibold))
             }
             Text("Each one's work is already in the base branch through a merged pull request, and nothing in it is uncommitted. Only the worktree folders are deleted. Branches and commits stay in the repository.")
                 .font(.scaled(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
@@ -409,7 +409,7 @@ private struct RemoveSheet: View {
                             if let n = e.prLanded { Text(verbatim: "merged in " + Theme.prNumber(n)).font(.scaled(size: 12)).foregroundStyle(Theme.dim) }
                             else if e.isMerged { Text("in the base branch").font(.scaled(size: 12)).foregroundStyle(Theme.dim) }
                         }
-                        .padding(.horizontal, 12).frame(height: 32)
+                        .padding(.horizontal, 12).frame(height: 29)
                         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                     }
                 }
@@ -423,6 +423,6 @@ private struct RemoveSheet: View {
                     .buttonStyle(PrimerButtonStyle(danger: true))
             }
         }
-        .padding(20).frame(width: 520).background(Theme.panel)
+        .padding(16).frame(width: 520).background(Theme.panel)
     }
 }

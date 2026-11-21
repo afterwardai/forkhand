@@ -127,7 +127,7 @@ struct OwnerList: View {
                 if blocked > 0 { Circle().fill(Theme.bad).frame(width: 7, height: 7).help("\(blocked) blocked") }
                 Counter(n: count)
             }
-            .padding(.horizontal, 8).frame(height: 34)
+            .padding(.horizontal, 8).frame(height: 31)
             .actionRow(selected: isSelected)
             .contentShape(Rectangle())
         }
@@ -140,8 +140,8 @@ struct SnapScroll<Content: View>: View {
     var spacing: CGFloat = 2
     @ViewBuilder let content: Content
     var body: some View {
-        if Snapshot.active { VStack(spacing: spacing) { content }.frame(maxHeight: .infinity, alignment: .top).padding(.vertical, 6) }
-        else { ScrollView { LazyVStack(spacing: spacing) { content }.padding(.vertical, 6) } }
+        if Snapshot.active { VStack(spacing: spacing) { content }.frame(maxHeight: .infinity, alignment: .top).padding(.vertical, 5) }
+        else { ScrollView { LazyVStack(spacing: spacing) { content }.padding(.vertical, 5) } }
     }
 }
 
@@ -238,11 +238,11 @@ struct OwnerDetail: View {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
                 }
             }
-            .padding(.horizontal, 10).frame(height: 30)
+            .padding(.horizontal, 10).frame(height: 27)
             .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
+        .padding(.horizontal, 16).padding(.vertical, 11)
     }
 
     /// Asks the agent to read every PR in the current view that it hasn't read yet. Costs money, so it asks first.
@@ -281,7 +281,7 @@ struct OwnerDetail: View {
             if count(.ready) > 0 { Pill(text: "\(count(.ready)) ready", color: Theme.good) }
             if count(.draft) > 0 { Pill(text: "\(count(.draft)) draft", color: Theme.dim) }
         }
-        .padding(.horizontal, 16).frame(height: 44)
+        .padding(.horizontal, 16).frame(height: 40)
         .background(Theme.panel)
     }
 
@@ -337,7 +337,7 @@ struct OwnerDetail: View {
             Text("+\(s.entries.reduce(0) { $0 + $1.pr.additions })").foregroundStyle(Theme.success)
             Text("−\(s.entries.reduce(0) { $0 + $1.pr.deletions })").foregroundStyle(Theme.danger)
         }
-        .font(Theme.Font.mono.monospacedDigit()).padding(.horizontal, 16).frame(height: 34).frame(maxWidth: .infinity, alignment: .leading)
+        .font(Theme.Font.mono.monospacedDigit()).padding(.horizontal, 16).frame(height: 31).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card).overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
     }
 
@@ -366,7 +366,7 @@ struct OwnerDetail: View {
             Color.clear.frame(width: 60)
         }
         .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
-        .padding(.horizontal, 16).frame(height: 34)
+        .padding(.horizontal, 16).frame(height: 31)
         .background(Theme.panel)
     }
 
@@ -447,7 +447,7 @@ struct OwnerDetail: View {
             }
             actionsCell(pr)
         }
-        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 56)
+        .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 50)
         .background(isPicked ? Theme.accent.opacity(0.10) : .clear)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
         .contentShape(Rectangle())

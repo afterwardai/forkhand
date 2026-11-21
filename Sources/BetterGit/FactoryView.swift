@@ -53,11 +53,11 @@ struct FactoryView: View {
 
     private var tree: some View {
         SnapScroll(spacing: 1) {
-            group("tasks", FactoryConfig.files.filter { $0.hasPrefix("tasks/") } + state.customJobs.map(\.path))
+            group("tasks", FactoryConfig.files.filter { $0.hasPrefix("tasks/") } + state.customJobs.filter { !$0.isGlobal }.map(\.path))
             group("rules", FactoryConfig.files.filter { !$0.hasPrefix("tasks/") })
             Text("context").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 4).frame(maxWidth: .infinity, alignment: .leading)
             Button { state.section = .wiki } label: {
-                Label("wiki/ (generated)", systemImage: "books.vertical").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(.horizontal, 10).frame(height: 28).frame(maxWidth: .infinity, alignment: .leading)
+                Label("wiki/ (generated)", systemImage: "books.vertical").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(.horizontal, 10).frame(height: 25).frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(.plain).padding(.horizontal, 8).padding(.leading, 8)
         }.background(Theme.panel)
     }
@@ -71,7 +71,7 @@ struct FactoryView: View {
                         Image(systemName: "doc.text").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                         Text(f.split(separator: "/").last.map(String.init) ?? f).font(.scaled(size: 13, weight: f == path ? .semibold : .regular)).foregroundStyle(f == path ? Theme.text : Theme.dim)
                         if state.factoryFiles[f] == nil { Text("not created").font(.scaled(size: 11)).foregroundStyle(Theme.faint) }
-                    }.padding(.horizontal, 10).frame(height: 28).frame(maxWidth: .infinity, alignment: .leading).actionRow(selected: f == path).contentShape(Rectangle())
+                    }.padding(.horizontal, 10).frame(height: 25).frame(maxWidth: .infinity, alignment: .leading).actionRow(selected: f == path).contentShape(Rectangle())
                 }.buttonStyle(.plain).padding(.horizontal, 8).padding(.leading, 8)
             }
         }
@@ -80,13 +80,13 @@ struct FactoryView: View {
     private var editor: some View {
         VStack(spacing: 0) {
             HStack { Text(".factory/" + path).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.dim); if dirty { Circle().fill(Theme.warn).frame(width: 6, height: 6) }; Spacer() }
-                .padding(.horizontal, 16).frame(height: 36).background(Theme.panel)
+                .padding(.horizontal, 16).frame(height: 32).background(Theme.panel)
             Rectangle().fill(Theme.line).frame(height: 1)
-            TextEditor(text: $text).font(.scaled(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(12).background(Theme.inset)
+            TextEditor(text: $text).font(.scaled(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(10).background(Theme.inset)
             if !problems.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warn) }
-                }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.panel)
+                }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.panel)
             }
         }
     }
@@ -101,7 +101,7 @@ struct FactoryView: View {
                         row("Budget per run", String(format: "$%.2f", state.factory.perRunUSD))
                         row("Tries before it stops", "\(state.factory.maxTries)")
                         if !state.factoryHasBudgets { Text("No budgets.yml yet, so the app's own settings apply.").font(.scaled(size: 12)).foregroundStyle(Theme.faint) }
-                    }.padding(16)
+                    }.padding(13)
                 }
                 Box(title: "Gates the agent can't edit") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -109,7 +109,7 @@ struct FactoryView: View {
                             HStack(spacing: 8) { Circle().fill(Theme.good).frame(width: 6, height: 6); Text(g.name).font(.scaled(size: 12.5)); Spacer(); Text(g.note).font(.scaled(size: 12)).foregroundStyle(Theme.faint) }
                         }
                         Text("Read from the base branch, so a PR can't loosen its own rules.").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
-                    }.padding(16)
+                    }.padding(13)
                 }
                 Box(title: "History") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -118,9 +118,9 @@ struct FactoryView: View {
                             let p = l.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
                             if p.count >= 4 { (Text(p[0]).font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.accent) + Text("  \(p[1])  ").font(.scaled(size: 12.5)) + Text("\(p[2]) · \(p[3])").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)) }
                         }
-                    }.padding(16)
+                    }.padding(13)
                 }
-            }.padding(16)
+            }.padding(13)
         }.background(Theme.bg)
     }
 

@@ -34,7 +34,7 @@ struct ChatMessages: View {
                 HStack {
                     Spacer(minLength: 40)
                     Text(verbatim: m.text).font(Theme.Font.body).textSelection(.enabled)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
                 }
                 // What you can do with a message you sent: the same four things, always in the same place.
@@ -171,7 +171,7 @@ struct ChatView: View {
                         Label(showTranscript ? "Hide conversation" : "Show conversation · \(thread.messages.count)", systemImage: showTranscript ? "chevron.down" : "chevron.up").font(Theme.Font.caption)
                     }.buttonStyle(.plain).foregroundStyle(Theme.mutedForeground)
                     Spacer()
-                }.padding(.horizontal, 14).frame(height: 26)
+                }.padding(.horizontal, 14).frame(height: 23)
             } else if thread.messages.isEmpty && busy == nil && draft.isEmpty {
                 FlowLayout(spacing: 6) {
                     ForEach(suggestions, id: \.self) { s in
@@ -192,7 +192,7 @@ struct ChatView: View {
     }
 
     private func transcript(_ thread: ChatThread, busy: String?) -> some View {
-        let content = ChatMessages(key: key, subject: subject, pr: pr, runID: runID).padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        let content = ChatMessages(key: key, subject: subject, pr: pr, runID: runID).padding(12).frame(maxWidth: .infinity, alignment: .leading)
         return Group {
             if Snapshot.active { content.frame(maxHeight: maxTranscript, alignment: .top).clipped() }
             else {
@@ -264,7 +264,7 @@ struct ChatView: View {
                             Text(c.id).font(Theme.Font.mono).foregroundStyle(Theme.info).frame(width: 64, alignment: .leading)
                             Text(c.help).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                             Spacer()
-                        }.padding(.horizontal, 12).frame(height: 28).contentShape(Rectangle())
+                        }.padding(.horizontal, 12).frame(height: 25).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
                 ForEach(files, id: \.self) { f in
@@ -273,7 +273,7 @@ struct ChatView: View {
                             Image(systemName: "doc").font(.scaled(size: 10)).foregroundStyle(Theme.faint)
                             Text(verbatim: f).font(Theme.Font.mono).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.head)
                             Spacer()
-                        }.padding(.horizontal, 12).frame(height: 26).contentShape(Rectangle())
+                        }.padding(.horizontal, 12).frame(height: 23).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
             }
@@ -310,7 +310,7 @@ struct ChatView: View {
                     if !draft.isEmpty { draft = ""; return .handled }
                     return .ignored
                 }
-                .padding(.horizontal, 10).padding(.vertical, 7)
+                .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(focused ? Theme.ring : Theme.input))
             if busy || running {

@@ -18,7 +18,7 @@ struct ExternalBar: View {
             if let tool { Button("Open again") { state.open(run, in: tool) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)) }
             Button("Mark done") { state.finishExternal(run.id) }.buttonStyle(PrimerButtonStyle(size: .sm))
         }
-        .padding(.horizontal, 14).padding(.vertical, 9)
+        .padding(.horizontal, 14).padding(.vertical, 7)
         .background(Theme.agent.opacity(0.08))
         .overlay(alignment: .top) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
     }
@@ -110,7 +110,7 @@ struct RunSessionPane: View {
                     }
                 }
             }
-            .padding(18).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(15).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: run.id) { if !Snapshot.active { await state.detectHarnesses(); if run.writes, state.worktreeInfo[run.id] == nil { await state.refreshWorktree(run) } } }
     }

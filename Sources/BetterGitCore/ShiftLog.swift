@@ -75,6 +75,7 @@ public enum NextJobs {
         }
         let newest = prs.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
         let mine = newest.filter { WorkBoard.isAuthor($0, me: me) }
+        for p in mine where p.mergeable == .conflicting { add(.resolveConflicts, p, "Resolve merge conflicts on #\(p.number)", "It no longer merges into \(p.base)") }
         for p in mine where p.checks == .failing { add(.fixCI, p, "Fix CI on #\(p.number)", "Its checks are failing") }
         for p in mine {
             let n = unresolved[p.number] ?? 0

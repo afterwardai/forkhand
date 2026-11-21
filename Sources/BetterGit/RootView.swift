@@ -41,7 +41,7 @@ struct RootView: View {
         .background(WindowConfigurator())
         .ignoresSafeArea(.container, edges: .top)      // the custom top bar sits where the title bar was
         .tint(Theme.accentEmphasis)
-        .id(state.textScale)
+        .id("\(state.textScale) \(state.theme.rawValue)")
         .alert("New branch", isPresented: $state.showNewBranch) {
             TextField("Branch name", text: $state.newBranchName)
             Button("Create") { Task { await state.createBranch(state.newBranchName) } }
@@ -108,7 +108,7 @@ struct SidebarView: View {
         }
         VStack(spacing: 0) {
             jumpField.padding(.horizontal, 10).padding(.top, 10)
-            filterField.padding(.horizontal, 10).padding(.vertical, 8)
+            filterField.padding(.horizontal, 10).padding(.vertical, 6)
             SnapScroll(spacing: 1) {
                 ForEach(Section.top) { navRow($0) }
                 repositoryHeader
@@ -161,7 +161,7 @@ struct SidebarView: View {
                     .buttonStyle(.plain).foregroundStyle(Theme.faint)
             }
         }
-        .padding(.horizontal, 10).frame(height: 30)
+        .padding(.horizontal, 10).frame(height: 27)
         .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
     }
@@ -177,7 +177,7 @@ struct SidebarView: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(Theme.lineMuted).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8)
+        Rectangle().fill(Theme.lineMuted).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 6)
     }
 
     private func navRow(_ s: Section) -> some View {
@@ -192,7 +192,7 @@ struct SidebarView: View {
                 Spacer(minLength: 0)
                 if n > 0 { NavBadge(n: n, tone: s == .mission || s == .inbox ? .warn : s == .jobs ? .agent : .neutral) }
             }
-            .padding(.horizontal, 8).frame(height: 32)
+            .padding(.horizontal, 8).frame(height: 29)
             .actionRow(selected: selected)
             .contentShape(Rectangle())
         }
@@ -208,7 +208,7 @@ struct SidebarView: View {
                 Spacer()
                 Counter(n: count)
             }
-            .padding(.horizontal, 14).frame(height: 30).contentShape(Rectangle())
+            .padding(.horizontal, 14).frame(height: 27).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 
@@ -225,7 +225,7 @@ struct SidebarView: View {
                 Spacer()
                 Text(verbatim: String(count)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint)
             }
-            .padding(.horizontal, 8).frame(height: 28).actionRow().contentShape(Rectangle())
+            .padding(.horizontal, 8).frame(height: 25).actionRow().contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.horizontal, 8).padding(.leading, 6)
     }
 
@@ -243,7 +243,7 @@ struct SidebarView: View {
                     .font(.scaled(size: 11).monospacedDigit()).foregroundStyle(Theme.dim)
             }
         }
-        .padding(.horizontal, 8).frame(height: 28).actionRow()
+        .padding(.horizontal, 8).frame(height: 25).actionRow()
         .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .onTapGesture { Task { await state.jump(to: b) } }
@@ -258,7 +258,7 @@ struct SidebarView: View {
                 .foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8).frame(height: 28).actionRow()
+        .padding(.horizontal, 8).frame(height: 25).actionRow()
         .padding(.horizontal, 8).padding(.leading, 18)
         .contentShape(Rectangle())
         .onTapGesture { Task { await state.jump(to: b) } }

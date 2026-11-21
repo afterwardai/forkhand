@@ -59,7 +59,7 @@ struct BoardSetupSheet: View {
                 Text("Each task's title, brief, the agent's questions, your answers and a one-line result go to your team's board on Vercel, under the name below. Diffs, code and reports are not sent, and secrets are removed from the text first. Everyone on the Vercel team can read the channel unless you close it there.")
                     .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
             Toggle("Share this repository's tasks", isOn: $enabled).toggleStyle(.switch)
             Group {
                 row("Channel") { TextField("factory", text: $channel).textFieldStyle(.roundedBorder).frame(maxWidth: 240) }

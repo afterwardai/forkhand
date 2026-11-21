@@ -19,9 +19,9 @@ struct FeedbackCard: View {
                 people(fb)
                 threads(fb)
             } else if let e = state.feedbackError[pr.number] {
-                Text(verbatim: e).font(Theme.Font.caption).foregroundStyle(Theme.warning).padding(14)
+                Text(verbatim: e).font(Theme.Font.caption).foregroundStyle(Theme.warning).padding(12)
             } else if busy {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the reviews…").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground) }.padding(14)
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the reviews…").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground) }.padding(12)
             }
         }
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
@@ -38,7 +38,7 @@ struct FeedbackCard: View {
             HStack(spacing: 10) { titleBlock(fb); Spacer(minLength: 8); resolveButton(fb, running: running) }
             VStack(alignment: .leading, spacing: 8) { titleBlock(fb); resolveButton(fb, running: running) }
         }
-        .padding(14)
+        .padding(12)
         .overlay(alignment: .bottom) { if fb != nil, open > 0 || !(fb?.reviewers.isEmpty ?? true) { Rectangle().fill(Theme.lineMuted).frame(height: 1) } }
     }
 
@@ -85,7 +85,7 @@ struct FeedbackCard: View {
                         if !r.body.isEmpty { Text(verbatim: r.body).font(Theme.Font.body).foregroundStyle(Theme.foreground).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
                     }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .padding(.horizontal, 14).padding(.vertical, 8)
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
             }
         }
@@ -112,7 +112,7 @@ struct FeedbackCard: View {
                         Button(showResolved ? "Hide \(fb.resolved.count) resolved" : "Show \(fb.resolved.count) resolved") { withAnimation(.snappy(duration: 0.18)) { showResolved.toggle() } }
                             .buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.info)
                     }
-                }.padding(.horizontal, 14).padding(.vertical, 10)
+                }.padding(.horizontal, 14).padding(.vertical, 8)
             }
             ForEach(shown) { t in thread(t) }
             if !fb.conversation.isEmpty && showResolved {
@@ -120,7 +120,7 @@ struct FeedbackCard: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(verbatim: "@\(c.author) on the conversation").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
                         Text(verbatim: c.body).font(Theme.Font.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    }.padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(alignment: .top) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
                 }
             }
@@ -153,7 +153,7 @@ struct FeedbackCard: View {
                 }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.info)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).opacity(t.isResolved ? 0.65 : 1)
+        .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).opacity(t.isResolved ? 0.65 : 1)
         .overlay(alignment: .top) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
     }
 

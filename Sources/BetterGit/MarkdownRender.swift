@@ -73,7 +73,7 @@ struct MarkdownView: View {
 
     private func cell(_ s: String, head: Bool) -> some View {
         inline(s).font(.scaled(size: 12.5, weight: head ? .semibold : .regular)).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
             .background(head ? Theme.card : Color.clear)
             .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: head ? 0 : 1) }
     }
@@ -139,10 +139,18 @@ private struct MermaidWeb: NSViewRepresentable {
     /// The diagram's source goes in as text content, escaped, so nothing in a pull request description can run as script in the page.
     static func page(_ source: String) -> String {
         let esc = source.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+        let p = Theme.palette
+        // Mermaid's own names for the parts of a diagram, filled from the theme in use.
+        let vars = "{ darkMode: \(Theme.current.isDark), background: '\(p.inset.css)', primaryColor: '\(p.secondary.css)', primaryTextColor: '\(p.foreground.css)', primaryBorderColor: '\(p.borderStrong.css)', "
+            + "lineColor: '\(p.muted.css)', secondaryColor: '\(p.card.css)', tertiaryColor: '\(p.background.css)', textColor: '\(p.foreground.css)', mainBkg: '\(p.secondary.css)', nodeBorder: '\(p.borderStrong.css)', "
+            + "clusterBkg: '\(p.background.css)', clusterBorder: '\(p.borderStrong.css)', edgeLabelBackground: '\(p.inset.css)', actorBkg: '\(p.secondary.css)', actorBorder: '\(p.borderStrong.css)', "
+            + "actorTextColor: '\(p.foreground.css)', signalColor: '\(p.muted.css)', signalTextColor: '\(p.foreground.css)', labelBoxBkgColor: '\(p.secondary.css)', labelBoxBorderColor: '\(p.borderStrong.css)', "
+            + "labelTextColor: '\(p.foreground.css)', noteBkgColor: '\(p.card.css)', noteTextColor: '\(p.foreground.css)', noteBorderColor: '\(p.borderStrong.css)', activationBkgColor: '\(p.card.css)', "
+            + "sequenceNumberColor: '\(p.background.css)', fontSize: '13px' }"
         return """
         <!doctype html><html><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
-        <style>html,body{margin:0;background:transparent;overflow:hidden}body{padding:14px;font:13px -apple-system,system-ui,sans-serif;color:#e1e4e8}
+        <style>html,body{margin:0;background:transparent;overflow:hidden}body{padding:14px;font:13px -apple-system,system-ui,sans-serif;color:\(p.foreground.css)}
         #d{display:flex;justify-content:center}#d svg{max-width:100%;height:auto}</style></head>
         <body><pre id="src" hidden>\(esc)</pre><div id="d"></div>
         <script>
@@ -155,11 +163,7 @@ private struct MermaidWeb: NSViewRepresentable {
           if (!window.mermaid) { tell({error: 'Mermaid could not be loaded. Check the network.'}); return; }
           try {
             mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', fontFamily: '-apple-system, system-ui, sans-serif',
-              themeVariables: { darkMode: true, background: '#1f2428', primaryColor: '#2f363d', primaryTextColor: '#e1e4e8', primaryBorderColor: '#444d56',
-                lineColor: '#959da5', secondaryColor: '#2b3036', tertiaryColor: '#24292e', textColor: '#e1e4e8', mainBkg: '#2f363d', nodeBorder: '#444d56',
-                clusterBkg: '#24292e', clusterBorder: '#444d56', edgeLabelBackground: '#1f2428', actorBkg: '#2f363d', actorBorder: '#444d56', actorTextColor: '#e1e4e8',
-                signalColor: '#959da5', signalTextColor: '#e1e4e8', labelBoxBkgColor: '#2f363d', labelBoxBorderColor: '#444d56', labelTextColor: '#e1e4e8',
-                noteBkgColor: '#39414a', noteTextColor: '#e1e4e8', noteBorderColor: '#444d56', activationBkgColor: '#39414a', sequenceNumberColor: '#24292e', fontSize: '13px' } });
+              themeVariables: \(vars) });
             var out = await mermaid.render('g', document.getElementById('src').textContent);
             document.getElementById('d').innerHTML = out.svg;
             requestAnimationFrame(function(){ tell({height: Math.ceil(document.body.scrollHeight)}); });

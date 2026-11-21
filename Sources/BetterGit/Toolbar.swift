@@ -77,7 +77,7 @@ struct FilterList<Item: Identifiable, Row: View, Footer: View>: View {
                         .buttonStyle(.plain).foregroundStyle(Theme.faint)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, 10).padding(.vertical, 6)
             Divider().overlay(Theme.line)
             Group {
                 if Snapshot.active {
@@ -87,7 +87,7 @@ struct FilterList<Item: Identifiable, Row: View, Footer: View>: View {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(shown) { row($0) }
                             if shown.isEmpty {
-                                Text(empty).foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(24)
+                                Text(empty).foregroundStyle(Theme.dim).frame(maxWidth: .infinity).padding(20)
                             }
                         }
                     }
@@ -118,13 +118,13 @@ struct PickerRow<Trailing: View>: View {
                 Image(systemName: icon).foregroundStyle(selected ? Theme.good : Theme.dim).frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).fontWeight(selected ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
-                    if let subtitle { Text(subtitle).font(.caption).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle) }
+                    if let subtitle { Text(subtitle).font(.scaled(size: 11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle) }
                 }
                 Spacer(minLength: 4)
                 trailing
-                if selected { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(Theme.good) }
+                if selected { Image(systemName: "checkmark").font(.scaled(size: 11, weight: .bold)).foregroundStyle(Theme.good) }
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 10).padding(.vertical, 5)
             .background(hover ? Theme.accent.opacity(0.18) : .clear)
             .contentShape(Rectangle())
         }
@@ -170,10 +170,10 @@ struct WorktreePicker: View {
                 dismiss(); Task { await state.open(URL(fileURLWithPath: w.path)) }
             } trailing: {
                 if w.isMain { Pill(text: "main", color: Theme.accent) }
-                if w.isLocked { Image(systemName: "lock.fill").font(.caption).foregroundStyle(Theme.dim) }
+                if w.isLocked { Image(systemName: "lock.fill").font(.scaled(size: 11)).foregroundStyle(Theme.dim) }
             }
         }, footer: {
-            Text("\(state.worktrees.count) worktrees").font(.caption).foregroundStyle(Theme.dim).frame(maxWidth: .infinity)
+            Text("\(state.worktrees.count) worktrees").font(.scaled(size: 11)).foregroundStyle(Theme.dim).frame(maxWidth: .infinity)
         })
     }
 }
@@ -197,7 +197,7 @@ struct BranchPicker: View {
                 dismiss(); Task { await state.checkout(b) }
             } trailing: {
                 if let pr = state.pullRequests.first(where: { $0.head == b.name }) {
-                    Text(verbatim: Theme.prNumber(pr.number)).font(.caption.monospacedDigit()).foregroundStyle(statusColor(pr))
+                    Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 11).monospacedDigit()).foregroundStyle(statusColor(pr))
                 }
             }
         }, footer: {
@@ -260,11 +260,11 @@ struct FailureSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(Theme.warn)
-                Text(failure.title).font(.title3.weight(.semibold))
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 17)).foregroundStyle(Theme.warn)
+                Text(failure.title).font(.scaled(size: 15, weight: .semibold))
             }
             if let advice = failure.advice { adviceBox(advice) }
-            Text("Details").font(.caption.weight(.medium)).foregroundStyle(Theme.dim)
+            Text("Details").font(.scaled(size: 11, weight: .medium)).foregroundStyle(Theme.dim)
             ScrollView {
                 Text(failure.message).font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
@@ -282,7 +282,7 @@ struct FailureSheet: View {
                 Button("OK", action: dismiss).buttonStyle(PrimerButtonStyle(accent: true)).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20).frame(width: 520)
+        .padding(16).frame(width: 520)
         .background(Theme.panel)
     }
 
@@ -290,7 +290,7 @@ struct FailureSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "lightbulb.fill").foregroundStyle(Theme.accent)
-                Text(a.summary).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(a.summary).font(.scaled(size: 12)).fixedSize(horizontal: false, vertical: true)
             }
             if !a.commands.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
@@ -305,7 +305,7 @@ struct FailureSheet: View {
                 }.buttonStyle(PrimerButtonStyle())
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.accent.opacity(0.35)))
     }

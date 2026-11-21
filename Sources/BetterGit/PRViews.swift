@@ -73,7 +73,7 @@ struct StackCard: View {
                     Text("+\(stack.additions)").foregroundStyle(Theme.good)
                     Text("−\(stack.deletions)").foregroundStyle(Theme.bad)
                 }
-                .font(.caption.monospacedDigit())
+                .font(.scaled(size: 11).monospacedDigit())
                 .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
             }
             ForEach(Array(ordered.enumerated()), id: \.element.id) { i, e in
@@ -124,7 +124,7 @@ struct StackRow: View {
                     }
                 }
             VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: pr.title).font(.callout.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(verbatim: pr.title).font(.scaled(size: 12, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                 HStack(spacing: 8) {
                     Text(verbatim: Theme.prNumber(pr.number)).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.dim)
                     BranchRef(name: pr.head)
@@ -142,7 +142,7 @@ struct StackRow: View {
             HStack(spacing: 4) {
                 Text("+\(pr.additions)").foregroundStyle(Theme.good)
                 Text("−\(pr.deletions)").foregroundStyle(Theme.bad)
-            }.font(.caption.monospacedDigit())
+            }.font(.scaled(size: 11).monospacedDigit())
         }
         .padding(.trailing, 14)
         .contentShape(Rectangle())
@@ -282,11 +282,11 @@ struct Scroller<Content: View>: View {
     var body: some View {
         if Snapshot.active {
             VStack(spacing: spacing) { content }
-                .padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(13).frame(maxWidth: 820).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             ScrollView {
                 LazyVStack(spacing: spacing) { content }
-                    .padding(16).frame(maxWidth: 820).frame(maxWidth: .infinity)
+                    .padding(13).frame(maxWidth: 820).frame(maxWidth: .infinity)
             }
         }
     }

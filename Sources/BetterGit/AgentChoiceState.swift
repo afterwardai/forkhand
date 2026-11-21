@@ -110,7 +110,7 @@ struct AgentPicker: View {
                     Button("Cancel") { showKey = false }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
                     Button("Save") { saveKey() }.buttonStyle(PrimerButtonStyle(accent: true)).disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-            }.padding(14)
+            }.padding(12)
         }
     }
 

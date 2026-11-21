@@ -192,14 +192,30 @@ extension AppState {
     /// Leaves the refusals as they are: the person will do those steps themselves.
     func dismissDenials(_ id: String) { updateRun(id) { $0.denials = [] } }
 
-    func saveJob(_ t: JobTemplate) {
-        saveFactoryFile(t.path, JobTemplates.serialize(t))
-        toast(.success, "Job saved", "\(t.name) is in .factory/tasks/\(t.id).yml")
+    /// Saves a job where it says it lives: in this repository's `.factory/tasks/`, or on this Mac for every repository. `movedFrom` is
+    /// where it was before an edit changed that, so the old file doesn't linger.
+    func saveJob(_ t: JobTemplate, wasGlobal: Bool? = nil) {
+        let text = JobTemplates.serialize(t)
+        if t.isGlobal {
+            let dir = JobTemplates.globalDirectory()
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                try text.write(to: dir.appendingPathComponent("\(t.id).yml"), atomically: true, encoding: .utf8)
+            } catch { toast(.error, "Couldn't save the job", error.localizedDescription); return }
+            if wasGlobal == false, let root = factoryRoot { try? FileManager.default.removeItem(at: root.appendingPathComponent(t.path)) }
+            loadFactory()
+            toast(.success, "Job saved", "\(t.name) is kept on this Mac, for every repository.")
+        } else {
+            if wasGlobal == true { try? FileManager.default.removeItem(at: JobTemplates.globalDirectory().appendingPathComponent("\(t.id).yml")) }
+            saveFactoryFile(t.path, text)
+            toast(.success, "Job saved", "\(t.name) is in .factory/tasks/\(t.id).yml")
+        }
     }
 
     func deleteJob(_ id: String) {
-        guard let root = factoryRoot else { return }
-        try? FileManager.default.removeItem(at: root.appendingPathComponent("tasks/\(id).yml"))
+        let global = customJobs.first { $0.id == id }?.isGlobal ?? false
+        if global { try? FileManager.default.removeItem(at: JobTemplates.globalDirectory().appendingPathComponent("\(id).yml")) }
+        else if let root = factoryRoot { try? FileManager.default.removeItem(at: root.appendingPathComponent("tasks/\(id).yml")) }
         loadFactory()
         toast(.success, "Job deleted")
     }

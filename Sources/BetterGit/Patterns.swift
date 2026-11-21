@@ -175,7 +175,7 @@ struct IconTabs<T: Hashable>: View {
                         Text(verbatim: it.title).font(.scaled(size: 15, weight: .medium))
                     }
                     .foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
-                    .padding(.horizontal, 12).frame(height: 44)
+                    .padding(.horizontal, 12).frame(height: 40)
                     .overlay(alignment: .bottom) { if on { Rectangle().fill(Theme.foreground).frame(height: 2) } }
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain)

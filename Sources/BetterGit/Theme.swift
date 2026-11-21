@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import BetterGitCore
 
 extension Color {
     init(hex: UInt32, opacity: Double = 1) {
@@ -9,46 +10,58 @@ extension Color {
                   blue: Double(hex & 0xFF) / 255,
                   opacity: opacity)
     }
+    init(_ c: RGBA) { self.init(hex: c.hex, opacity: c.alpha) }
 }
 
-/// GitHub Dark Classic (design-system/tokens.json), the palette of primer/github-vscode-theme-dark-classic. The window is the editor grey,
-/// the sidebar and wells a step darker, cards and menus a step lighter, and lines are darker than what they divide. Blue is selection and links,
-/// green is the button to press, orange is only ever an agent (`agent`), and each stream of work has a lane colour.
-/// Change a value in tokens.json first, then here.
+/// The app's colours, from one of GitHub's themes (`AppTheme`, generated in BetterGitCore/Palette.swift). Blue is selection and links, the
+/// theme's primary button colour is the button to press, orange is only ever an agent (`agent`), and each stream of work has a lane colour.
 enum Theme {
+    /// The colours in use. Set once at launch from the saved theme, and again when the theme is changed in Settings; every colour below
+    /// reads from it, so a change reaches the whole app on the next redraw.
+    nonisolated(unsafe) static var palette: Palette = current.palette
+    nonisolated(unsafe) static var current: AppTheme = AppTheme(rawValue: UserDefaults.standard.string(forKey: "appTheme") ?? "") ?? .standard {
+        didSet { palette = current.palette }
+    }
+
     // surfaces: window, panel, raised, selected
-    static let background = Color(hex: 0x24292E)
-    static let card = Color(hex: 0x2B3036)
-    static let popover = Color(hex: 0x2F363D)
-    static let secondary = Color(hex: 0x2F363D)
-    static let muted = Color(hex: 0x2F363D)
-    static let accentFill = Color(hex: 0x39414A)          // `accent` in tokens.json: hover and selected rows
-    static let inset = Color(hex: 0x1F2428)               // wells: editors and code
-    static let sidebar = Color(hex: 0x1F2428)
+    static var background: Color { Color(palette.background) }
+    static var card: Color { Color(palette.card) }
+    static var popover: Color { Color(palette.popover) }
+    static var secondary: Color { Color(palette.secondary) }
+    static var secondaryHover: Color { Color(palette.secondaryHover) }
+    static var muted: Color { Color(palette.secondary) }
+    static var accentFill: Color { Color(palette.hover) }            // hover and selected rows
+    static var inset: Color { Color(palette.inset) }                 // wells: editors and code
+    static var sidebar: Color { Color(palette.sidebar) }
     // text
-    static let foreground = Color(hex: 0xE1E4E8)
-    static let mutedForeground = Color(hex: 0x959DA5)
-    static let faint = Color(hex: 0x7D858E)               // tertiary text; not in tokens.json
-    // lines: a card is told apart by its tone, so its outline is the faintest of these
-    static let border = Color(hex: 0x1B1F23)
-    static let borderMuted = Color(hex: 0x1F2428)
-    static let borderStrong = Color(hex: 0x444D56)
-    static let input = Color(hex: 0x444D56)
-    static let ring = Color(hex: 0x2188FF, opacity: 0.55)
+    static var foreground: Color { Color(palette.foreground) }
+    static var mutedForeground: Color { Color(palette.muted) }
+    static var faint: Color { Color(palette.faint) }
+    // lines
+    static var border: Color { Color(palette.border) }
+    static var borderMuted: Color { Color(palette.borderMuted) }
+    static var borderStrong: Color { Color(palette.borderStrong) }
+    static var input: Color { Color(palette.border) }
+    static var ring: Color { Color(palette.accent).opacity(0.55) }
     // roles
-    static let primary = Color(hex: 0x0366D6)
-    static let primaryForeground = Color.white
-    static let info = Color(hex: 0x79B8FF)
-    static let agent = Color(hex: 0xF9826C)
-    static let agentForeground = Color(hex: 0x24292E)
-    static let destructive = Color(hex: 0xD73A49)
+    static var primary: Color { Color(palette.accentEmphasis) }
+    static var primaryForeground: Color { Color(palette.onEmphasis) }
+    static var info: Color { Color(palette.accent) }
+    static var agent: Color { Color(palette.agent) }
+    static var agentForeground: Color { Color(palette.onEmphasis) }
+    static var destructive: Color { Color(palette.dangerEmphasis) }
+    // the button you are meant to press
+    static var cta: Color { Color(palette.cta) }
+    static var ctaHover: Color { Color(palette.ctaHover) }
+    static var ctaPressed: Color { Color(palette.ctaPressed) }
+    static var ctaText: Color { Color(palette.ctaText) }
     // status
-    static let success = Color(hex: 0x34D058)
-    static let warning = Color(hex: 0xF9C513)
-    static let danger = Color(hex: 0xEA4A5A)
-    static let done = Color(hex: 0xB392F0)
+    static var success: Color { Color(palette.success) }
+    static var warning: Color { Color(palette.warning) }
+    static var danger: Color { Color(palette.danger) }
+    static var done: Color { Color(palette.done) }
     /// One hue per stream of work. The same key (a stack's root, a worktree, a lane's name) always gets the same hue.
-    static let lanes: [Color] = [Color(hex: 0x79B8FF), Color(hex: 0xF692CE), Color(hex: 0xB392F0), Color(hex: 0xFFAB70), Color(hex: 0xFFEA7F), Color(hex: 0x85E89D)]
+    static var lanes: [Color] { palette.lanes.map { Color($0) } }
     static func lane(_ key: String) -> Color { lanes[Int(hue(key) * 360) % lanes.count] }
     static func lane(_ n: Int) -> Color { lanes[abs(n) % lanes.count] }
 
@@ -79,23 +92,25 @@ enum Theme {
         static let control = md, row = md, chip = sm, card = lg
     }
     /// Control heights.
-    enum Control { static let xs: CGFloat = 22, sm: CGFloat = 26, md: CGFloat = 30, lg: CGFloat = 36 }
+    enum Control { static let xs: CGFloat = 20, sm: CGFloat = 24, md: CGFloat = 27, lg: CGFloat = 32 }
     /// Type scale.
     /// How big all text is. 1 is the design size; the Settings page changes it, and the whole window redraws.
+    static let defaultTextScale = 0.96, minTextScale = 0.8, maxTextScale = 1.5
     nonisolated(unsafe) static var textScale: Double = {
-        let v = UserDefaults.standard.double(forKey: "textScale"); return v == 0 ? 1.08 : min(max(v, 0.9), 1.4)
+        let v = UserDefaults.standard.double(forKey: "textScale"); return v == 0 ? defaultTextScale : min(max(v, minTextScale), maxTextScale)
     }()
 
+    /// Computed, not stored, so a change of text size reaches every one of them at once.
     enum Font {
-        static let display = SwiftUI.Font.scaled(size: 28, weight: .semibold).monospacedDigit()
-        static let title = SwiftUI.Font.scaled(size: 20, weight: .semibold)
-        static let headline = SwiftUI.Font.scaled(size: 14, weight: .semibold)
-        static let body = SwiftUI.Font.scaled(size: 13)
-        static let bodyStrong = SwiftUI.Font.scaled(size: 13, weight: .medium)
-        static let caption = SwiftUI.Font.scaled(size: 12)
-        static let micro = SwiftUI.Font.scaled(size: 11.5, weight: .medium)
-        static let mono = SwiftUI.Font.scaled(size: 12, design: .monospaced)
-        static let group = SwiftUI.Font.scaled(size: 11, weight: .medium, design: .monospaced)
+        static var display: SwiftUI.Font { SwiftUI.Font.scaled(size: 28, weight: .semibold).monospacedDigit() }
+        static var title: SwiftUI.Font { SwiftUI.Font.scaled(size: 20, weight: .semibold) }
+        static var headline: SwiftUI.Font { SwiftUI.Font.scaled(size: 14, weight: .semibold) }
+        static var body: SwiftUI.Font { SwiftUI.Font.scaled(size: 13) }
+        static var bodyStrong: SwiftUI.Font { SwiftUI.Font.scaled(size: 13, weight: .medium) }
+        static var caption: SwiftUI.Font { SwiftUI.Font.scaled(size: 12) }
+        static var micro: SwiftUI.Font { SwiftUI.Font.scaled(size: 11.5, weight: .medium) }
+        static var mono: SwiftUI.Font { SwiftUI.Font.scaled(size: 12, design: .monospaced) }
+        static var group: SwiftUI.Font { SwiftUI.Font.scaled(size: 11, weight: .medium, design: .monospaced) }
     }
 
     /// Deterministic hue. (`hashValue` is re-seeded every launch, which made avatars change colour.)
@@ -229,7 +244,7 @@ struct KPITile<Extra: View>: View {
             if let note { Text(note).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1) }
             extra
         }
-        .padding(16).frame(maxWidth: .infinity, minHeight: 112, maxHeight: .infinity, alignment: .topLeading)
+        .padding(13).frame(maxWidth: .infinity, minHeight: 101, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
     }
 }
@@ -343,7 +358,7 @@ struct DiffStat: View {
         return HStack(spacing: 1.5) {
             ForEach(0..<5, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(i < green ? Theme.good : (i < green + red ? Theme.bad : Color(hex: 0x6A737D, opacity: 0.4)))
+                    .fill(i < green ? Theme.good : (i < green + red ? Theme.bad : Theme.faint.opacity(0.4)))
                     .frame(width: 8, height: 8)
             }
         }
@@ -426,12 +441,12 @@ private struct FButtonBody: View {
 
     private func colors(pressed: Bool) -> (Color, Color, Color) {
         switch variant {
-        // GitHub's own: the button you are meant to press is green.
-        case .default: (pressed ? Color(hex: 0x165C26) : hover ? Color(hex: 0x22863A) : Color(hex: 0x176F2C), Color(hex: 0xDCFFE4), Color.clear)
-        case .destructive: (pressed ? Color(hex: 0xB31D28) : hover ? Color(hex: 0xF97583) : Theme.destructive, .white, Color.clear)
+        // GitHub's own: the button you are meant to press takes the theme's primary button colours (green, or blue for the colourblind themes).
+        case .default: (pressed ? Theme.ctaPressed : hover ? Theme.ctaHover : Theme.cta, Theme.ctaText, Color.clear)
+        case .destructive: (Theme.destructive.opacity(pressed ? 0.8 : hover ? 0.9 : 1), Theme.primaryForeground, Color.clear)
         // An agent's action is tinted, not solid: orange marks whose it is without shouting over what you can press.
         case .agent: (Theme.agent.opacity(pressed ? 0.26 : hover ? 0.22 : 0.15), Theme.agent, Color.clear)
-        case .secondary: (pressed ? Theme.accentFill.opacity(0.8) : hover ? Color(hex: 0x444D56) : Theme.accentFill, Theme.foreground, Color.clear)
+        case .secondary: (pressed ? Theme.secondaryHover.opacity(0.85) : hover ? Theme.secondaryHover : Theme.secondary, Theme.foreground, Theme.border.opacity(0.6))
         case .outline: (pressed || hover ? Theme.accentFill : .clear, Theme.foreground, Theme.input)
         case .ghost: (pressed || hover ? Theme.accentFill : .clear, Theme.foreground, .clear)
         case .link: (.clear, Theme.info, .clear)
@@ -517,7 +532,7 @@ struct UnderlineTabs<T: Hashable>: View {
                         if let n = item.count { Counter(n: n) }
                     }
                     .font(.scaled(size: 13))
-                    .padding(.horizontal, 10).padding(.vertical, 9)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
                     .overlay(alignment: .bottom) {
                         if selected { Rectangle().fill(Theme.tab).frame(height: 1.5) }
                     }

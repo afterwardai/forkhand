@@ -48,13 +48,14 @@ struct JobBar: View {
                 scanChip(ready)
                 ForEach(state.jobChoices(pullRequest: true).filter { c in
                     if case .builtin(.fixCI) = c { return pr.checks == .failing }       // only offered when there is something to fix
+                    if case .builtin(.resolveConflicts) = c { return pr.mergeable == .conflicting }
                     if case .builtin(.resolveFeedback) = c { return state.feedbackSummaries[pr.number]?.hasOpen ?? (pr.review == .changesRequested) }
                     return true
                 }) { c in chip(c, ready) }
             }
             if !ready { Text("Add an API key in Settings to run agents.").font(Theme.Font.caption).foregroundStyle(Theme.warning) }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.card)
+        .padding(.horizontal, 14).padding(.vertical, 8).background(Theme.card)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
@@ -152,7 +153,7 @@ struct JobEditorSheet: View {
         .confirmationDialog("Delete this job?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete job", role: .destructive) { if let id = originalID { state.deleteJob(id) }; draft = nil; originalID = nil }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Its file in .factory/tasks/ is removed. Past runs are kept.") }
+        } message: { Text("Its file is removed. Past runs are kept.") }
     }
 
     // MARK: list
@@ -162,7 +163,7 @@ struct JobEditorSheet: View {
             SnapScroll(spacing: 1) {
                 GroupLabel(text: "Your jobs")
                 if state.customJobs.isEmpty { Text("None yet.").font(Theme.Font.caption).foregroundStyle(Theme.faint).padding(.horizontal, 16).padding(.bottom, 4) }
-                ForEach(state.customJobs) { t in row(t.name, t.icon, selected: originalID == t.id) { edit(t) } }
+                ForEach(state.customJobs) { t in row(t.name + (t.isGlobal ? "  ·  global" : ""), t.icon, selected: originalID == t.id) { edit(t) } }
                 GroupLabel(text: "Built in")
                 ForEach(JobKind.listed) { k in row(k.title, k.icon, selected: viewing == k) { draft = nil; originalID = nil; viewing = k } }
             }
@@ -184,7 +185,7 @@ struct JobEditorSheet: View {
                 Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.mutedForeground).frame(width: 16)
                 Text(title).font(Theme.Font.body).foregroundStyle(selected ? Theme.foreground : Theme.mutedForeground).lineLimit(1)
                 Spacer(minLength: 0)
-            }.padding(.horizontal, 10).frame(height: 30).actionRow(selected: selected).contentShape(Rectangle())
+            }.padding(.horizontal, 10).frame(height: 27).actionRow(selected: selected).contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.horizontal, 8)
     }
 
@@ -197,7 +198,7 @@ struct JobEditorSheet: View {
             VStack(spacing: 8) {
                 Image(systemName: "slider.horizontal.3").font(.scaled(size: 26)).foregroundStyle(Theme.faint)
                 Text("Pick a job to edit, or create a new one").font(Theme.Font.bodyStrong)
-                Text("Start from a template such as a security audit or release notes, or write your own instructions. Jobs are saved in .factory/tasks/ in this repository.")
+                Text("Start from a template such as a security audit or release notes, or write your own instructions. Keep a job in this repository, where the team shares it, or globally on this Mac for every repository.")
                     .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).multilineTextAlignment(.center).frame(maxWidth: 380)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -215,7 +216,7 @@ struct JobEditorSheet: View {
                 Text("This one writes a structured report, so it has no editable instructions. Start a new job from a template instead.").font(Theme.Font.caption).foregroundStyle(Theme.faint)
             }
             Spacer()
-        }.padding(24)
+        }.padding(20)
     }
 
     private var form: some View {
@@ -226,6 +227,12 @@ struct JobEditorSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     field("Name") { TextField("Security audit", text: binding.name).textFieldStyle(.roundedBorder) }
+                    field("Kept in") {
+                        SegmentedTabs(items: [(false, "This repository"), (true, "Global, on this Mac")], selection: binding.isGlobal)
+                        Text(t.isGlobal ? "Offered in every repository you open. It is a file on this Mac and never shows up as a change in git."
+                                        : "Saved as .factory/tasks/\(t.id.isEmpty ? "name" : t.id).yml, so it shows up as a change to commit and the team gets it too.")
+                            .font(Theme.Font.caption).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                    }
                     field("Applies to") {
                         SegmentedTabs(items: [(JobTemplate.Scope.pullRequest, "Pull request"), (.repository, "Whole repository")], selection: binding.scope)
                         Text(t.scope == .pullRequest ? "The agent is given the PR's title, description, commits, linked issue and diff." : "The agent explores the repository on its own.")
@@ -258,7 +265,7 @@ struct JobEditorSheet: View {
                         TextField("Default (\(String(format: "$%.2f", state.factory.perRunUSD)))", text: $budgetText).textFieldStyle(.roundedBorder).frame(width: 160)
                             .onChange(of: budgetText) { _, v in draft?.budget = Double(v.trimmingCharacters(in: .whitespaces)) }
                     }
-                }.padding(24)
+                }.padding(20)
             }
             Rectangle().fill(Theme.line).frame(height: 1)
             HStack(spacing: 10) {
@@ -295,7 +302,9 @@ struct JobEditorSheet: View {
         guard var t = draft else { return }
         if originalID == nil { t.id = unique(JobTemplates.slug(t.name)) }
         t.name = t.name.trimmingCharacters(in: .whitespaces)
-        state.saveJob(t)
+        // If the job was moved between the repository and this Mac, its old file is removed.
+        let before = originalID.flatMap { id in state.customJobs.first { $0.id == id } }?.isGlobal
+        state.saveJob(t, wasGlobal: before == t.isGlobal ? nil : before)
         draft = t; originalID = t.id
     }
 }

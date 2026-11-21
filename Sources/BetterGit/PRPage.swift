@@ -46,7 +46,7 @@ struct PRPage: View {
             Group {
                 switch tab {
                 case .overview: overview(detail)
-                case .commits: PageScroll { VStack(alignment: .leading, spacing: 16) { CommitsCard(pr: pr); if (state.prCommits[pr.number] ?? []).isEmpty { note(state.prCommitsLoading.contains(pr.number) ? "Reading the commits…" : "No commits were found.") } }.padding(24).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
+                case .commits: PageScroll { VStack(alignment: .leading, spacing: 16) { CommitsCard(pr: pr); if (state.prCommits[pr.number] ?? []).isEmpty { note(state.prCommitsLoading.contains(pr.number) ? "Reading the commits…" : "No commits were found.") } }.padding(20).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
                 case .checks: checks(detail)
                 case .files: ReviewSplit(pr: pr, selected: $chosenPath, listDefault: 280)
                 case .runs: runs
@@ -99,7 +99,7 @@ struct PRPage: View {
             : pr.review == .changesRequested ? ("Changes requested", Theme.danger, "plusminus")
             : ("Open", Theme.success, "arrow.triangle.pull")
         return Label(text, systemImage: icon).font(.scaled(size: 12.5, weight: .semibold)).foregroundStyle(pr.isDraft ? Theme.foreground : .white)
-            .padding(.horizontal, 10).frame(height: 26).background(pr.isDraft ? Theme.accentFill : color.opacity(0.85), in: Capsule())
+            .padding(.horizontal, 10).frame(height: 23).background(pr.isDraft ? Theme.accentFill : color.opacity(0.85), in: Capsule())
     }
 
     private func branch(_ name: String) -> some View {
@@ -143,7 +143,7 @@ struct PRPage: View {
             } second: {
                 side(item)
             }
-            .padding(24)
+            .padding(20)
         }
         .measuredWidth($width)
     }
@@ -186,7 +186,7 @@ struct PRPage: View {
                     Text(sub).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
-            }.padding(14)
+            }.padding(12)
             Rectangle().fill(Theme.lineMuted).frame(height: 1)
             HStack(spacing: 0) {
                 meter("Checks", checks.0, checks.1, checks.2) { tab = .checks }
@@ -210,7 +210,7 @@ struct PRPage: View {
                 }
                 ThinBar(value: fill, tone: color, height: 5)
             }
-            .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(action == nil)
     }
 
@@ -220,7 +220,7 @@ struct PRPage: View {
                 if let body = d?.body.trimmingCharacters(in: .whitespacesAndNewlines), !body.isEmpty { MarkdownView(text: body) }
                 else if d == nil { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the pull request…").foregroundStyle(Theme.mutedForeground) }.font(Theme.Font.body) }
                 else { Text("No description.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground) }
-            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -257,7 +257,7 @@ struct PRPage: View {
             Text(title).font(Theme.Font.micro).foregroundStyle(Theme.faint)
             content()
         }
-        .padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 13).frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .top) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
     }
 
@@ -280,7 +280,7 @@ struct PRPage: View {
                     }
                 }
                 PRDetailPane(pr: pr, drawerID: viewID, only: .checks)
-            }.padding(24).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(20).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -314,7 +314,7 @@ struct ViewsButton: View {
                     Text("No views yet").font(Theme.Font.bodyStrong)
                     Text("Open a pull request or a run and it is kept here. Hold ⌘ while you click to add it without leaving the page you are on.")
                         .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-                }.padding(14)
+                }.padding(12)
             } else {
                 ScrollView {
                     VStack(spacing: 0) {
@@ -359,7 +359,7 @@ struct ViewsButton: View {
                 Spacer(minLength: 4)
                 Text("Open").font(Theme.Font.caption).foregroundStyle(Theme.info)
             }
-            .padding(.leading, 12).padding(.trailing, 12).frame(height: 30).contentShape(Rectangle())
+            .padding(.leading, 12).padding(.trailing, 12).frame(height: 27).contentShape(Rectangle())
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
         }.buttonStyle(.plain).help("Open this pull request and add it to Views")
     }

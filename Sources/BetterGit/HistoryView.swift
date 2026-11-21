@@ -152,7 +152,7 @@ extension HistoryView {
             }.menuStyle(.borderlessButton).fixedSize()
             Spacer()
             Text("\(state.rows.count) commits").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
-        }.padding(.horizontal, 14).frame(height: 32).background(Theme.panel)
+        }.padding(.horizontal, 14).frame(height: 29).background(Theme.panel)
     }
 
     @ViewBuilder func commitMenu(_ c: Commit) -> some View {
@@ -204,8 +204,8 @@ struct ColumnHeader: View {
                 Text("When").frame(width: 34, alignment: .trailing)
             }.padding(.trailing, 14)
         }
-        .font(.caption.weight(.medium)).foregroundStyle(Theme.faint)
-        .frame(height: 28)
+        .font(.scaled(size: 11, weight: .medium)).foregroundStyle(Theme.faint)
+        .frame(height: 25)
     }
 }
 
@@ -236,13 +236,13 @@ struct CommitRow: View {
                         Text(c.shortHash).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.faint)
                             .frame(width: 58, alignment: .leading)
                     }
-                    Text(shortAge(c.date)).font(.caption.monospacedDigit()).foregroundStyle(Theme.faint)
+                    Text(shortAge(c.date)).font(.scaled(size: 11).monospacedDigit()).foregroundStyle(Theme.faint)
                         .frame(width: 34, alignment: .trailing)
                 }
                 .padding(.trailing, 14)
             }
         }
-        .font(.callout)
+        .font(.scaled(size: 12))
         .frame(height: GraphStyle.rowHeight)
         .contentShape(Rectangle())
     }
@@ -271,7 +271,7 @@ struct WIPRow: View {
                 }
             }
         }
-        .font(.callout).frame(height: GraphStyle.rowHeight).contentShape(Rectangle())
+        .font(.scaled(size: 12)).frame(height: GraphStyle.rowHeight).contentShape(Rectangle())
     }
 }
 
@@ -302,7 +302,7 @@ struct RefGutter: View {
         if all.isEmpty { Color.clear } else {
             HStack(spacing: 4) {
                 Spacer(minLength: 0)
-                if all.count > 1 { Text("+\(all.count - 1)").font(.caption2.weight(.medium)).foregroundStyle(Theme.dim) }
+                if all.count > 1 { Text("+\(all.count - 1)").font(.scaled(size: 10, weight: .medium)).foregroundStyle(Theme.dim) }
                 let c = all[0]
                 HStack(spacing: 4) {
                     Image(systemName: c.kind == .tag ? "tag.fill" : (c.current ? "checkmark" : "arrow.triangle.branch"))

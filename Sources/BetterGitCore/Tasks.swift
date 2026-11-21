@@ -183,7 +183,7 @@ public enum JobQuestion {
 
 public extension JobKind {
     /// Jobs whose answer is prose or code, so a question at the end of it can be read. Reports and scans answer in a fixed shape and can't ask.
-    var canAsk: Bool { [.implement, .fixCI, .resolveFeedback, .custom, .writeDescription].contains(self) }
+    var canAsk: Bool { [.implement, .fixCI, .resolveFeedback, .resolveConflicts, .custom, .writeDescription].contains(self) }
 }
 
 public extension JobPrompts.Prompt {

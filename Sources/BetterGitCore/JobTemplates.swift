@@ -12,6 +12,9 @@ public struct JobTemplate: Identifiable, Equatable, Sendable {
     public var instructions: String
     public var canEdit: Bool            // may change files, in its own worktree; nothing is pushed
     public var budget: Double?          // dollars per run; nil uses the factory's default
+    /// Where its file is kept. A repository job is in `.factory/tasks/`, versioned and shared with the team. A global job is in this Mac's
+    /// Application Support, offered in every repository and never part of any of them. Not written in the file: the folder says which.
+    public var isGlobal = false
 
     public init(id: String = "", name: String, icon: String = "sparkles", summary: String = "", scope: Scope = .pullRequest,
                 instructions: String, canEdit: Bool = false, budget: Double? = nil) {
@@ -43,6 +46,28 @@ public enum JobChoice: Identifiable, Sendable {
 }
 
 public enum JobTemplates {
+    /// Where global jobs are kept on this Mac.
+    public static func globalDirectory(base: URL? = nil) -> URL {
+        (base ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!).appendingPathComponent("BetterGit/tasks", isDirectory: true)
+    }
+
+    /// Reads every job file in a folder. Files that aren't a job are skipped.
+    public static func load(from dir: URL, global: Bool) -> [JobTemplate] {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted().filter { $0.hasSuffix(".yml") }
+        return names.compactMap { name in
+            guard let text = try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8), var t = parse(id: String(name.dropLast(4)), text: text) else { return nil }
+            t.isGlobal = global
+            return t
+        }
+    }
+
+    /// The jobs on offer: the repository's, then the global ones. A repository job with the same id as a global one replaces it here,
+    /// so a team's version of a job wins over your own.
+    public static func merge(repository: [JobTemplate], global: [JobTemplate]) -> [JobTemplate] {
+        let taken = Set(repository.map(\.id))
+        return repository + global.filter { !taken.contains($0.id) }
+    }
+
     public static func slug(_ name: String) -> String {
         let s = name.lowercased().map { $0.isLetter || $0.isNumber ? String($0) : "-" }.joined()
         let parts = s.split(separator: "-").map(String.init)

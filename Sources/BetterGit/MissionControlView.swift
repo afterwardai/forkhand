@@ -34,7 +34,7 @@ struct MissionControlView: View {
                     budgetSection(since)
                 }
             }
-            .padding(28).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
+            .padding(22).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
             .measuredWidth($width)
         }
         .onAppear { state.loadJobs() }
@@ -91,13 +91,14 @@ struct MissionControlView: View {
                 let gates = item.pr.map { state.gateHits($0.number) } ?? []
                 needRow(tag: tag(item, tier), tagColor: color(item.kind), title: item.title,
                         detail: gates.first.map { "\($0.name): \($0.note). " + item.detail } ?? item.detail,
-                        action: item.kind == .ciFailing && item.pr != nil ? "Fix with agent" : "Open", pr: item.pr?.number) {
-                    if item.kind == .ciFailing, let pr = item.pr { state.runJob(.fixCI, pr: pr); state.section = .jobs } else if let pr = item.pr { state.openPR(pr.number) } else { state.section = .inbox }
+                        action: (item.kind == .ciFailing || item.kind == .conflicts) && item.pr != nil ? "Fix with agent" : "Open", pr: item.pr?.number) {
+                    if item.kind == .ciFailing, let pr = item.pr { state.runJob(.fixCI, pr: pr); state.section = .jobs }
+                    else if item.kind == .conflicts, let pr = item.pr { state.runJob(.resolveConflicts, pr: pr); state.section = .jobs } else if let pr = item.pr { state.openPR(pr.number) } else { state.section = .inbox }
                 }
             }
             if items.count > 6 {
                 Button("\(items.count - 6) more in Review") { state.section = .inbox }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accent)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
             }
         }
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
@@ -124,7 +125,7 @@ struct MissionControlView: View {
             Spacer(minLength: 8)
             Button(action, action: perform).buttonStyle(PrimerButtonStyle(variant: action == "Fix with agent" ? .agent : .outline, size: .sm)).lineLimit(1).fixedSize()
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 14).padding(.vertical, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
     }
 
@@ -199,7 +200,7 @@ struct MissionControlView: View {
                     Button("Stop") { state.stopRun(r.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
                 }
             }
-            .padding(12).frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+            .padding(10).frame(maxWidth: .infinity, minHeight: 115, alignment: .topLeading)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
             .overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.card, topTrailingRadius: Theme.Radius.card).fill(Theme.agent).frame(height: 2) }
             .contentShape(Rectangle())
@@ -234,7 +235,7 @@ struct MissionControlView: View {
                 Spacer(minLength: 2)
             }
         }
-        .padding(12).frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+        .padding(10).frame(maxWidth: .infinity, minHeight: 115, alignment: .topLeading)
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 
@@ -246,7 +247,7 @@ struct MissionControlView: View {
         case .reviewPR: Theme.lane(2)
         case .visualizePR: Theme.lane(1)
         case .fixCI: Theme.lane(3)
-        case .resolveFeedback: Theme.lane(4)
+        case .resolveFeedback, .resolveConflicts: Theme.lane(4)
         case .implement, .writeDescription, .improveArchitecture, .wiki: Theme.lane(5)
         case .custom: custom == AppState.chatTemplateID ? Theme.lane(5) : Theme.lane(custom ?? "custom")
         }
@@ -297,7 +298,7 @@ struct MissionControlView: View {
                     key("Posted to GitHub") { Circle().fill(Theme.text).frame(width: 6, height: 6) }
                 }.padding(.top, 2)
             }
-            .padding(.horizontal, 14).padding(.vertical, 12)
+            .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
         }
     }
@@ -338,7 +339,7 @@ struct MissionControlView: View {
                 Button("All runs") { state.section = .jobs }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
             }
             if done.isEmpty {
-                Text("Nothing has finished today. Start a job from a free slot above, or with Run a job.").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).padding(.vertical, 12)
+                Text("Nothing has finished today. Start a job from a free slot above, or with Run a job.").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).padding(.vertical, 10)
             }
             ForEach(done.prefix(8)) { r in
                 Button { state.selectedJobID = r.id; state.section = .jobs } label: {
@@ -354,7 +355,7 @@ struct MissionControlView: View {
                         else if let p = r.posts.last { PostChip(post: p, pr: r.prNumber) }
                         Text(verbatim: r.costUSD.map { String(format: "$%.2f", $0) } ?? "–").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 46, alignment: .trailing)
                     }
-                    .padding(.vertical, 9).contentShape(Rectangle())
+                    .padding(.vertical, 7).contentShape(Rectangle())
                     .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
                 }.buttonStyle(.plain)
             }

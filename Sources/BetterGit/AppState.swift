@@ -160,6 +160,15 @@ final class AppState {
     var textScale: Double = Theme.textScale {
         didSet { Theme.textScale = textScale; UserDefaults.standard.set(textScale, forKey: "textScale") }
     }
+    /// The colours of the whole app: one of GitHub's themes. Changing it redraws the window.
+    var theme: AppTheme = Theme.current {
+        didSet { Theme.current = theme; UserDefaults.standard.set(theme.rawValue, forKey: "appTheme") }
+    }
+    /// ⌘+ and ⌘−: one step bigger or smaller. 0 goes back to the default size.
+    func zoom(_ step: Int) {
+        let next = step == 0 ? Theme.defaultTextScale : textScale + Double(step) * 0.06
+        textScale = min(max((next * 100).rounded() / 100, Theme.minTextScale), Theme.maxTextScale)
+    }
     /// The pull request most recently opened in the drawer, which the shortcut reopens when the drawer is empty.
     var lastOpenedPR: Int?
 
@@ -665,7 +674,7 @@ final class AppState {
         guard let root = factoryRoot, !Snapshot.active else { return }
         var files: [String: String] = [:]
         for f in FactoryConfig.files { if let t = try? String(contentsOf: root.appendingPathComponent(f), encoding: .utf8) { files[f] = t } }
-        // Any other task file is a job someone wrote.
+        // Any other task file is a job someone wrote. Global jobs, kept on this Mac, are offered alongside the repository's own.
         var jobs: [JobTemplate] = []
         let taskDir = root.appendingPathComponent("tasks")
         for name in ((try? FileManager.default.contentsOfDirectory(atPath: taskDir.path)) ?? []).sorted() where name.hasSuffix(".yml") {
@@ -674,7 +683,7 @@ final class AppState {
             files[rel] = text
             if let t = JobTemplates.parse(id: String(name.dropLast(4)), text: text) { jobs.append(t) }
         }
-        customJobs = jobs
+        customJobs = JobTemplates.merge(repository: jobs, global: JobTemplates.load(from: JobTemplates.globalDirectory(), global: true))
         factoryFiles = files
         factoryHasBudgets = files["budgets.yml"] != nil
         var cfg = files["budgets.yml"].map { FactoryConfig.parseBudgets($0).0 } ?? FactoryConfig()
@@ -879,6 +888,27 @@ final class AppState {
                     let made = await JobWorktree.result(at: wt.path, base: base)
                     updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials; $0.finishedAt = .now }
                     agentSpend += r.cost ?? 0
+                case .resolveConflicts:
+                    guard let pr else { throw AgentScanError.failed("Choose a pull request to resolve.") }
+                    let (wt, base, _) = try await worktreeForRun(id, name: "conflicts-\(pr.number)-\(id.prefix(6))", pr: pr.number)
+                    updateRun(id) { $0.branch = wt.branch; $0.worktree = wt.path.path; $0.base = base; $0.pushTo = pr.head }
+                    // The merge itself is done here, so the agent is never given permission to merge: it only edits the files that stopped it.
+                    emit(JobEvent(kind: .tool, lane: nil, title: "Merge", text: "\(pr.base) into \(pr.head)"))
+                    switch try await JobWorktree.startMerge(at: wt.path, base: pr.base) {
+                    case .upToDate:
+                        updateRun(id) { $0.status = .done; $0.output = "The branch already has everything on `\(pr.base)`, so there is nothing to merge. If GitHub still shows a conflict, fetch and look again: it may be out of date."; $0.finishedAt = .now }
+                    case .clean:
+                        let made = await JobWorktree.result(at: wt.path, base: base)
+                        updateRun(id) { $0.status = .done; $0.output = Self.writeSummary("`\(pr.base)` merged into the branch with no conflicts, so no agent was needed.", wt.branch, made.commits, made.stat, pr.head); $0.costUSD = 0; $0.finishedAt = .now }
+                    case .conflicts(let files):
+                        emit(JobEvent(kind: .toolResult, lane: nil, title: "Result", text: "Conflicts in \(files.count) file\(files.count == 1 ? "" : "s"):\n" + files.joined(separator: "\n")))
+                        let r = try await JobRunner.run(JobPrompts.resolveConflicts(ctx, files: files, runID: "r-" + String(id.prefix(6))).with(note).answered(qa).asking(), kind: kind, repo: repo.url, provider: provider, budgetUSD: budget, cwd: wt.path, write: true, grants: grants, onEvent: emit)
+                        let left = await JobWorktree.unmerged(at: wt.path)
+                        let made = await JobWorktree.result(at: wt.path, base: base)
+                        let note = left.isEmpty ? "" : "\n\n**Still conflicted:** " + left.map { "`\($0)`" }.joined(separator: ", ") + ". The merge is not committed."
+                        updateRun(id) { $0.status = .done; $0.output = Self.writeSummary(r.text + note, wt.branch, made.commits, made.stat, pr.head); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials; $0.finishedAt = .now }
+                        agentSpend += r.cost ?? 0
+                    }
                 case .fixCI:
                     guard let pr else { throw AgentScanError.failed("Choose a pull request to fix.") }
                     var det = prDetails[pr.number]

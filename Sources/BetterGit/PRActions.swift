@@ -52,6 +52,11 @@ struct PRActionsBar: View {
                 }
             } else {
                 FlowLayout(spacing: 8) {
+                    if pr.mergeable == .conflicting {
+                        Button { if let id = state.runJob(.resolveConflicts, pr: pr) { state.openRun(id) } } label: { Label("Resolve conflicts with an agent", systemImage: "arrow.triangle.merge") }
+                            .buttonStyle(PrimerButtonStyle(variant: .agent)).disabled(!state.scanProvider.ready)
+                            .help("Merges \(pr.base) into this branch in a worktree and has an agent resolve what conflicts. Nothing is pushed until you push it.")
+                    }
                     if pr.isDraft {
                         Button { state.perform(.ready, on: pr) } label: { Label("Ready for review", systemImage: "eye") }.buttonStyle(PrimerButtonStyle(accent: true))
                     } else {
@@ -83,7 +88,7 @@ struct PRActionsBar: View {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text(busy).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground) }
             }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
         .sheet(item: $compose) { c in PRComposeSheet(pr: pr, kind: c) }
         .confirmationDialog(confirmMerge.map { "\($0.title): \(Theme.prNumber(pr.number)) into \(pr.base)?" } ?? "", isPresented: Binding(get: { confirmMerge != nil }, set: { if !$0 { confirmMerge = nil } }), titleVisibility: .visible) {
@@ -145,7 +150,7 @@ struct PRComposeSheet: View {
                 Button(title) { send() }.buttonStyle(PrimerButtonStyle(accent: kind != .changes, danger: kind == .changes)).disabled(!action.valid)
                     .keyboardShortcut(.return, modifiers: .command)
             }
-        }.padding(18).frame(width: 520)
+        }.padding(15).frame(width: 520)
     }
 
     private func send() {

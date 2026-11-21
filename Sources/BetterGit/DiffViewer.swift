@@ -5,25 +5,26 @@ import BetterGitCore
 // MARK: Palette (GitHub dark diff + syntax colours)
 
 enum DiffPalette {
-    static let addRow = Color(hex: 0x28A745, opacity: 0.16)
-    static let addGutter = Color(hex: 0x34D058, opacity: 0.26)
-    static let addWord = Color(hex: 0x34D058, opacity: 0.38)
-    static let delRow = Color(hex: 0xD73A49, opacity: 0.17)
-    static let delGutter = Color(hex: 0xEA4A5A, opacity: 0.28)
-    static let delWord = Color(hex: 0xEA4A5A, opacity: 0.40)
-    static let hunk = Color(hex: 0x2188FF, opacity: 0.12)
-    static let gutterText = Color(hex: 0x6A737D)
+    static var addRow: Color { Color(Theme.palette.addRow) }
+    static var addGutter: Color { Color(Theme.palette.addGutter) }
+    static var addWord: Color { Color(Theme.palette.addWord) }
+    static var delRow: Color { Color(Theme.palette.delRow) }
+    static var delGutter: Color { Color(Theme.palette.delGutter) }
+    static var delWord: Color { Color(Theme.palette.delWord) }
+    static var hunk: Color { Color(Theme.palette.hunk).opacity(0.35) }
+    static var gutterText: Color { Theme.faint }
 
     static func syntax(_ k: SyntaxKind) -> Color {
+        let p = Theme.palette
         switch k {
-        case .keyword: Color(hex: 0xF97583)
-        case .string: Color(hex: 0x9ECBFF)
-        case .number: Color(hex: 0x79B8FF)
-        case .comment: Color(hex: 0x6A737D)
-        case .key: Color(hex: 0x79B8FF)
-        case .type: Color(hex: 0xFFAB70)
-        case .function: Color(hex: 0xB392F0)
-        case .heading: Color(hex: 0x79B8FF)
+        case .keyword: return Color(p.synKeyword)
+        case .string: return Color(p.synString)
+        case .number: return Color(p.synConstant)
+        case .comment: return Color(p.synComment)
+        case .key: return Color(p.synConstant)
+        case .type: return Color(p.synVariable)
+        case .function: return Color(p.synEntity)
+        case .heading: return Color(p.synConstant)
         }
     }
 }
@@ -196,7 +197,7 @@ struct DiffViewer: View {
             }
         }
         .font(.scaled(size: 12).monospacedDigit())
-        .padding(.horizontal, 12).frame(height: 38)
+        .padding(.horizontal, 12).frame(height: 34)
         .background(Theme.panel)
     }
 
@@ -249,7 +250,7 @@ struct DiffViewer: View {
     @ViewBuilder private func footer(_ doc: DiffDocument) -> some View {
         if doc.truncated > 0 {
             Text(verbatim: "\(doc.truncated) more changed lines not shown. Open the file in your editor to see everything.")
-                .font(.scaled(size: 12)).foregroundStyle(Theme.dim).padding(12)
+                .font(.scaled(size: 12)).foregroundStyle(Theme.dim).padding(10)
         }
     }
 }
@@ -271,7 +272,7 @@ private struct DiffRowView: View {
                 Spacer(minLength: 0)
             }
             .font(.scaled(size: 12, design: .monospaced))
-            .padding(.leading, selector == nil ? DiffMetrics.gutter * 2 + 8 : 8).frame(minWidth: minWidth, minHeight: 28, alignment: .leading)
+            .padding(.leading, selector == nil ? DiffMetrics.gutter * 2 + 8 : 8).frame(minWidth: minWidth, minHeight: 25, alignment: .leading)
             .background(DiffPalette.hunk)
         case .note:
             Text(verbatim: String(row.text.characters)).font(.scaled(size: 11, design: .monospaced).italic())

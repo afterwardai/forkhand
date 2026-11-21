@@ -45,6 +45,6 @@ struct PullRequestsView: View {
             Text("\(state.stacks.filter(\.isStacked).count) stacks").foregroundStyle(Theme.mutedForeground)
             Text("\(overlaps) overlap").foregroundStyle(overlaps > 0 ? Theme.warning : Theme.mutedForeground)
         }
-        .font(Theme.Font.body).padding(.horizontal, 16).frame(height: 46).background(Theme.card)
+        .font(Theme.Font.body).padding(.horizontal, 16).frame(height: 41).background(Theme.card)
     }
 }

@@ -56,7 +56,7 @@ struct PullPreviewView: View {
                 Text("Checking…").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             }
         }
-        .padding(.horizontal, 14).frame(height: 44)
+        .padding(.horizontal, 14).frame(height: 40)
     }
 
     // MARK: content
@@ -82,7 +82,7 @@ struct PullPreviewView: View {
                     summary(p)
                 }
             }
-            .padding(14)
+            .padding(12)
             if p.totalCommits > 0 { commitList(p) }
         } else if state.pullPreviewLoaded && !state.pullPreviewChecking {
             VStack(spacing: 8) {
@@ -90,10 +90,10 @@ struct PullPreviewView: View {
                 Text("This branch isn't linked to a remote branch").font(.scaled(size: 13, weight: .semibold))
                 Text("Push it first to publish it. After that you can pull its new commits here.")
                     .font(.scaled(size: 12)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
-            }.frame(maxWidth: .infinity).padding(24)
+            }.frame(maxWidth: .infinity).padding(20)
         } else {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking for new commits…").foregroundStyle(Theme.dim) }
-                .font(.scaled(size: 13)).frame(maxWidth: .infinity).padding(28)
+                .font(.scaled(size: 13)).frame(maxWidth: .infinity).padding(22)
         }
     }
 
@@ -104,7 +104,7 @@ struct PullPreviewView: View {
                 Text("You're up to date").font(.scaled(size: 13, weight: .semibold))
                 Text(verbatim: "Nothing new on \(p.upstream).").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
             }
-        }.padding(.vertical, 6)
+        }.padding(.vertical, 5)
     }
 
     private func summary(_ p: PullPreview) -> some View {
@@ -126,7 +126,7 @@ struct PullPreviewView: View {
                 ForEach(p.commits, id: \.hash) { c in row(c) }
                 if p.hiddenCommits > 0 {
                     Text(verbatim: "and \(p.hiddenCommits) more older commits")
-                        .font(.scaled(size: 12)).foregroundStyle(Theme.dim).padding(12)
+                        .font(.scaled(size: 12)).foregroundStyle(Theme.dim).padding(10)
                 }
             }
             .frame(height: min(CGFloat(p.commits.count) * 49 + (p.hiddenCommits > 0 ? 52 : 12), 300))
@@ -184,6 +184,6 @@ struct PullPreviewView: View {
             }
             .buttonStyle(PrimerButtonStyle(primary: true)).disabled(!canPull).keyboardShortcut(.defaultAction)
         }
-        .padding(12)
+        .padding(10)
     }
 }

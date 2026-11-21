@@ -20,7 +20,7 @@ struct ReadinessView: View {
                 else {
                     Text(state.readinessScanning ? "Reading the repository…" : "Press Rescan to score this repository.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(.top, 20)
                 }
-            }.padding(24).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top).measuredWidth($width)
+            }.padding(20).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top).measuredWidth($width)
         }
         .task(id: state.repo?.url.path ?? "") { if state.readiness == nil, !Snapshot.active { state.scanReadiness() } }
     }
@@ -38,11 +38,11 @@ struct ReadinessView: View {
         } second: {
             VStack(spacing: 16) {
                 Box(title: "Level over time", icon: "chart.xyaxis.line", trailing: AnyView(Text("each scan").font(.scaled(size: 12)).foregroundStyle(Theme.faint))) {
-                    LevelChart(points: state.readinessHistory).frame(height: 150).padding(16)
+                    LevelChart(points: state.readinessHistory).frame(height: 150).padding(13)
                 }
                 Box(title: "To reach level \(min(5, r.level + 1))", icon: "flag") {
                     let steps = r.nextSteps(4)
-                    if steps.isEmpty { Text("Every check passes.").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).padding(16).frame(maxWidth: .infinity, alignment: .leading) }
+                    if steps.isEmpty { Text("Every check passes.").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).padding(13).frame(maxWidth: .infinity, alignment: .leading) }
                     VStack(spacing: 0) {
                         ForEach(Array(steps.enumerated()), id: \.offset) { _, st in
                             HStack(spacing: 10) {
@@ -54,7 +54,7 @@ struct ReadinessView: View {
                                 Spacer(minLength: 8)
                                 Button("Create task") { state.runJob(.implement, pr: nil, task: "Make this repository more ready for agents: \(st.check.lowercased()) (\(st.category.lowercased())). Add only what is missing."); state.section = .jobs }
                                     .buttonStyle(PrimerButtonStyle()).lineLimit(1).fixedSize().disabled(!state.scanProvider.ready)
-                            }.padding(.horizontal, 16).padding(.vertical, 8)
+                            }.padding(.horizontal, 16).padding(.vertical, 6)
                         }
                     }
                 }
@@ -71,7 +71,7 @@ struct ReadinessView: View {
                 }
             }
             Text("Level \(c.level)").font(.scaled(size: 12)).foregroundStyle(c.level <= 2 ? Theme.warn : Theme.faint).frame(width: 58, alignment: .trailing)
-        }.padding(.horizontal, 16).padding(.vertical, 7)
+        }.padding(.horizontal, 16).padding(.vertical, 6)
         .help(c.checks.map { ($0.passed ? "✓ " : "✗ ") + $0.title }.joined(separator: "\n"))
     }
 }
