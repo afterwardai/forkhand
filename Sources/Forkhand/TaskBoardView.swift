@@ -17,6 +17,7 @@ struct TaskCard: View {
                     if task.runIDs.count > 1 { Text("attempt \(task.runIDs.count)").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
                 }
                 Text(verbatim: task.title).font(.scaled(size: 12.5, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
+                GoalTag(task: task)
                 if let q = task.question, task.state == .blocked {
                     Text(verbatim: q).font(Theme.Font.caption).foregroundStyle(Theme.warning).lineLimit(3).multilineTextAlignment(.leading)
                 } else if !waiting.isEmpty {
@@ -258,6 +259,19 @@ struct TaskThreadList: View {
         switch n.kind {
         case .brief: "\(n.author) asked"; case .started: "Agent"; case .question: "Agent asks"; case .answer: "You answered"
         case .result: "Result"; case .failed: "Failed"; case .followUp: "Follow-up"; case .suspended: "Suspended"
+        }
+    }
+}
+
+/// Which goal a task is a step of, on its card. Choosing it shows the board for that goal.
+struct GoalTag: View {
+    @Environment(AppState.self) private var state
+    let task: FactoryTask
+    var body: some View {
+        if let id = task.goalID, let g = state.goals.first(where: { $0.id == id }), state.focusedGoalID != id {
+            Button { withAnimation(.snappy(duration: 0.18)) { state.focusedGoalID = id } } label: {
+                Label((task.step.map { "Step \($0) · " } ?? "") + g.title, systemImage: "target").font(Theme.Font.caption).foregroundStyle(Theme.agent).lineLimit(1)
+            }.buttonStyle(.plain).help("Show only this goal on the board")
         }
     }
 }

@@ -66,6 +66,7 @@ public struct LaneGroup: Identifiable, Sendable, Hashable {
     public let items: [WorkItem]
     /// Long lists of things nobody is acting on start folded.
     public let folded: Bool
+    public init(id: String, title: String, items: [WorkItem], folded: Bool) { self.id = id; self.title = title; self.items = items; self.folded = folded }
 }
 
 public struct WorkBoardModel: Sendable {
@@ -73,6 +74,19 @@ public struct WorkBoardModel: Sendable {
     public var lanes: [WorkLane: [LaneGroup]] = [:]
     public var mineCount = 0
     public var teamCount = 0
+    /// Only the cards that carry one of these tasks: the board as one goal sees it.
+    public func only(taskIDs ids: Set<String>) -> WorkBoardModel {
+        func keep(_ i: WorkItem) -> Bool { i.tasks.contains { ids.contains($0.id) } }
+        var out = self
+        out.needsYou = needsYou.filter(keep)
+        out.lanes = lanes.mapValues { groups in
+            groups.compactMap { g in
+                let items = g.items.filter(keep)
+                return items.isEmpty ? nil : LaneGroup(id: g.id, title: g.title, items: items, folded: false)
+            }
+        }
+        return out
+    }
     public func count(_ lane: WorkLane) -> Int { (lanes[lane] ?? []).reduce(0) { $0 + $1.items.count } }
 }
 

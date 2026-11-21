@@ -291,10 +291,9 @@ struct ChatView: View {
                 SegmentedTabs(items: [(false, "Ask"), (true, "Act")], selection: $acting)
                     .help(acting ? "The agent does what you write, in this run's worktree, as a new attempt of the same task." : "The agent answers and changes nothing.")
             }
-            TextField(acting ? "Tell the agent what to do next…" : placeholder, text: $draft, axis: .vertical).textFieldStyle(.plain).font(Theme.Font.body).lineLimit(1...8)
-                .focused($focused)
+            PromptField(text: $draft, placeholder: acting ? "Tell the agent what to do next…" : placeholder, minLines: 1, maxLines: 8, focus: $focused) { submit() }
                 .onChange(of: state.chatEdit[key]) { _, text in if let text { draft = text; state.chatEdit[key] = nil; focused = true } }
-                .onSubmit { submit() }.disabled(busy && !draft.hasPrefix("/"))
+                .disabled(busy && !draft.hasPrefix("/"))
                 .onKeyPress(.upArrow) {
                     // Up in an empty box brings back what you last wrote.
                     guard draft.isEmpty, let last = state.thread(key).messages.last(where: { $0.role == .user }) else { return .ignored }

@@ -13,11 +13,14 @@ struct PipelineView: View {
     private var scope: WorkScope { state.githubUser == nil ? .team : (WorkScope(rawValue: scopeRaw) ?? .mine) }
 
     var body: some View {
-        let model = WorkBoard.build(prs: state.pullRequests, tasks: state.tasks, me: state.githubUser, scope: scope, risk: state.prRisks.mapValues(\.tier))
-        let working = state.fleet.filter { state.fleetStatus($0) == .running && !$0.isMain }
+        let whole = WorkBoard.build(prs: state.pullRequests, tasks: state.tasks, me: state.githubUser, scope: scope, risk: state.prRisks.mapValues(\.tier))
+        let focus = state.focusedGoalID.flatMap { id in state.goals.first { $0.id == id } }
+        let model = focus.map { g in whole.only(taskIDs: Set(g.tasks.values)) } ?? whole
+        let working = focus == nil ? state.fleet.filter { state.fleetStatus($0) == .running && !$0.isMain } : []
         VStack(alignment: .leading, spacing: 0) {
             header(model)
-            GoalsPanel()
+            GoalsBar()
+            if let focus { GoalFocus(goal: focus) }
             if !model.needsYou.isEmpty { needsYou(model.needsYou) }
             GeometryReader { g in
                 // Every column is the same width: an equal share of the window, and never narrower than a card needs. When the window is too
@@ -189,6 +192,7 @@ struct PipelineView: View {
                     status(pr, lane)
                 }
                 Text(pr.title).font(.scaled(size: 12.5)).lineLimit(2).multilineTextAlignment(.leading)
+                if let t = item.tasks.first(where: { $0.goalID != nil }) { GoalTag(task: t) }
                 if !item.tasks.isEmpty {
                     FlowLayout(spacing: 5) { ForEach(item.tasks.prefix(4)) { t in taskChip(t) } }
                 }

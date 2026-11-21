@@ -577,7 +577,7 @@ struct JobConversationView: View {
                 }
                 if run.isHTML {
                     Text("The report is ready. It is shown beside this thread.").font(.scaled(size: 13)).foregroundStyle(Theme.foreground)
-                    Button { state.fullRun = run.id } label: { Label("View it in full", systemImage: "arrow.up.left.and.arrow.down.right") }
+                    Button { state.fullRunTab = .result; state.fullRun = run.id } label: { Label("View it in full", systemImage: "arrow.up.left.and.arrow.down.right") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
                 } else {
                     MarkdownView(text: out).font(.scaled(size: 13)).textSelection(.enabled)

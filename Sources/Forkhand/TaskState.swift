@@ -7,7 +7,7 @@ extension AppState {
     func loadTasks() {
         guard !Snapshot.active, let url = tasksURL else { return }
         tasks = TaskStore.load(from: url)
-        defer { suspendHeldForPausedAgents() }
+        defer { suspendHeldForPausedAgents(); untangleTeamWaits() }
         loadBoardConfig()
         // A task that was running when the app quit has no agent any more: hand it back to the queue's owner as failed, so it can be retried.
         for t in tasks where t.state == .claimed {
@@ -110,6 +110,7 @@ extension AppState {
 
     /// Starts every task that can start. Slots and the daily budget are enforced by the run itself, which queues or refuses.
     func dispatchTasks() {
+        untangleTeamWaits()
         for t in TaskBoard.next(tasks) where agentMayTake(t) {
             guard let c = agentChoice(for: t) else { TaskBoard.fail(t.id, reason: "This job no longer exists.", in: &tasks); continue }
             var pr: PullRequest?

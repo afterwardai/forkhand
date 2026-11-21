@@ -168,6 +168,8 @@ final class AppState {
     var jobRuns: [JobRun] = [] { didSet { refreshRunRows() } }
     var toasts: [AppToast] = []
     var notifications: [AppNotification] = []
+    /// The goal the Pipeline board is showing on its own, or nil for the whole board.
+    var focusedGoalID: String?
     var lineNotes: [LineNote] = LineNote.load() { didSet { LineNote.save(lineNotes) } }
     var unreadNotifications: Int { notifications.filter { !$0.read }.count }
     var showCommand = false

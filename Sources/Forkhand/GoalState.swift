@@ -149,7 +149,8 @@ extension AppState {
         guard let t = task(forRun: run.id), let goalID = t.goalID, let n = t.step, var g = goal(goalID), g.state == .running,
               let (signal, rest) = TeamSignal.extract(run.output ?? "") else { return }
         updateRun(run.id) { $0.output = rest }                        // the block is for the app; the report reads without it
-        let out = Team.apply(signal, fromStep: n, to: &g)
+        let asking = run.kind.canAsk && JobQuestion.extract(rest) != nil
+        let out = Team.apply(signal, fromStep: n, to: &g, asking: asking)
         guard let plan = g.plan else { return }
         let base = Date()
         for number in out.added {
@@ -164,7 +165,7 @@ extension AppState {
         }
         // What each step not yet started waits on is read again from the plan, which the team may just have changed.
         for s in plan.steps {
-            guard let id = g.taskID(step: s.n), let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].state == .ready else { continue }
+            guard let id = g.taskID(step: s.n), let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].state == .ready || s.n == n else { continue }
             tasks[i].needs = s.dependsOn.compactMap { g.taskID(step: $0) }
         }
         changeGoal(g.id) { $0 = g }
@@ -173,15 +174,39 @@ extension AppState {
         if out.messages.contains(where: { $0.to == "you" }) { notify("The team needs your decision", g.title) }
     }
 
+    /// A step the team added for a step that is waiting on you cannot wait for that step to finish: it is what that step asked for. Frees
+    /// them, so a question and a request never wait on each other for ever.
+    func untangleTeamWaits() {
+        var changed = false
+        for g in goals where g.state == .running {
+            guard let plan = g.plan else { continue }
+            let held = Set(tasks.filter { $0.goalID == g.id && $0.state == .blocked && $0.hold == .needsInput }.map(\.id))
+            guard !held.isEmpty else { continue }
+            for s in plan.steps where s.addedBy != nil {
+                guard let id = g.taskID(step: s.n), let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].state == .ready else { continue }
+                let keep = tasks[i].needs.filter { !held.contains($0) }
+                if keep.count != tasks[i].needs.count { tasks[i].needs = keep; changed = true }
+            }
+        }
+        if changed { saveTasks() }
+    }
+
     /// Your word to the team, or to one agent. It is in the brief of every step that starts after this.
     func postToTeam(_ goalID: String, _ text: String, to: String = "team") {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, goal(goalID) != nil else { return }
+        guard !clean.isEmpty, let g = goal(goalID) else { return }
         changeGoal(goalID) { $0.channel = $0.messages + [TeamMessage(from: "you", to: to, text: String(clean.prefix(1200)))] }
+        // A step that stopped to ask you cannot read the channel until it runs again, and it only runs again when you answer. So when one of
+        // this goal's steps is waiting for you, what you write to the team is its answer.
+        if let held = tasks.first(where: { $0.goalID == goalID && $0.state == .blocked && $0.hold == .needsInput && g.isOpen }) {
+            answerTask(held.id, clean)
+            toast(.info, "Sent as the answer", "\(held.title) is waiting for you, so your message answers it.")
+        }
     }
 
     /// Brings each running goal's state up to date with its tasks, and says so when one finishes or gets stuck.
     func refreshGoals() {
+        untangleTeamWaits()
         // A stuck goal is looked at again too, so retrying its failed step on the board sets it going.
         for g in goals where g.state == .running || (g.state == .failed && !g.tasks.isEmpty) {
             let p = Goals.progress(g, tasks: tasks)

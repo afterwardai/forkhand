@@ -116,7 +116,7 @@ public enum Team {
     /// Carries out what an agent asked for at the end of step `n`: posts its notes, adds the work it asked teammates for, and, for a
     /// review that didn't pass, adds the fixes and a re-check. Steps that waited on step `n` now also wait on what was added, so nothing
     /// built on the old work goes ahead before it is put right. Returns what changed; the caller makes tasks for the new steps.
-    public static func apply(_ signal: TeamSignal, fromStep n: Int, to goal: inout FactoryGoal, now: Date = .now) -> Outcome {
+    public static func apply(_ signal: TeamSignal, fromStep n: Int, to goal: inout FactoryGoal, asking: Bool = false, now: Date = .now) -> Outcome {
         guard var plan = goal.plan, let origin = plan.steps.first(where: { $0.n == n }) else { return Outcome() }
         var out = Outcome()
         let me = origin.agent
@@ -134,10 +134,14 @@ public enum Team {
             return step.n
         }
 
+        // When step `n` also stopped to ask the person, it is not finished: what it asked teammates for cannot wait for it, so it starts now,
+        // and step `n`, picked up again after the answer, waits for it instead.
+        var mustWait = [Int]()
         for r in signal.requests where r.to != me {
-            guard let asked = add(r.to, r.title, r.description.isEmpty ? r.title : r.description, after: [n]) else { break }
+            guard let asked = add(r.to, r.title, r.description.isEmpty ? r.title : r.description, after: asking ? [] : [n]) else { break }
+            if asking { mustWait.append(asked) }
             say(r.to, .request, "Asked for: \(r.title)" + (r.description.isEmpty ? "" : ". \(r.description)"))
-            if r.resume, let back = add(me, "Continue: \(origin.title)", "Carry on with your step now that \(TeamMessage.name(r.to)) has done what you asked (\"\(r.title)\"). Their result is in what came before. The step was:\n\(origin.description)",
+            if r.resume, !asking, let back = add(me, "Continue: \(origin.title)", "Carry on with your step now that \(TeamMessage.name(r.to)) has done what you asked (\"\(r.title)\"). Their result is in what came before. The step was:\n\(origin.description)",
                                         after: [asked], acceptance: origin.acceptance, verification: origin.verification) { tails.append(back) }
             else { tails.append(asked) }
         }
@@ -165,6 +169,7 @@ public enum Team {
         if budget == 0, out.added.count < signal.requests.count + signal.changes.count {
             say("you", .system, "The team has added \(maxAdded) steps to this goal, which is the limit. More was asked for and not added; look at the channel and decide.", from: "factory")
         }
+        if !mustWait.isEmpty, let i = plan.steps.firstIndex(where: { $0.n == n }) { plan.steps[i].dependsOn = Array(Set(plan.steps[i].dependsOn + mustWait)).sorted() }
         // Whatever waited on this step now waits on what it led to as well.
         if !tails.isEmpty {
             let fresh = Set(out.added)

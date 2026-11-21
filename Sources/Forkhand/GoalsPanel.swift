@@ -1,66 +1,109 @@
 import SwiftUI
 import ForkhandCore
 
-/// Where you give the factory a goal, and watch each one go from a plan to finished steps. It sits at the top of the Pipeline: the goal's
-/// steps are tasks on the board below, so the two are the same work seen at two levels.
-struct GoalsPanel: View {
+/// Every goal as one chip in a row above the board, with a button to start another. A chip says how far its goal is; choosing one shows the board
+/// for that goal alone, with its plan above it. Goals are not a second place to look: their steps are the cards on the board.
+struct GoalsBar: View {
     @Environment(AppState.self) private var state
+    @State private var composing = false
+    @State private var showDone = false
+
+    var body: some View {
+        let live = state.goals.filter(\.isOpen)
+        let settled = state.goals.filter { !$0.isOpen }.sorted { ($0.settledAt ?? $0.createdAt) > ($1.settledAt ?? $1.createdAt) }
+        let shown = live + (showDone ? settled : Array(settled.prefix(2)))
+        HStack(spacing: 8) {
+            Text("Goals").font(Theme.Font.headline)
+            if !state.goals.isEmpty { Counter(n: live.count) }
+            Button { composing.toggle() } label: { Label("New goal", systemImage: "plus") }
+                .buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)).help("Say what should exist when it is done. An agent plans it; you approve.")
+                .popover(isPresented: $composing, arrowEdge: .bottom) { GoalComposer { composing = false } }
+            if state.goals.isEmpty {
+                Text("Nothing planned. A goal becomes steps on this board.").font(Theme.Font.caption).foregroundStyle(Theme.faint)
+            } else {
+                let row = HStack(spacing: 6) {
+                    chip(title: "Whole board", state: nil, id: nil)
+                    ForEach(shown) { g in chip(title: g.title, state: g, id: g.id) }
+                    if settled.count > 2 { Button(showDone ? "Fewer" : "\(settled.count - 2) older") { showDone.toggle() }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accent) }
+                }
+                if Snapshot.active { row } else { ScrollView(.horizontal, showsIndicators: false) { row }.frame(height: 30) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24).padding(.bottom, 12)
+    }
+
+    private func chip(title: String, state g: FactoryGoal?, id: String?) -> some View {
+        let on = state.focusedGoalID == id
+        let p = g.map { Goals.progress($0, tasks: state.tasks) }
+        return Button { withAnimation(.snappy(duration: 0.18)) { state.focusedGoalID = on && id != nil ? nil : id } } label: {
+            HStack(spacing: 6) {
+                if let g { Circle().fill(color(g)).frame(width: 7, height: 7).accessibilityHidden(true) }
+                Text(verbatim: title).font(.scaled(size: 12, weight: on ? .semibold : .regular)).lineLimit(1).frame(maxWidth: 230)
+                if let g, let p {
+                    if g.state == .awaitingApproval { Text("approve").font(Theme.Font.caption).foregroundStyle(Theme.warning) }
+                    else if g.state == .planning { Text("planning").font(Theme.Font.caption).foregroundStyle(Theme.agent) }
+                    else if !g.tasks.isEmpty { Text("\(p.done)/\(p.total)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.dim) }
+                }
+            }
+            .foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(on ? Theme.secondary : Color.clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(on ? Theme.borderStrong : Theme.line))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(g == nil ? "Show the whole board" : "Show only the goal \(title)")
+    }
+
+    private func color(_ g: FactoryGoal) -> Color {
+        switch g.state {
+        case .planning, .running: Theme.agent
+        case .awaitingApproval: Theme.warning
+        case .done: Theme.success
+        case .failed: Theme.danger
+        case .cancelled: Theme.faint
+        }
+    }
+}
+
+/// The goal the board is showing: its plan and what you can do about it, above the cards that are its steps.
+struct GoalFocus: View {
+    @Environment(AppState.self) private var state
+    let goal: FactoryGoal
+    @State private var open = true
+    var body: some View {
+        GoalCard(goal: goal, expanded: open || goal.state == .awaitingApproval) { open.toggle() }
+            .padding(.horizontal, 24).padding(.bottom, 12)
+    }
+}
+
+/// Writing a new goal, in a popover from the bar.
+struct GoalComposer: View {
+    @Environment(AppState.self) private var state
+    let done: () -> Void
     @State private var draft = ""
-    @State private var open: Set<String> = []
-    @State private var showAll = false
     @FocusState private var focused: Bool
 
     var body: some View {
-        // Open goals, then the few most recently settled, so a result isn't gone the moment it arrives.
-        let live = state.goals.filter(\.isOpen)
-        let settled = state.goals.filter { !$0.isOpen }.sorted { ($0.settledAt ?? $0.createdAt) > ($1.settledAt ?? $1.createdAt) }
-        let shown = live + (showAll ? settled : Array(settled.prefix(live.isEmpty ? 2 : 1)))
-        VStack(alignment: .leading, spacing: 10) {
-            composer
-            if !shown.isEmpty {
-                VStack(spacing: 8) { ForEach(shown) { g in GoalCard(goal: g, expanded: expanded(g)) { toggle(g) } } }
-                if settled.count > shown.count - live.count || showAll {
-                    Button(showAll ? "Show fewer" : "Show all \(state.goals.count) goals") { showAll.toggle() }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accent)
-                }
-            }
-        }
-        .padding(.horizontal, 24).padding(.bottom, 14)
-    }
-
-    /// A plan waiting for you is open until you fold it; everything else is folded until you open it.
-    private func expanded(_ g: FactoryGoal) -> Bool { Snapshot.active ? g.state == .running : g.state == .awaitingApproval ? !open.contains("fold:" + g.id) : open.contains(g.id) }
-    private func toggle(_ g: FactoryGoal) {
-        let key = g.state == .awaitingApproval ? "fold:" + g.id : g.id
-        if open.contains(key) { open.remove(key) } else { open.insert(key) }
-    }
-
-    private var composer: some View {
         let ready = state.scanProvider.ready
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "target").font(.scaled(size: 14)).foregroundStyle(Theme.agent).padding(.top, 2).accessibilityHidden(true)
-                TextField("Give the factory a goal: what should exist when it is done?", text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(Theme.Font.body).lineLimit(1...5).focused($focused).onSubmit { plan() }
-                Button { plan() } label: { Label("Plan it", systemImage: "list.bullet.clipboard") }
-                    .buttonStyle(PrimerButtonStyle(accent: true, size: .sm)).disabled(empty || !ready)
-                    .help(ready ? "An agent plans it into steps. Nothing is built until you approve the plan." : "Add an API key in Settings first")
-            }.padding(.horizontal, 12).padding(.vertical, 9)
-            Rectangle().fill(Theme.lineMuted).frame(height: 1)
-            HStack(spacing: 8) {
-                Text("The team").font(Theme.Font.caption).foregroundStyle(Theme.faint)
+        VStack(alignment: .leading, spacing: 10) {
+            Text("What should exist when it is done?").font(Theme.Font.bodyStrong)
+            PromptField(text: $draft, placeholder: "Describe the result, not the steps", maxLines: 8, focus: $focused)
+                .padding(8).background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(focused ? Theme.ring : Theme.borderStrong))
+            HStack(spacing: 6) {
                 ForEach(FactoryAgent.team) { a in AgentBadge(agent: a) }
-                Spacer(minLength: 4)
-                Text("It plans, you approve, they build on one branch. Nothing is pushed.").font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
-            }.padding(.horizontal, 12).padding(.vertical, 6)
+            }
+            HStack {
+                Text("An agent plans it. You approve before anything is built. Nothing is pushed.").font(Theme.Font.caption).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button { if let id = state.startGoal(draft) { draft = ""; state.focusedGoalID = id; done() } } label: { Label("Plan it", systemImage: "list.bullet.clipboard") }
+                    .buttonStyle(PrimerButtonStyle(accent: true, size: .sm)).disabled(empty || !ready).keyboardShortcut(.return, modifiers: .command)
+                    .help(ready ? "Plan it (⌘↩)" : "Add an API key in Settings first")
+            }
         }
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(focused ? Theme.ring : Theme.line))
-    }
-
-    private func plan() {
-        guard state.startGoal(draft) != nil else { return }
-        draft = ""
+        .padding(14).frame(width: 460)
+        .onAppear { focused = true }
     }
 }
 

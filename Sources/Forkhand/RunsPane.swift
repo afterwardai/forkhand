@@ -140,9 +140,7 @@ struct NewChatPane: View {
                 Text(verbatim: pr.title).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).lineLimit(1)
             }
             VStack(alignment: .leading, spacing: 0) {
-                TextField(worktree ? "What should the agent change?" : "What do you want to know?", text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain).font(Theme.Font.body).lineLimit(3...10).focused($focused)
-                    .onSubmit { send() }
+                PromptField(text: $draft, placeholder: worktree ? "What should the agent change?" : "What do you want to know?", focus: $focused) { send() }
                     .padding(10)
                 Rectangle().fill(Theme.lineMuted).frame(height: 1)
                 HStack(spacing: 12) {
