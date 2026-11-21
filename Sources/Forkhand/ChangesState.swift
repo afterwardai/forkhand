@@ -164,13 +164,16 @@ extension AppState {
     func rerun(_ r: JobRun, pr: PullRequest?, note: String? = nil, grants: JobGrants = .none, agent: AgentChoice? = nil) -> String? {
         let agent = agent ?? r.agent
         if r.kind == .custom {
-            guard let t = customJobs.first(where: { $0.id == r.custom?.templateID }) ?? Self.chatTemplate(r) else { toast(.error, "That job no longer exists", "Its file in .factory/tasks/ was deleted."); return nil }
-            let id = runJob(.custom, pr: pr, task: r.task ?? "", template: t, note: note ?? r.note, taskID: r.taskID, grants: grants, agent: agent)
+            // A job from .factory/tasks/, a chat, or one with no file at all: a team agent's step or a goal's plan, rebuilt from the run itself.
+            guard let t = customJobs.first(where: { $0.id == r.custom?.templateID }) ?? Self.chatTemplate(r) ?? goalTemplate(for: r) else {
+                toast(.error, "That job no longer exists", "Its file in .factory/tasks/ was deleted."); return nil
+            }
+            let id = runJob(.custom, pr: pr, task: r.task ?? "", template: t, note: note ?? r.note, taskID: r.taskID, grants: grants, agent: agent, by: r.by)
             if r.taskID != nil { selectedJobID = id }
             return id
         }
         // The new attempt belongs to the same task, so a job that edits carries on in the worktree of the earlier one.
-        let id = runJob(r.kind, pr: pr, task: r.task ?? "", note: note ?? r.note, taskID: r.taskID, grants: grants, agent: agent)
+        let id = runJob(r.kind, pr: pr, task: r.task ?? "", note: note ?? r.note, taskID: r.taskID, grants: grants, agent: agent, by: r.by)
         if r.taskID != nil { selectedJobID = id }
         return id
     }

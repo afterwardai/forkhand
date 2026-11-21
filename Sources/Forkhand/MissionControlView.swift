@@ -279,17 +279,9 @@ struct MissionControlView: View {
 
     // MARK: the last 24 hours
 
-    static func kindColor(_ kind: JobKind, custom: String? = nil) -> Color {
-        switch kind {
-        case .riskScan: Theme.lane(0)
-        case .reviewPR: Theme.lane(2)
-        case .visualizePR: Theme.lane(1)
-        case .fixCI: Theme.lane(3)
-        case .resolveFeedback, .resolveConflicts: Theme.lane(4)
-        case .implement, .writeDescription, .improveArchitecture, .wiki: Theme.lane(5)
-        case .custom: custom == AppState.chatTemplateID ? Theme.lane(5) : Theme.lane(custom ?? "custom")
-        }
-    }
+    /// Every kind of job is the same gray. The kind is in the row's help and in the lists below; colour is kept for what is live (orange),
+    /// what failed (red) and what was posted (a white dot). Nine hues told a person nothing they could not read.
+    static func kindColor(_ kind: JobKind, custom: String? = nil) -> Color { Theme.bar }
 
     private func logSection(slots: Int) -> some View {
         let now = Date()
@@ -297,8 +289,6 @@ struct MissionControlView: View {
         let lanes = ShiftLog.lanes(spans, count: slots)
         let posted = spans.filter(\.posted).count, failed = spans.filter(\.failed).count
         let sub = spans.isEmpty ? "No runs" : "\(spans.count) run\(spans.count == 1 ? "" : "s")" + (posted > 0 ? ", \(posted) posted" : "") + (failed > 0 ? ", \(failed) failed" : "")
-        let kinds = Dictionary(grouping: spans.filter { !$0.live }, by: { $0.custom == AppState.chatTemplateID ? "Chat" : $0.kind == .custom ? "Custom job" : $0.kind.title })
-            .map { (name: $0.key, color: Self.kindColor($0.value[0].kind, custom: $0.value[0].custom)) }.sorted { $0.name < $1.name }
         let fmt = Date.FormatStyle().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)
         return VStack(alignment: .leading, spacing: 10) {
             heading("Last 24 hours", sub)
@@ -330,7 +320,7 @@ struct MissionControlView: View {
                     }
                 }.font(.scaled(size: 11, design: .monospaced)).foregroundStyle(Theme.faint).padding(.leading, 20)
                 FlowLayout(spacing: 14) {
-                    ForEach(kinds, id: \.name) { k in key(k.name) { RoundedRectangle(cornerRadius: 2).fill(k.color) } }
+                    key("Run") { RoundedRectangle(cornerRadius: 2).fill(Theme.bar) }
                     key("Running now") { RoundedRectangle(cornerRadius: 2).fill(Theme.agent) }
                     key("Failed") { RoundedRectangle(cornerRadius: 2).fill(Theme.bad.opacity(0.35)).overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.bad)) }
                     key("Posted to GitHub") { Circle().fill(Theme.text).frame(width: 6, height: 6).accessibilityHidden(true) }
@@ -420,8 +410,8 @@ struct MissionControlView: View {
             }
             GeometryReader { g in
                 HStack(spacing: 0) {
-                    ForEach(by, id: \.kind) { row in Rectangle().fill(Self.kindColor(row.kind)).frame(width: min(row.cost / cap, 1) * g.size.width) }
-                    if state.chatCostToday > 0 { Rectangle().fill(Theme.faint).frame(width: min(state.chatCostToday / cap, 1) * g.size.width) }
+                    // One fill: how much of today's budget is gone. The split by kind is the list below.
+                    Rectangle().fill(state.spentToday >= cap ? Theme.bad : Theme.text.opacity(0.85)).frame(width: min(state.spentToday / cap, 1) * g.size.width)
                     Spacer(minLength: 0)
                 }
             }
@@ -433,7 +423,7 @@ struct MissionControlView: View {
             }
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(Array(days.enumerated()), id: \.offset) { i, d in
-                    UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2).fill(i == days.count - 1 ? Theme.accent : Theme.lineStrong)
+                    UnevenRoundedRectangle(topLeadingRadius: 2, topTrailingRadius: 2).fill(i == days.count - 1 ? Theme.foreground : Theme.lineStrong)
                         .frame(height: max(CGFloat(d / top) * 44, 2)).help(Self.money(d))
                 }
             }.frame(height: 44, alignment: .bottom).padding(.top, 6)

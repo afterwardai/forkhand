@@ -10,13 +10,14 @@ struct RootView: View {
         @Bindable var state = state
         VStack(spacing: 0) {
             TopBar(sidebarVisible: $sidebarVisible)
-            Rectangle().fill(Theme.line).frame(height: 1)
+            // Two islands, the sidebar and the page, float on the canvas with a gap between them.
             HStack(spacing: 0) {
                 if sidebarVisible {
                     SidebarView()
                         .frame(width: CGFloat(sidebarWidth))
-                        .background(Theme.sidebar)
-                    ResizeHandle(width: $sidebarWidth, range: 200...380, direction: 1, reset: 250)
+                        .background(Theme.bg)
+                        .island()
+                    ResizeHandle(width: $sidebarWidth, range: 200...380, direction: 1, reset: 250, gap: Theme.islandGap)
                 }
                 VStack(spacing: 0) {
                     // The path is shown once you have opened something from a page; on its own a sidebar page needs no breadcrumb.
@@ -29,9 +30,11 @@ struct RootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.bg)
+                .island()
             }
+            .padding(.horizontal, Theme.islandGap).padding(.bottom, Theme.islandGap)
         }
-        .background(Theme.bg)
+        .background(Theme.canvas)
         .sheet(isPresented: $state.showJobEditor) { JobEditorSheet() }
         .overlay(alignment: .bottomTrailing) { ToasterView() }
         .overlay { if let r = state.fullReview, let pr = state.pullRequest(r.pr) { CodeReviewOverlay(pr: pr).transition(.opacity) } }

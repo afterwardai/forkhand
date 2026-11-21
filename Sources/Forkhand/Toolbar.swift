@@ -41,7 +41,6 @@ struct ToolbarSegment<Pop: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(ChromeButtonStyle(active: open))
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
         .disabled(!enabled)
         .help("\(label): \(value)")
         .popover(isPresented: $open, arrowEdge: .bottom) { popover { open = false } }
@@ -224,7 +223,6 @@ struct FetchButton: View {
         .buttonStyle(ChromeButtonStyle())
         .disabled(state.repo == nil || state.fetching)
         .help("Fetch from all remotes. " + subtitle)
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
     }
 
     private func content(showText: Bool) -> some View {

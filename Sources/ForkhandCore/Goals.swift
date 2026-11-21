@@ -20,6 +20,7 @@ public struct FactoryAgent: Identifiable, Codable, Sendable, Hashable {
     public var standing: [String]?      // StandingWork ids it picks up without being asked
     public var skills: [String]?        // names of skills on this Mac it is told to use
     public var jobs: [String]?          // ids of the jobs it does (JobChoice.id), offered on its page
+    public var permissions: AgentPermissions?   // what it may do without asking, on top of the app's; nil: nothing extra
 
     public init(id: String, name: String, icon: String, summary: String, instructions: String, canEdit: Bool) {
         self.id = id; self.name = name; self.icon = icon; self.summary = summary; self.instructions = instructions; self.canEdit = canEdit

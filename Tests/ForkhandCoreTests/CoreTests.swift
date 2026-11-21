@@ -3477,6 +3477,21 @@ final class StreamingTests: XCTestCase {
 }
 
 final class PaletteTests: XCTestCase {
+    /// The forkhand themes hold their colour roles to 4.5:1 wherever the colour is text or a dot a person must see: blue links, the agent
+    /// orange, and the three status colours, on both the panel and the raised card.
+    func testForkhandColoursAreLegibleOnTheirSurfaces() {
+        for t in [AppTheme.forkhandDark, .forkhandLight] {
+            let p = t.palette
+            for surface in [p.background, p.card] {
+                for (name, c) in [("accent", p.accent), ("agent", p.agent), ("success", p.success), ("warning", p.warning), ("danger", p.danger), ("muted", p.muted), ("faint", p.faint)] {
+                    XCTAssertTrue(c.contrast(with: surface) >= 4.5, "\(t.rawValue): \(name) on \(surface.css) is \(c.contrast(with: surface))")
+                }
+            }
+            XCTAssertTrue(p.ctaText.contrast(with: p.cta) >= 4.5, "\(t.rawValue): text on the one filled button")
+            XCTAssertEqual(p.cta, p.accentEmphasis, "the main action and the selected state are the same blue")
+        }
+    }
+
     func testEveryThemeIsReadable() {
         for t in AppTheme.allCases {
             let p = t.palette
@@ -3492,8 +3507,11 @@ final class PaletteTests: XCTestCase {
         }
     }
 
-    func testTheDefaultIsGitHubDarkAndColourblindThemesDoNotUseRedAndGreen() {
-        XCTAssertEqual(AppTheme.standard, .darkDefault)
+    func testTheDefaultIsForkhandDarkAndColourblindThemesDoNotUseRedAndGreen() {
+        XCTAssertEqual(AppTheme.standard, .forkhandDark)
+        XCTAssertEqual(AppTheme.forkhandDark.palette.background.css, "#1c1d22")
+        XCTAssertEqual(AppTheme.forkhandDark.palette.sidebar.css, "#15161a", "the canvas the panels float on is darker than a panel")
+        XCTAssertEqual(AppTheme.forkhandLight.palette.cta.css, "#2563eb")
         XCTAssertEqual(AppTheme.darkDefault.palette.background.css, "#0d1117")
         XCTAssertEqual(AppTheme.darkDimmed.palette.background.css, "#22272e")
         XCTAssertEqual(AppTheme.lightDefault.palette.background.css, "#ffffff")

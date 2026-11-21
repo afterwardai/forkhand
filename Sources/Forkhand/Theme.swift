@@ -33,6 +33,8 @@ enum Theme {
     static var accentFill: Color { Color(palette.hover) }            // hover and selected rows
     static var inset: Color { Color(palette.inset) }                 // wells: editors and code
     static var sidebar: Color { Color(palette.sidebar) }
+    /// The window itself, behind the panels. A panel (`background`) floats on it, an island with a gap around it.
+    static var canvas: Color { Color(palette.sidebar) }
     // text
     static var foreground: Color { Color(palette.foreground) }
     static var mutedForeground: Color { Color(palette.muted) }
@@ -42,7 +44,7 @@ enum Theme {
     static var borderMuted: Color { Color(palette.borderMuted) }
     static var borderStrong: Color { Color(palette.borderStrong) }
     static var input: Color { Color(palette.border) }
-    static var ring: Color { Color(palette.accent).opacity(0.55) }
+    static var ring: Color { Color(palette.accentEmphasis).opacity(0.5) }
     // roles
     static var primary: Color { Color(palette.accentEmphasis) }
     static var primaryForeground: Color { Color(palette.onEmphasis) }
@@ -64,6 +66,8 @@ enum Theme {
     static var lanes: [Color] { palette.lanes.map { Color($0) } }
     static func lane(_ key: String) -> Color { lanes[Int(hue(key) * 360) % lanes.count] }
     static func lane(_ n: Int) -> Color { lanes[abs(n) % lanes.count] }
+    /// Ordinary data in a chart: a run, a day, a share. Gray, so the colours left (orange for live, red for failed) mean something.
+    static var bar: Color { Color(palette.muted).opacity(0.55) }
 
     // Names used across the app before the tokens were renamed. They point at the new tokens so nothing changes meaning.
     static var bg: Color { background }
@@ -85,14 +89,15 @@ enum Theme {
     static var rowSelected: Color { accentFill }
     static var focus: Color { ring }
 
-    /// Tight corners: 4 for a tag, 6 for a control or a row, 8 for a card, 12 for a sheet.
+    /// 6 for a chip, 7 for a control or a row, 10 for a card, 12 for an island (a panel on the canvas) or a sheet.
     enum Radius {
-        static let base: CGFloat = 6
-        static let sm: CGFloat = 4, md: CGFloat = 6, lg: CGFloat = 8, xl: CGFloat = 8, xxl: CGFloat = 12
-        static let control = md, row = md, chip = sm, card = lg
+        static let base: CGFloat = 10
+        static let sm: CGFloat = 6, md: CGFloat = 7, lg: CGFloat = 10, xl: CGFloat = 10, xxl: CGFloat = 12
+        static let control = md, row = md, chip = sm, card = lg, island = xxl
     }
-    /// Control heights.
-    enum Control { static let xs: CGFloat = 20, sm: CGFloat = 24, md: CGFloat = 27, lg: CGFloat = 32 }
+    /// Control heights, and the gap between islands.
+    enum Control { static let xs: CGFloat = 22, sm: CGFloat = 26, md: CGFloat = 30, lg: CGFloat = 36 }
+    static let islandGap: CGFloat = 8
     /// Type scale.
     /// How big all text is. 1 is the design size; the Settings page changes it, and the whole window redraws.
     static let defaultTextScale = 0.96, minTextScale = 0.8, maxTextScale = 1.5
@@ -427,7 +432,7 @@ private struct FButtonBody: View {
         let pressed = configuration.isPressed
         let (fill, fg, stroke) = colors(pressed: pressed)
         configuration.label
-            .font(.scaled(size: size == .xs ? 12 : 13, weight: variant == .secondary || variant == .ghost || variant == .outline ? .regular : .medium))
+            .font(.scaled(size: size == .xs || size == .sm ? 12 : 13, weight: variant == .link ? .regular : .medium))
             .foregroundStyle(fg)
             .padding(.horizontal, variant == .link ? 0 : size == .icon ? 0 : size == .xs ? 8 : size == .sm ? 10 : size == .lg ? 16 : 12)
             .frame(width: size == .icon ? height : nil, height: variant == .link ? nil : height)
@@ -441,12 +446,14 @@ private struct FButtonBody: View {
 
     private func colors(pressed: Bool) -> (Color, Color, Color) {
         switch variant {
-        // GitHub's own: the button you are meant to press takes the theme's primary button colours (green, or blue for the colourblind themes).
+        // The button you are meant to press takes the theme's primary button colour (forkhand's lead blue; green in the GitHub themes).
         case .default: (pressed ? Theme.ctaPressed : hover ? Theme.ctaHover : Theme.cta, Theme.ctaText, Color.clear)
-        case .destructive: (Theme.destructive.opacity(pressed ? 0.8 : hover ? 0.9 : 1), Theme.primaryForeground, Color.clear)
+        // Outlined, never filled: a red slab is the loudest thing on a page, and deleting should not be.
+        case .destructive: (Theme.danger.opacity(pressed ? 0.2 : hover ? 0.12 : 0), Theme.danger, Theme.danger.opacity(0.45))
         // An agent's action is tinted, not solid: orange marks whose it is without shouting over what you can press.
         case .agent: (Theme.agent.opacity(pressed ? 0.26 : hover ? 0.22 : 0.15), Theme.agent, Color.clear)
-        case .secondary: (pressed ? Theme.secondaryHover.opacity(0.85) : hover ? Theme.secondaryHover : Theme.secondary, Theme.foreground, Theme.border.opacity(0.6))
+        // Outline before fill: only `.default` is filled (the one button to press); the rest are outlined or ghost.
+        case .secondary: (pressed ? Theme.accentFill : hover ? Theme.accentFill.opacity(0.6) : .clear, Theme.foreground, Theme.borderStrong)
         case .outline: (pressed || hover ? Theme.accentFill : .clear, Theme.foreground, Theme.input)
         case .ghost: (pressed || hover ? Theme.accentFill : .clear, Theme.foreground, .clear)
         case .link: (.clear, Theme.info, .clear)
@@ -485,6 +492,7 @@ struct SegmentedTabs<T: Hashable>: View {
             }
         }
         .padding(3).background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.line))
     }
 }
 
@@ -575,12 +583,14 @@ struct ResizeHandle: View {
     let range: ClosedRange<Double>
     var direction: Double = -1
     var reset: Double = 400
+    /// Between two islands the handle has no line of its own: it is the gap.
+    var gap: CGFloat = 0
     @State private var start: Double?
 
     var body: some View {
-        Rectangle().fill(Theme.line).frame(width: 1)
+        Rectangle().fill(gap > 0 ? Color.clear : Theme.line).frame(width: gap > 0 ? gap : 1)
             .overlay {
-                Color.clear.frame(width: 9).contentShape(Rectangle())
+                Color.clear.frame(width: max(9, gap)).contentShape(Rectangle())
                     .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
                     .onTapGesture(count: 2) { width = reset }
                     .gesture(

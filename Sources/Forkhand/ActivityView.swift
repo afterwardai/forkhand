@@ -165,7 +165,7 @@ struct ActivityView: View {
         let cells: [(String, String, Color, String)] = [
             ("Contributors", Fmt.n(s.contributors.count), Theme.text, "\(s.contributors.filter { $0.activeDays >= 5 }.count) active 5+ days"),
             ("Commits", Fmt.n(s.totalCommits), Theme.text, "\(Fmt.one(Double(s.totalCommits) / Double(days))) per day"),
-            ("With agents", "\(Int((s.agentShare * 100).rounded()))%", Theme.done,
+            ("With agents", "\(Int((s.agentShare * 100).rounded()))%", Theme.agent,
              "\(Fmt.n(s.agentInvolvedCommits)) of \(Fmt.n(s.allCommits)) commits"),
             ("Additions", "+" + Fmt.n(s.totalAdditions), Theme.good, "lines added"),
             ("Deletions", "−" + Fmt.n(s.totalDeletions), Theme.bad, "lines removed"),
@@ -268,7 +268,7 @@ struct ActivityView: View {
                     HStack(spacing: 6) {
                         Text(verbatim: "last commit " + Fmt.ago(c.last)).foregroundStyle(Theme.faint)
                         if c.agentCommits > 0 {
-                            Text(verbatim: "\(Int((c.agentShare * 100).rounded()))% with agents").foregroundStyle(Theme.done)
+                            Text(verbatim: "\(Int((c.agentShare * 100).rounded()))% with agents").foregroundStyle(Theme.agent)
                         }
                     }.font(.scaled(size: 11.5))
                 }
@@ -292,7 +292,7 @@ struct ActivityView: View {
                     .frame(width: 64, alignment: .trailing)
             }
             HStack(spacing: 8) {
-                Meter(value: c.score / 100, color: Theme.done).frame(width: cols.compact ? 44 : 64)
+                Meter(value: c.score / 100, color: Theme.mutedForeground).frame(width: cols.compact ? 44 : 64)
                 Text(verbatim: String(Int(c.score.rounded()))).font(.scaled(size: 13, weight: .semibold).monospacedDigit())
             }.frame(width: cols.scoreW, alignment: .leading)
             if cols.trend { Sparkline(buckets: s.series(for: c), unit: s.unit).frame(width: 100, height: 24) }
@@ -326,7 +326,7 @@ private struct ContributorDetail: View {
                         Text(verbatim: c.name).font(.scaled(size: 18, weight: .semibold))
                         Text(verbatim: c.email).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                     }
-                    Pill(text: "Rank \(rank) of \(s.contributors.count)", color: Theme.done)
+                    Pill(text: "Rank \(rank) of \(s.contributors.count)", color: Theme.mutedForeground)
                     Spacer()
                     Text(verbatim: "\(c.first.formatted(.dateTime.month(.abbreviated).day())) – \(c.last.formatted(.dateTime.month(.abbreviated).day()))")
                         .font(.scaled(size: 12)).foregroundStyle(Theme.dim)
@@ -607,7 +607,7 @@ private struct HelpPopover: View {
 private struct BulletLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Circle().fill(Theme.done).frame(width: 5, height: 5).padding(.top, 6).accessibilityHidden(true)
+            Circle().fill(Theme.faint).frame(width: 5, height: 5).padding(.top, 6).accessibilityHidden(true)
             configuration.title
         }
     }
@@ -624,8 +624,8 @@ private struct AgentInvolvement: View {
     var body: some View {
         let total = max(summary.allCommits, 1)
         let slices: [Slice] = [
-            Slice(id: .assisted, label: "Person with an agent", color: Theme.done, count: summary.roleCounts[.assisted] ?? 0),
-            Slice(id: .agent, label: "Agent identity", color: Theme.accent, count: summary.roleCounts[.agent] ?? 0),
+            Slice(id: .assisted, label: "Person with an agent", color: Theme.agent, count: summary.roleCounts[.assisted] ?? 0),
+            Slice(id: .agent, label: "Agent identity", color: Theme.agent.opacity(0.55), count: summary.roleCounts[.agent] ?? 0),
             Slice(id: .human, label: "Person alone", color: Theme.faint, count: summary.roleCounts[.human] ?? 0),
             Slice(id: .bot, label: "Bots", color: Theme.warn, count: summary.roleCounts[.bot] ?? 0),
         ].filter { $0.count > 0 }
@@ -662,7 +662,7 @@ private struct AgentInvolvement: View {
                     HStack(spacing: 10) {
                         HStack(spacing: 6) { ModelIcon(model: m.model, size: 13); Text(verbatim: m.model).font(.scaled(size: 12.5)).lineLimit(1) }.frame(width: 150, alignment: .leading)
                         GeometryReader { g in
-                            Capsule().fill(Theme.done.opacity(0.85)).frame(width: max(4, g.size.width * CGFloat(Double(m.commits) / topMax)))
+                            Capsule().fill(Theme.agent.opacity(0.85)).frame(width: max(4, g.size.width * CGFloat(Double(m.commits) / topMax)))
                         }.frame(height: 6)
                         Text(verbatim: Fmt.n(m.commits)).font(.scaled(size: 12.5).monospacedDigit()).foregroundStyle(Theme.dim)
                             .frame(width: 50, alignment: .trailing)

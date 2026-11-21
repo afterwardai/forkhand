@@ -176,7 +176,7 @@ struct JobEditorSheet: View {
                 }
             } label: { Label("New job", systemImage: "plus").frame(maxWidth: .infinity) }
                 .menuStyle(.borderlessButton).padding(10)
-        }.background(Theme.sidebar)
+        }.background(Theme.inset)
     }
 
     private func row(_ title: String, _ icon: String, selected: Bool, _ action: @escaping () -> Void) -> some View {

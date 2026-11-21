@@ -13,7 +13,7 @@ struct WindowConfigurator: NSViewRepresentable {
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.titlebarSeparatorStyle = .none
-            w.backgroundColor = NSColor(Theme.bg)
+            w.backgroundColor = NSColor(Theme.canvas)
             w.isMovableByWindowBackground = false
         }
         return v
@@ -51,7 +51,8 @@ private struct ChromeButtonBody: View {
     var body: some View {
         configuration.label
             .foregroundStyle(Theme.text)
-            .background(configuration.isPressed || active ? Theme.rowSelected : (hover ? Theme.rowHover : .clear))
+            .background(configuration.isPressed || active ? Theme.rowSelected : (hover ? Theme.rowHover : .clear), in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .padding(.vertical, 7)
             .opacity(enabled ? 1 : 0.4)
             .onHover { hover = $0 }
     }
@@ -80,7 +81,6 @@ struct ChromeIconButton: View {
         .buttonStyle(ChromeButtonStyle())
         .disabled(!enabled || busy)
         .help(busy ? "\(help)…" : (count > 0 ? "\(help) (\(count))" : help)).accessibilityLabel(busy ? "\(help)…" : help).accessibilityValue(count > 0 && !busy ? "\(count)" : "")
-        .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
     }
 }
 
@@ -93,6 +93,7 @@ struct TopBar: View {
     var body: some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: 78)           // room for the traffic lights
+            Wordmark().padding(.horizontal, 8)
             Button { withAnimation(.snappy(duration: 0.2)) { sidebarVisible.toggle() } } label: {
                 Image(systemName: "sidebar.left").font(.scaled(size: 14, weight: .medium)).accessibilityLabel("Show or hide the sidebar")
                     .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
@@ -112,6 +113,7 @@ struct TopBar: View {
                            enabled: state.repo != nil) { dismiss in BranchPicker(dismiss: dismiss) }
 
             Spacer(minLength: 8)
+            if state.agentYolo { YoloChip() }
             ViewsButton()
             if state.loading || state.prLoading { ProgressView().controlSize(.small).padding(.horizontal, 10) }
             FetchButton()
@@ -119,7 +121,8 @@ struct TopBar: View {
             PushPreviewButton()
         }
         .frame(height: 52)
-        .background(Theme.panel)
+        .padding(.horizontal, 4)
+        .background(Theme.canvas)          // the toolbar sits on the canvas, not on a panel
         .background(WindowDragArea())
     }
 }

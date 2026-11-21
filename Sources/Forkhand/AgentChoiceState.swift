@@ -65,52 +65,48 @@ extension AppState {
     }
 }
 
-/// The model menu: every account that is set up, with its models. Picking one changes it for this run or chat only.
+/// The model button: the current model, and a searchable list of every account's models with their prices. Picking one changes it for this
+/// run or chat only.
 struct AgentPicker: View {
     @Environment(AppState.self) private var state
     @Binding var selection: AgentChoice
+    @State private var open = false
     @State private var showKey = false
     @State private var keyDraft = ""
 
     var body: some View {
-        let liquid = state.availableModels.filter { ($0.modality ?? "text") == "text" }
-        let zen = state.openCodeModels.map(\.id).filter(AgentChoice.openCodeUsable)
-        Menu {
-            SwiftUI.Section(state.endpointTitle + (state.scanKey.isEmpty ? " · no key" : "")) {
-                if liquid.isEmpty { item(.liquid, state.scanModel, state.scanModel) }
-                ForEach(liquid.prefix(40)) { m in item(.liquid, m.id, m.name ?? m.id) }
-            }
-            SwiftUI.Section(AgentChoice.Source.claude.title) {
-                ForEach(AgentChoice.claudeModels, id: \.id) { m in item(.claude, m.id, m.name) }
-            }
-            SwiftUI.Section(AgentChoice.Source.opencode.title + (state.openCodeKey.isEmpty ? " · no key" : "")) {
-                if state.openCodeKey.isEmpty { Button("Add an OpenCode key…") { keyDraft = ""; showKey = true } }
-                else {
-                    ForEach(zen.isEmpty ? AgentChoice.openCodeFallback : zen, id: \.self) { id in item(.opencode, id, id) }
-                    Button("Change the key…") { keyDraft = ""; showKey = true }
-                }
-            }
-        } label: {
+        Button { open.toggle() } label: {
             HStack(spacing: 5) {
-                // A menu label draws an image at its own size, so the mark used here is one already scaled.
-                if let maker = ModelMaker.of(selection.model), let img = ModelIcon.menuImage(maker) { Image(nsImage: img) } else { Image(systemName: "cpu").font(.scaled(size: 10)).accessibilityHidden(true) }
+                ModelIcon(model: selection.model, size: 13).accessibilityHidden(true)
                 Text(verbatim: selection.short).font(Theme.Font.mono).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.scaled(size: 8, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
             }
         }
-        .menuStyle(.borderlessButton).fixedSize()
+        .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .xs)).fixedSize()
         .help("\(selection.source == .liquid ? state.endpointTitle : selection.source.title) · \(selection.model). Applies to this conversation only.")
+        .accessibilityLabel("Model: \(selection.short)")
         .task { if state.openCodeModels.isEmpty { await state.fetchOpenCodeModels() } }
-        .popover(isPresented: $showKey, arrowEdge: .top) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("OpenCode Zen key").font(Theme.Font.bodyStrong)
-                Text("Kept in your Keychain. Sent only to opencode.ai.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
-                SecureField("sk-…", text: $keyDraft).textFieldStyle(.roundedBorder).frame(width: 300).onSubmit { saveKey() }
-                HStack {
-                    Spacer()
-                    Button("Cancel") { showKey = false }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
-                    Button("Save") { saveKey() }.buttonStyle(PrimerButtonStyle(accent: true)).disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }.padding(12)
+        .popover(isPresented: $open, arrowEdge: .top) {
+            ModelPickerPanel(
+                options: ModelOptions.make(liquid: state.availableModels, liquidFallback: state.scanModel, zen: state.openCodeModels),
+                selection: $selection,
+                state: .init(liquidTitle: state.endpointTitle, liquidHasKey: !state.scanKey.isEmpty, openCodeHasKey: !state.openCodeKey.isEmpty),
+                addKey: { open = false; keyDraft = ""; showKey = true },
+                dismiss: { open = false })
+        }
+        .background {
+            Color.clear.popover(isPresented: $showKey, arrowEdge: .top) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("OpenCode Zen key").font(Theme.Font.bodyStrong)
+                    Text("Kept in your Keychain. Sent only to opencode.ai.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
+                    SecureField("sk-…", text: $keyDraft).textFieldStyle(.roundedBorder).frame(width: 300).onSubmit { saveKey() }
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { showKey = false }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+                        Button("Save") { saveKey() }.buttonStyle(PrimerButtonStyle(accent: true)).disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }.padding(12)
+            }
         }
     }
 
@@ -119,14 +115,5 @@ struct AgentPicker: View {
         guard !k.isEmpty else { return }
         state.openCodeKey = k; showKey = false
         Task { await state.fetchOpenCodeModels() }
-    }
-
-    private func item(_ source: AgentChoice.Source, _ id: String, _ name: String) -> some View {
-        let c = AgentChoice(source: source, model: id)
-        return Button { selection = c } label: {
-            // Menus draw images at their own size, so the mark is scaled first.
-            if let maker = ModelMaker.of(id), let img = ModelIcon.menuImage(maker) { Label { Text(verbatim: (c == selection ? "✓ " : "") + name) } icon: { Image(nsImage: img) } }
-            else { Text(verbatim: (c == selection ? "✓ " : "") + name) }
-        }
     }
 }

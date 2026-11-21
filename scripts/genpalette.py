@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Regenerates Sources/ForkhandCore/Palette.swift from the colour JSON of @primer/primitives 7.10.0 (the source of primer/github-vscode-theme).
+# Regenerates Sources/ForkhandCore/Palette.swift (the GitHub themes; the forkhand ones are written by hand in ForkhandThemes.swift) from the colour JSON of @primer/primitives 7.10.0 (the source of primer/github-vscode-theme).
 # 1. Download dist/json/colors/{light,light_high_contrast,light_colorblind,dark,dark_high_contrast,dark_colorblind,dark_dimmed}.json
 #    from https://cdn.jsdelivr.net/npm/@primer/primitives@7.10.0/dist/json/colors/ into a folder.
 # 2. python3 scripts/genpalette.py <that folder> > Sources/ForkhandCore/Palette.swift
@@ -92,15 +92,17 @@ public struct Palette: Sendable, Hashable {
 for n in names: out.append('    public let %s: RGBA\n'%n)
 out.append('    public let lanes: [RGBA]\n}\n\n')
 out.append('''public enum AppTheme: String, CaseIterable, Sendable, Identifiable {
-    case darkDefault, darkHighContrast, darkColorblind, darkDimmed, lightDefault, lightHighContrast, lightColorblind, darkClassic
+    case forkhandDark, forkhandLight, darkDefault, darkHighContrast, darkColorblind, darkDimmed, lightDefault, lightHighContrast, lightColorblind, darkClassic
     public var id: String { rawValue }
-    public static let standard = AppTheme.darkDefault
+    public static let standard = AppTheme.forkhandDark
 
     public var title: String {
         switch self {
+        case .forkhandDark: "forkhand Dark"
+        case .forkhandLight: "forkhand Light"
 ''')
 for e,t,_,_ in themes: out.append('        case .%s: "%s"\n'%(e,t))
-out.append('        case .darkClassic: "GitHub Dark Classic"\n        }\n    }\n\n    public var isDark: Bool {\n        switch self { case .lightDefault, .lightHighContrast, .lightColorblind: false; default: true }\n    }\n\n    public var palette: Palette {\n        switch self {\n')
+out.append('        case .darkClassic: "GitHub Dark Classic"\n        }\n    }\n\n    public var isDark: Bool {\n        switch self { case .forkhandLight, .lightDefault, .lightHighContrast, .lightColorblind: false; default: true }\n    }\n\n    public var palette: Palette {\n        switch self {\n        case .forkhandDark: .forkhandDark\n        case .forkhandLight: .forkhandLight\n')
 def emit(e,f,lanes):
     out.append('        case .%s: Palette(\n'%e)
     for n in names: out.append('            %s: %s,\n'%(n,sw(f[n])))

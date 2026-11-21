@@ -44,4 +44,19 @@ final class LegacyMigrationTests: XCTestCase {
         XCTAssertEqual(defaults.double(forKey: "textScale"), 1.2)
         XCTAssertEqual(LegacyMigration.copySettings(from: nil, into: defaults), 0)
     }
+
+    func testTheForkhandThemeReplacesOnlyTheOldDefault() {
+        func run(_ saved: String?) -> (Bool, String?) {
+            let suite = "fh-theme-\(UUID().uuidString)", d = UserDefaults(suiteName: suite)!
+            defer { d.removePersistentDomain(forName: suite) }
+            if let saved { d.set(saved, forKey: "appTheme") }
+            let changed = LegacyMigration.adoptForkhandTheme(in: d)
+            XCTAssertFalse(LegacyMigration.adoptForkhandTheme(in: d), "only once")
+            return (changed, d.string(forKey: "appTheme"))
+        }
+        XCTAssertEqual(run("darkDefault").1, "forkhandDark")
+        XCTAssertEqual(run(nil).1, "forkhandDark")
+        XCTAssertEqual(run("darkDimmed").1, "darkDimmed", "an explicit choice is kept")
+        XCTAssertFalse(run("lightDefault").0)
+    }
 }

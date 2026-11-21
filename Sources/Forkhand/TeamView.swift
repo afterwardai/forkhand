@@ -579,6 +579,10 @@ struct AgentForm: View {
                             if draft.agent.model != nil { AgentPicker(selection: Binding(get: { draft.agent.model ?? state.defaultAgent }, set: { draft.agent.model = $0 })) }
                         }
                     }
+                    field("Permissions", note: "What it may do without asking. Its own rules and YOLO switch, on top of the app's.") {
+                        PermissionsEditor(permissions: Binding(get: { draft.agent.permissions ?? .none }, set: { draft.agent.permissions = $0.isEmpty ? nil : $0 }),
+                                          scope: .agent(draft.agent.name.isEmpty ? "this agent" : draft.agent.name), appYolo: state.agentYolo)
+                    }
                     HStack(alignment: .top, spacing: 12) {
                         field("Dollars a step", note: "Empty: the factory's") { input("1.00", $draft.perStep) }
                         field("Dollars a day", note: "Empty: no limit") { input("10.00", $draft.perDay) }

@@ -70,7 +70,7 @@ struct TrailBar: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10).frame(height: 27)
-        .background(Theme.sidebar)
+        .background(Theme.inset)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 

@@ -5,3 +5,4 @@
 dist/
 sparkle.key
 *.p12
+.idea/

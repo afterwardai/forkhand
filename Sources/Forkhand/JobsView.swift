@@ -37,20 +37,15 @@ struct JobsView: View {
     /// On the Agents page: `runs` is every run and the one you open; `catalog` is the jobs there are to start.
     enum Mode { case runs, catalog }
     var mode = Mode.runs
-    @State private var pickedPR: Int?
-    @State private var filter: RunFilter = .all
-    @State private var taskText = ""
-    /// How many rows of the list are built. More are added as you reach the end.
-    @State private var loaded = JobStore.page
-
     enum RunFilter: String, CaseIterable, Identifiable {
         case all = "All", running = "Running", needsYou = "Needs you", failed = "Failed"
         var id: String { rawValue }
-        func matches(_ r: JobRun) -> Bool {
+        /// Answered from a row, not a run, so the list does not read the runs themselves. `blocked` holds the ids of the tasks waiting on a person and of the runs they have made.
+        func matches(_ r: RunListRow.Model, blocked: Set<String>) -> Bool {
             switch self {
             case .all: true
             case .running: r.status == .running || r.status == .queued
-            case .needsYou: r.status == .awaitingApproval || (r.status == .failed && r.posts.isEmpty && r.error != nil && r.kind != .riskScan)
+            case .needsYou: r.status == .awaitingApproval || (r.status == .failed && r.post == nil && r.hasError && !r.isRiskScan) || blocked.contains(r.id) || r.taskID.map(blocked.contains) == true
             case .failed: r.status == .failed
             }
         }
@@ -58,10 +53,10 @@ struct JobsView: View {
 
     var body: some View {
         Group {
-            if mode == .catalog { catalog }
+            if mode == .catalog { JobsCatalog() }
             else if let run = state.jobRun(state.selectedJobID) {
                 HStack(spacing: 0) {
-                    list.frame(width: 330)
+                    RunsListColumn().frame(width: 330)
                     Rectangle().fill(Theme.line).frame(width: 1)
                     JobResultView(run: run).id(run.id)
                 }
@@ -71,127 +66,6 @@ struct JobsView: View {
         }
         .background(Theme.bg)
         .onAppear { state.loadJobs() }
-    }
-
-    // MARK: runs
-
-    private var list: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Runs").font(.scaled(size: 20, weight: .semibold))
-                Spacer()
-                if state.selectedJobID != nil { Button { state.selectedJobID = nil } label: { Label("New", systemImage: "plus") }.buttonStyle(PrimerButtonStyle()) }
-            }.padding(.horizontal, 16).frame(height: 56)
-            SegmentedTabs(items: RunFilter.allCases.map { ($0, $0.rawValue) }, selection: $filter).padding(.horizontal, 14).padding(.vertical, 6)
-            Rectangle().fill(Theme.line).frame(height: 1)
-            let shown = state.jobRuns.filter { filter.matches($0) || (filter == .needsYou && state.task(forRun: $0.id)?.state == .blocked) }
-            if state.jobRuns.isEmpty {
-                Text("Nothing run yet.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(13).frame(maxWidth: .infinity, alignment: .leading)
-                Spacer()
-            } else if shown.isEmpty {
-                Text("No runs match.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(13).frame(maxWidth: .infinity, alignment: .leading)
-                Spacer()
-            } else {
-                SnapScroll(spacing: 0) {
-                    ForEach(shown.prefix(loaded)) { r in
-                        RunListRow(model: .init(r, pr: state.prSummary(for: r), selected: state.selectedJobID == r.id)).equatable()
-                    }
-                    if loaded < shown.count {
-                        // Reaching this row loads the next page.
-                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading more of \(shown.count)…").font(.scaled(size: 12)).foregroundStyle(Theme.faint) }
-                            .frame(maxWidth: .infinity).padding(.vertical, 10)
-                            .onAppear { loaded = JobStore.more(loaded: loaded, total: shown.count) }
-                    }
-                }
-                .onChange(of: filter) { _, _ in loaded = JobStore.page }
-            }
-        }.background(Theme.panel)
-    }
-
-
-    // MARK: nothing selected: what can be run
-
-    private var catalog: some View {
-        PageScroll {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Run a job").font(.scaled(size: 20, weight: .semibold))
-                    Text("An agent reads the repository and does one defined piece of work. Nothing reaches GitHub until you post it.")
-                        .font(.scaled(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                }
-                runAsBar
-                ForEach(JobKind.listed) { kind in card(.builtin(kind)) }
-                HStack {
-                    Text("Your jobs").font(.scaled(size: 15, weight: .semibold))
-                    Spacer()
-                    Button { state.showJobEditor = true } label: { Label("Create or edit jobs", systemImage: "slider.horizontal.3") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
-                }.padding(.top, 8)
-                if state.customJobs.isEmpty {
-                    Text("Start from a template (security audit, release notes, write tests…) or write your own. They are saved in .factory/tasks/ so the team shares them.")
-                        .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(state.customJobs) { t in card(.custom(t)) }
-                if !state.scanProvider.ready {
-                    Label("Add an API key in Settings to run jobs.", systemImage: "exclamationmark.triangle.fill").font(.scaled(size: 12.5)).foregroundStyle(Theme.warn)
-                }
-            }.padding(20).frame(maxWidth: 720, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
-        }
-    }
-
-    /// Starts the job, as the agent picked at the top when there is one, and goes to the run.
-    private func start(_ choice: JobChoice, pr: PullRequest?, task: String = "") {
-        if state.run(choice, pr: pr, task: task, as: state.runAs) != nil { state.section = .jobs }
-    }
-
-    /// Who the jobs below are run as. An agent brings its brief, its skills, its model and its budget, and the run is listed as its work.
-    private var runAsBar: some View {
-        let chosen = state.runAs.flatMap { FactoryAgent.named($0) }
-        return HStack(spacing: 10) {
-            Text("Run as").font(Theme.Font.bodyStrong)
-            Menu {
-                Button("No one in particular") { state.runAs = nil }
-                Divider()
-                ForEach(state.teamAgents) { a in Button { state.runAs = a.id } label: { Label(a.name + (a.isPaused ? " (paused)" : ""), systemImage: a.icon) } }
-            } label: { Label(chosen?.name ?? "No one in particular", systemImage: chosen?.icon ?? "person.crop.circle.dashed") }
-            .menuStyle(.borderedButton).fixedSize()
-            Text(chosen.map { "It brings its brief" + (($0.skills ?? []).isEmpty ? "" : ", \(($0.skills ?? []).count) skill\(($0.skills ?? []).count == 1 ? "" : "s")") + ", its model and its budget. The run is listed as its work." } ?? "The job runs with the model and budget in Settings.")
-                .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(2)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 9).background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-    }
-
-    private func card(_ choice: JobChoice) -> some View {
-        let kind: JobKind = { if case .builtin(let k) = choice { return k }; return .custom }()
-        return Box {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: choice.icon).font(.scaled(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text(choice.title).font(.scaled(size: 14, weight: .semibold))
-                        Text(kind.output == .html ? "visual report" : choice.writes ? "edits in a worktree" : "markdown").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)
-                    }
-                    Text(choice.summary).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 10) {
-                        if kind == .implement {
-                            TextField("What should it build or change?", text: $taskText, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...3)
-                            Button { start(choice, pr: nil, task: taskText); taskText = "" } label: { Label("Plan it", systemImage: "play.fill") }
-                                .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!state.scanProvider.ready || taskText.trimmingCharacters(in: .whitespaces).isEmpty)
-                        } else if !choice.isPR {
-                            Button { start(choice, pr: nil) } label: { Label("Run on \(state.repoDisplayName)", systemImage: "play.fill") }
-                                .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!state.scanProvider.ready)
-                        } else {
-                            Menu {
-                                ForEach(state.pullRequests.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }.prefix(40)) { pr in
-                                    Button("#\(pr.number)  \(pr.title.prefix(60))") { start(choice, pr: pr) }
-                                }
-                            } label: { Label("Run on a PR…", systemImage: "play.fill") }
-                                .menuStyle(.borderlessButton).fixedSize().disabled(!state.scanProvider.ready || state.pullRequests.isEmpty)
-                        }
-                    }.padding(.top, 2)
-                }
-            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        }
     }
 }
 

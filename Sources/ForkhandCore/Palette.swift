@@ -71,12 +71,14 @@ public struct Palette: Sendable, Hashable {
 }
 
 public enum AppTheme: String, CaseIterable, Sendable, Identifiable {
-    case darkDefault, darkHighContrast, darkColorblind, darkDimmed, lightDefault, lightHighContrast, lightColorblind, darkClassic
+    case forkhandDark, forkhandLight, darkDefault, darkHighContrast, darkColorblind, darkDimmed, lightDefault, lightHighContrast, lightColorblind, darkClassic
     public var id: String { rawValue }
-    public static let standard = AppTheme.darkDefault
+    public static let standard = AppTheme.forkhandDark
 
     public var title: String {
         switch self {
+        case .forkhandDark: "forkhand Dark"
+        case .forkhandLight: "forkhand Light"
         case .darkDefault: "GitHub Dark Default"
         case .darkHighContrast: "GitHub Dark High Contrast"
         case .darkColorblind: "GitHub Dark Colorblind"
@@ -89,11 +91,13 @@ public enum AppTheme: String, CaseIterable, Sendable, Identifiable {
     }
 
     public var isDark: Bool {
-        switch self { case .lightDefault, .lightHighContrast, .lightColorblind: false; default: true }
+        switch self { case .forkhandLight, .lightDefault, .lightHighContrast, .lightColorblind: false; default: true }
     }
 
     public var palette: Palette {
         switch self {
+        case .forkhandDark: .forkhandDark
+        case .forkhandLight: .forkhandLight
         case .darkDefault: Palette(
             background: RGBA(0x0D1117),
             sidebar: RGBA(0x010409),

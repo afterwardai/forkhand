@@ -163,6 +163,21 @@ struct OwnerDetail: View {
     @State private var ascending = false
     @State private var picked: Int?
     @State private var confirmScan = false
+    @State private var expanded: Set<Int> = PRRunsAccordion.initiallyExpanded      // PRs whose agent runs are showing
+
+    private func toggleRuns(_ n: Int) {
+        if expanded.contains(n) { expanded.remove(n) } else { expanded.insert(n) }
+    }
+
+    /// A PR row and, when it is open, its agent runs directly under it.
+    @ViewBuilder private func rowBlock(_ pr: PullRequest, cols: TableCols, info: [Int: (pos: Int, size: Int)], runs: [Int: [JobRun]], depth: Int = 0) -> some View {
+        let mine = runs[pr.number] ?? []
+        let open = expanded.contains(pr.number)
+        VStack(spacing: 0) {
+            row(pr, cols: cols, info: info, depth: depth, runCount: mine.count, open: open)
+            if open { PRRunsList(pr: pr, runs: mine, indent: 16 + PRRunsAccordion.toggleWidth + 12 + 30 + CGFloat(depth) * 22) }
+        }
+    }
 
     private var stackInfo: [Int: (pos: Int, size: Int)] {
         var out: [Int: (Int, Int)] = [:]
@@ -176,6 +191,7 @@ struct OwnerDetail: View {
         let info = stackInfo
         let cols = tableCols()
         let rows = visibleRows(info)
+        let runs = PRRunsAccordion.group(state.jobRuns)         // one pass per render, not one filter per row
         let items = stacksFilter == nil ? [] : treeItems()
         VStack(spacing: 0) {
             header
@@ -193,12 +209,12 @@ struct OwnerDetail: View {
                         ForEach(items) { item in
                             switch item {
                             case .header(let s): stackHeader(s)
-                            case .pr(let pr, let depth): row(pr, cols: cols, info: info, depth: depth).overlay(alignment: .leading) { if let c = state.laneColor(forPR: pr.number) { LaneRail(color: c) } }
+                            case .pr(let pr, let depth): rowBlock(pr, cols: cols, info: info, runs: runs, depth: depth).overlay(alignment: .leading) { if let c = state.laneColor(forPR: pr.number) { LaneRail(color: c) } }
                             }
                         }
                     }.padding(.vertical, -6)
                 } else {
-                    SnapScroll(spacing: 0) { ForEach(rows) { pr in row(pr, cols: cols, info: info) } }
+                    SnapScroll(spacing: 0) { ForEach(rows) { pr in rowBlock(pr, cols: cols, info: info, runs: runs) } }
                         .padding(.vertical, -6)
                 }
             }
@@ -355,7 +371,7 @@ struct OwnerDetail: View {
 
     private func columnHeader(_ c: TableCols) -> some View {
         HStack(spacing: 12) {
-            head("Title", .title).padding(.leading, 30).frame(minWidth: TableCols.titleMin - 30, maxWidth: .infinity, alignment: .leading)
+            head("Title", .title).padding(.leading, 30 + PRRunsAccordion.toggleWidth + 12).frame(minWidth: TableCols.titleMin - 30, maxWidth: .infinity, alignment: .leading)
             if c.review { head("Review", .review).frame(width: 128, alignment: .leading) }
             if c.checks { Text("Checks").frame(width: 48) }
             if c.risk { Text("Risk").frame(width: 68, alignment: .leading) }
@@ -384,9 +400,10 @@ struct OwnerDetail: View {
         .buttonStyle(.plain))
     }
 
-    private func row(_ pr: PullRequest, cols c: TableCols, info: [Int: (pos: Int, size: Int)], depth: Int = 0) -> some View {
+    private func row(_ pr: PullRequest, cols c: TableCols, info: [Int: (pos: Int, size: Int)], depth: Int = 0, runCount: Int = 0, open: Bool = false) -> some View {
         let isPicked = picked == pr.number
         return HStack(spacing: 12) {
+            PRRunsToggle(count: runCount, open: open) { withAnimation(.snappy(duration: 0.18)) { toggleRuns(pr.number) } }
             HStack(alignment: .top, spacing: 12) {
                 if depth > 0 { TreeElbow().stroke((stacksFilter != nil ? state.laneColor(forPR: pr.number) : nil)?.opacity(0.8) ?? Theme.faint.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).frame(width: 16, height: 24).padding(.leading, CGFloat(depth - 1) * 22 + 2).padding(.trailing, -4) }
                 PRIcon(color: pr.isDraft ? Theme.faint : Theme.good, size: 16).frame(width: 18).padding(.top, 2)
@@ -395,6 +412,7 @@ struct OwnerDetail: View {
                     Text(verbatim: pr.title).font(.scaled(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
                     HStack(spacing: 8) {
                         Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
+                        if runCount > 0 { PRRunsChip(count: runCount, open: open) { withAnimation(.snappy(duration: 0.18)) { toggleRuns(pr.number) } } }
                         BranchRef(name: pr.head)
                         if let k = pr.agent { AgentTag(kind: k) }
                         PostedIcons(pr: pr.number); FeedbackBadges(pr: pr)

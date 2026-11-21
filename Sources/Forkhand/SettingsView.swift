@@ -22,6 +22,7 @@ struct SettingsView: View {
                 provider
                 if state.scanKind == .endpoint { endpoint; modelPicker }
                 scanning
+                permissions
                 Text("Keys are kept in your Keychain. Diffs are redacted for secrets before an agent sees them, and agents get read-only tools.")
                     .font(.scaled(size: 12)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
             }
@@ -211,6 +212,13 @@ struct SettingsView: View {
                 .padding(.horizontal, 10).frame(height: Self.subtitle(m) != nil ? 40 : 32).frame(maxWidth: .infinity, alignment: .leading)
                 .background(on ? Theme.rowSelected : Color.clear).contentShape(Rectangle())
             }.buttonStyle(.plain)
+        }
+    }
+
+    private var permissions: some View {
+        Box(title: "Permissions") {
+            PermissionsEditor(permissions: Binding(get: { state.globalPermissions }, set: { state.globalPermissions = $0 }), scope: .app)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

@@ -91,7 +91,7 @@ final class AppState {
     var scrollTarget: String?
     var scrollCentered = true
 
-    var pullRequests: [PullRequest] = []
+    var pullRequests: [PullRequest] = [] { didSet { prByNumber = nil; refreshRunRows() } }
     var stacks: [PRStack] = []
     var prError: String?
     var prLoading = false
@@ -152,7 +152,7 @@ final class AppState {
     var conflictChecking: Set<String> = []
 
     // Jobs: kinds of work an agent does for you (review a PR, visualize it, improve the architecture). Each run is kept.
-    var jobRuns: [JobRun] = []
+    var jobRuns: [JobRun] = [] { didSet { refreshRunRows() } }
     var toasts: [AppToast] = []
     var showCommand = false
     /// The pull request open in the drawer, from any page.
@@ -330,6 +330,13 @@ final class AppState {
     }
     var agentScanLimit: Int = UserDefaults.standard.object(forKey: "agentScanLimit") as? Int ?? 12 {      // newest open PRs scanned automatically
         didSet { UserDefaults.standard.set(agentScanLimit, forKey: "agentScanLimit") }
+    }
+    // What agents may do without asking (Settings → Permissions): commands allowed for every agent, and the YOLO switch. See PermissionsState.swift.
+    var agentAllow: [String] = UserDefaults.standard.stringArray(forKey: "agentAllow") ?? [] {
+        didSet { UserDefaults.standard.set(agentAllow, forKey: "agentAllow") }
+    }
+    var agentYolo: Bool = UserDefaults.standard.bool(forKey: "agentYolo") {
+        didSet { UserDefaults.standard.set(agentYolo, forKey: "agentYolo") }
     }
     var agentScanBudget: Double = UserDefaults.standard.object(forKey: "agentScanBudget") as? Double ?? 0.75 {
         didSet { UserDefaults.standard.set(agentScanBudget, forKey: "agentScanBudget") }
@@ -782,7 +789,26 @@ final class AppState {
 
     /// Runs are written off the main thread, one save after another in order, so a long history never stalls the window.
     private static let jobSaves = DispatchQueue(label: "co.architect.forkhand.jobs", qos: .utility)
+    /// Changes ask for a save; the saver turns a burst of them (a streaming agent, a run of status changes) into one write a second.
+    @ObservationIgnored private lazy var jobSaver = SaveCoalescer(interval: 1) { [weak self] in MainActor.assumeIsolated { self?.writeJobs() } }
+    @ObservationIgnored private var flushObservers: [NSObjectProtocol] = []
     private func saveJobs() {
+        if flushObservers.isEmpty {
+            // A save that is still waiting is written when the app goes to the background or quits, so nothing is lost.
+            flushObservers = [NSApplication.didResignActiveNotification, NSApplication.willTerminateNotification].map { name in
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.flushJobs(wait: name == NSApplication.willTerminateNotification) }
+                }
+            }
+        }
+        jobSaver.request()
+    }
+    /// Writes any save that is waiting now; with `wait`, returns only once the file is on disk.
+    func flushJobs(wait: Bool = false) {
+        jobSaver.flush()
+        if wait { Self.jobSaves.sync {} }
+    }
+    private func writeJobs() {
         guard let url = jobsURL else { return }
         let runs = jobRuns
         Self.jobSaves.async { JobStore.save(runs, to: url) }
@@ -797,9 +823,21 @@ final class AppState {
         if jobRuns[i].status != before { runStatusChanged(jobRuns[i]) }
     }
 
+    /// One small value per run for the Runs list, in the order of `jobRuns`. It is replaced only when a row's own fields change, so a run that
+    /// is streaming steps (which changes `jobRuns` on every step) does not redraw the list.
+    private(set) var runRows: [RunListRow.Model] = []
+    @ObservationIgnored private var prByNumber: [Int: PRSummary]?
+    private func refreshRunRows() {
+        let rows = jobRuns.map { RunListRow.Model($0, pr: prSummary(for: $0), selected: false) }
+        if rows != runRows { runRows = rows }
+    }
+
     /// The PR a run is about: the one saved with it, or, for runs saved before that, the open PR with that number.
     func prSummary(for run: JobRun) -> PRSummary? {
-        run.pr ?? run.prNumber.flatMap { n in pullRequests.first { $0.number == n }.map(PRSummary.init) }
+        if let p = run.pr { return p }
+        guard let n = run.prNumber else { return nil }
+        if prByNumber == nil { prByNumber = Dictionary(pullRequests.map { ($0.number, PRSummary($0)) }, uniquingKeysWith: { a, _ in a }) }
+        return prByNumber?[n]
     }
 
     func jobRun(_ id: String?) -> JobRun? { id.flatMap { id in jobRuns.first { $0.id == id } } }
@@ -832,7 +870,8 @@ final class AppState {
         let title = isPR ? "\(label) · \(Theme.prNumber(pr?.number ?? 0))" : "\(label) · \(repoDisplayName)"
         var run = JobRun(kind: kind, prNumber: pr?.number, title: title)
         if let template { run.custom = CustomJobInfo(template) }
-        run.note = note; run.grants = grants; run.agent = agent; run.by = by
+        // What the run may do: the app's rules and YOLO switch, its agent's, and what was approved for it. Kept on the run, so its page shows what it had.
+        run.note = note; run.grants = effectiveGrants(grants, by: by); run.agent = agent; run.by = by
         if isPR { run.pr = pr.map(PRSummary.init) }
         if kind == .implement { run.task = task; run.title = "Implement · " + String(task.prefix(48)) }
         if template?.id == Self.chatTemplateID { run.task = task; run.title = String(task.split(separator: "\n").first?.prefix(60) ?? "Chat") }

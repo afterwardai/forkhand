@@ -129,6 +129,7 @@ enum Snapshot {
 
         let content: AnyView = switch view {
         case "patterns": AnyView(PatternsGallery())
+        case "modelpicker", "modelpicker-search", "modelpicker-fast": AnyView(modelPickerFixture(query: view == "modelpicker-search" ? "sonnet" : view == "modelpicker-fast" ? "anthropic fast" : ""))
         case "toolbar": AnyView(HStack(spacing: 18) {
             ToolbarSegment(icon: "folder", label: "Current repository", value: state.repoDisplayName) { _ in EmptyView() }
             ToolbarSegment(icon: "rectangle.stack", label: "Current worktree", value: state.worktreeName) { _ in EmptyView() }
@@ -146,6 +147,7 @@ enum Snapshot {
         case "postfx": postFixture()
         case "jobsfx", "jobsfx-new", "jobsfx-live": jobsFixture(state, selected: view == "jobsfx", live: view == "jobsfx-live")
         case "missionfx": missionFixture(state)
+        case "jobscatalogfx", "jobscatalogfx-repo": jobsCatalogFixture(state, pr: view == "jobscatalogfx" ? 102 : nil)
         case "reviewfx": reviewFixture(state)
         case "jobeditorfx": jobEditorFixture(state)
         case "insightsfx": insightsFixture(state)
@@ -164,6 +166,7 @@ enum Snapshot {
         case "failure-wt": failureView(worktreeCase: true)
         case "stacks", "stacks-canvas": stacksFixture(state)
         case "owners", "owners-ann", "owners-cy": AnyView(PullRequestsView())
+        case "pr-runs": prRunsFixture(state)
         default: AnyView(HistoryView())
         }
         let root = content
@@ -756,4 +759,18 @@ struct PatternsGallery: View {
     add("Check the quote refusal reason", "qa", .done, ago: 7200, cost: 0.38, result: "All 3 criteria met.")
     add("Write this week's release notes", "release-notes-writer", .ready)
     if let i = state.tasks.firstIndex(where: { $0.job == "agent:staff" && $0.state == .ready }) { TaskBoard.block(state.tasks[i].id, .needsInput, question: "One shared store, or memory per replica?", in: &state.tasks) }
+}
+
+/// The model picker over a catalog. `FH_EXCHANGE_JSON` can point at a saved `/v1/exchange/models` response; without it a small sample is used.
+@MainActor private func modelPickerFixture(query: String) -> some View {
+    var liquid: [ModelInfo] = [ModelInfo(id: "liquid.auto", isRouter: true)]
+    if let path = ProcessInfo.processInfo.environment["FH_EXCHANGE_JSON"], let d = try? Data(contentsOf: URL(fileURLWithPath: path)), let rows = try? ModelCatalog.parseExchange(d) {
+        liquid += rows
+    } else {
+        liquid += [ModelInfo(id: "claude-sonnet-4-5", creator: "Anthropic", outputPrice: 16.4, supportsTools: true), ModelInfo(id: "aion-3.0", creator: "Aion", outputPrice: 2.5, supportsTools: false)]
+    }
+    let zen = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2", "claude-sonnet-4-6"].map { ModelInfo(id: $0) }
+    return ModelPickerPanel(options: ModelOptions.make(liquid: liquid.filter { $0.isText }, liquidFallback: "claude-sonnet-5-5", zen: zen),
+                            selection: .constant(AgentChoice(source: .opencode, model: "claude-sonnet-5-5")),
+                            state: .init(liquidTitle: "Liquid Inference", liquidHasKey: true, openCodeHasKey: true), query: query, addKey: {}, dismiss: {})
 }

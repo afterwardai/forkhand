@@ -70,11 +70,10 @@ struct RunsOverview<Catalog: View>: View {
     private var kinds: [String] { Array(Set(state.jobRuns.map(\.label))).sorted() }
 
     /// One column per day, oldest first, each split by status or by job.
-    private func bars() -> (values: [[Double]], legend: [(String, Color)], markers: [(Int, String)], total: Int, cost: Double) {
+    private func bars(names: [String]) -> (values: [[Double]], legend: [(String, Color)], markers: [(Int, String)], total: Int, cost: Double) {
         let today = cal.startOfDay(for: .now)
         let start = cal.date(byAdding: .day, value: -(days - 1), to: today)!
         let recent = state.jobRuns.filter { $0.startedAt >= start }
-        let names = kinds
         let width = split == .status ? 3 : max(names.count, 1)
         var grid = Array(repeating: Array(repeating: 0.0, count: width), count: days)
         for r in recent {
@@ -97,16 +96,18 @@ struct RunsOverview<Catalog: View>: View {
                 if state.jobRuns.isEmpty {
                     Text(tabs ? "Nothing run yet. Open Run a job to start one." : "Nothing run yet. Start one from Jobs, or give an agent a task.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(.top, 8)
                 } else {
-                    chart
-                    filters
-                    VStack(spacing: 0) { header; table }.padding(.top, 4)
+                    // Worked out once per draw and handed down, not recomputed by each part that needs it.
+                    let all = shown, names = kinds
+                    chart(names: names)
+                    filters(count: all.count, names: names)
+                    VStack(spacing: 0) { header; table(all) }.padding(.top, 4)
                 }
             }.padding(Theme.Space.page)
         }
     }
 
-    private var chart: some View {
-        let b = bars()
+    private func chart(names: [String]) -> some View {
+        let b = bars(names: names)
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 StatLine("**\(b.total)** run\(b.total == 1 ? "" : "s") in the last \(days) days · **\(String(format: "$%.2f", b.cost))** spent")
@@ -118,13 +119,13 @@ struct RunsOverview<Catalog: View>: View {
         }.padding(15).panel()
     }
 
-    private var filters: some View {
+    private func filters(count: Int, names: [String]) -> some View {
         HStack(spacing: 10) {
             FilterMenu(options: [(Status.any, "All runs"), (.running, "Running"), (.needsYou, "Needs you"), (.failed, "Failed"), (.done, "Done")], selection: $status)
-            FilterMenu(options: [("all", "All jobs")] + kinds.map { ($0, $0) }, selection: $kind)
+            FilterMenu(options: [("all", "All jobs")] + names.map { ($0, $0) }, selection: $kind)
             FilterMenu(options: [("all", "All agents")] + state.teamAgents.map { ($0.id, $0.name) } + [("none", "No agent")], selection: $who)
             Spacer()
-            Text(verbatim: "\(shown.count) run\(shown.count == 1 ? "" : "s")").font(.scaled(size: 13.5)).foregroundStyle(Theme.mutedForeground)
+            Text(verbatim: "\(count) run\(count == 1 ? "" : "s")").font(.scaled(size: 13.5)).foregroundStyle(Theme.mutedForeground)
         }
     }
 
@@ -154,8 +155,7 @@ struct RunsOverview<Catalog: View>: View {
         cal.isDateInToday(d) ? "Today" : cal.isDateInYesterday(d) ? "Yesterday" : d.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
 
-    @ViewBuilder private var table: some View {
-        let all = shown
+    @ViewBuilder private func table(_ all: [JobRun]) -> some View {
         // Only a page of rows is built; reaching the end of it builds the next.
         let rows = Array(all.prefix(loaded))
         if rows.isEmpty {
@@ -199,7 +199,7 @@ struct RunsOverview<Catalog: View>: View {
                 Group { if let m = r.model { ModelLabel(model: m, size: 14, font: .body) } else { Text(verbatim: "–") } }
                     .foregroundStyle(Theme.mutedForeground).lineLimit(1).frame(width: wModel, alignment: .leading)
                 statusPill(r).frame(width: wStatus, alignment: .leading)
-                Text(verbatim: Ago.short(r.finishedAt ?? r.startedAt) + (Ago.short(r.finishedAt ?? r.startedAt) == "now" ? "" : " ago")).foregroundStyle(Theme.mutedForeground).frame(width: wAgo, alignment: .trailing)
+                Text(verbatim: { let a = Ago.short(r.finishedAt ?? r.startedAt); return a == "now" ? a : a + " ago" }()).foregroundStyle(Theme.mutedForeground).frame(width: wAgo, alignment: .trailing)
             }
             .font(.scaled(size: 14.5)).padding(.horizontal, 24).frame(height: Theme.Space.rowRoomy).frame(maxWidth: .infinity)
             .overlay(alignment: .top) { Rectangle().fill(Theme.borderMuted).frame(height: 1) }

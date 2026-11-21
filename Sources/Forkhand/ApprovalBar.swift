@@ -34,6 +34,12 @@ struct ApprovalBar: View {
                 Button { state.resolveDenials(run, pr: pr, yolo: false) } label: { Label("Approve and run again", systemImage: "checkmark.shield") }
                     .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!canRun)
                     .help("Allow " + Set(run.denials.map(\.rule)).sorted().joined(separator: ", ") + " and run the job again as a new run")
+                Menu {
+                    Button("For every agent") { state.alwaysAllow(run, pr: pr, forAgent: false) }
+                    if let a = run.by.flatMap({ FactoryAgent.named($0) }) { Button("Only for \(a.name)") { state.alwaysAllow(run, pr: pr, forAgent: true) } }
+                } label: { Label("Always allow", systemImage: "checklist.checked") }
+                    .menuStyle(.button).buttonStyle(PrimerButtonStyle(variant: .outline)).fixedSize().disabled(!canRun)
+                    .help("Add these commands to the allowed list, so no job is refused them again, and run this one again")
                 Button { confirmYolo = true } label: { Label("YOLO", systemImage: "bolt.fill") }
                     .buttonStyle(PrimerButtonStyle(danger: true)).disabled(!canRun)
                     .help("Run again with every permission check off")

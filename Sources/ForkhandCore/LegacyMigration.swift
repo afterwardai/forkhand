@@ -27,12 +27,26 @@ public enum LegacyMigration {
         return n
     }
 
-    /// Both steps, once per launch, against the real locations. Cheap when there is nothing to do.
+    /// The forkhand look became the default theme. Someone still on the old default (GitHub Dark Default, or no choice saved) moves to it once;
+    /// anyone who picked another theme keeps it. Returns whether it changed the theme.
+    @discardableResult
+    public static func adoptForkhandTheme(in defaults: UserDefaults) -> Bool {
+        let flag = "forkhandThemeAdopted"
+        guard !defaults.bool(forKey: flag) else { return false }
+        defaults.set(true, forKey: flag)
+        guard [nil, "darkDefault"].contains(defaults.string(forKey: "appTheme")) else { return false }
+        defaults.set("forkhandDark", forKey: "appTheme")
+        return true
+    }
+
+    /// Every step, once per launch, against the real locations. Cheap when there is nothing to do.
     public static func run() {
         if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first { moveSupportFolder(in: support) }
         let flag = "legacySettingsCopied"
-        guard !UserDefaults.standard.bool(forKey: flag) else { return }
-        copySettings(from: UserDefaults.standard.persistentDomain(forName: oldBundleID), into: UserDefaults.standard)
-        UserDefaults.standard.set(true, forKey: flag)
+        if !UserDefaults.standard.bool(forKey: flag) {
+            copySettings(from: UserDefaults.standard.persistentDomain(forName: oldBundleID), into: UserDefaults.standard)
+            UserDefaults.standard.set(true, forKey: flag)
+        }
+        adoptForkhandTheme(in: UserDefaults.standard)
     }
 }

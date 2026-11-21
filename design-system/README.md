@@ -1,34 +1,48 @@
-# Factory UI
+# forkhand design system (v2)
 
-The design system for forkhand: a native macOS client that reviews, runs and ships work done by people and agents. It borrows the structure of shadcn/ui (semantic token pairs, one radius that derives the rest, a small set of variants per component) and keeps a dense, near-black, Mac-native look.
+The design system for forkhand: a native macOS client that reviews, runs and ships work done by people and agents. It is neutral first. Almost every pixel is gray; color is kept for what you can act on and what is alive. The reference for the structure is IntelliJ's Islands theme: floating panels on a darker canvas, outlined buttons, one accent for selection.
+
+`tokens.json` and `tokens.css` are generated from the Swift palettes (`Sources/ForkhandCore/ForkhandThemes.swift`) by `python3 scripts/design-tokens.py`, so the documented colors are the shipped ones. `Sources/Forkhand/Theme.swift` and `Brand.swift` are the SwiftUI side; `swiftui-mapping.md` says how a token lands there.
 
 ## Principles
 
-1. **Two accents, two meanings.** Blue (`primary`) is what you do: the one main action, the selected state. Orange (`agent`) is what the factory is doing right now: a running slot, a live timer, an Agent chip. They never trade jobs. Everything else is neutral.
-2. **Every surface has a foreground.** A fill token always ships with the token for text on it: `card` / `card-foreground`, `primary` / `primary-foreground`. A component takes both or neither, so contrast is decided once, in the token.
-3. **One radius.** `--radius` is 10px. Chips are 0.6 of it, controls 0.8, cards 1.4. Change one number and the whole interface changes shape.
-4. **Borders, not shadows.** Cards are flat with a 1px `border`. Only things that float (menus, the command palette, toasts, sheets) get a shadow.
-5. **State is a chip.** In a card or table, status is a tinted chip: 12% fill, 28% border, text in the status colour. Inline, it is a dot and a word. Never a filled status badge.
-6. **Numbers are data.** Tabular figures, one big number per card, ids and costs in mono. Group labels are the only small caps in the interface.
-7. **The focus ring is part of the control.** 3px, `ring` at 50%, outside the border. Every focusable control has it; none removes it.
+1. **Neutral first.** Surfaces, lines and text are gray. A screen with no color in it is correct.
+2. **Two accents, two meanings.** Lead blue is you: the selected row, the focus ring, the one filled button. Agent orange is your agents: running now, the live timer, an agent chip. They never trade jobs.
+3. **Status is a dot and a word.** Green, amber and red appear as a dot and text. A destructive action is outlined red, never a red slab. "Done" (merged) is the one extra hue.
+4. **Islands.** The sidebar and the page are panels (`background`) floating on the canvas (`canvas`) with an 8px gap, a 12px radius and a 1px hairline. No heavy divider lines between them.
+5. **Outline before fill.** One filled blue button per screen (`cta`). Every other button is outlined or ghost.
+6. **Charts use gray.** Runs, days and shares are `bar` gray. Orange means a run is live, red outline means it failed, a white dot means it was posted. What kind of job it was is in the label, not the hue.
+7. **One row, one radius.** Controls are 30px high with a 7px radius, cards are 10, islands are 12, chips are 6. One icon size.
+8. **The focus ring is part of the control.** 3px, lead blue at 50%, outside the border. Nothing removes it.
 
-## Content fundamentals
+## Surfaces
 
-- Sentence case everywhere. Buttons say what happens: "Approve and run", "Fix with agent", "Post comment". The toast after says the same verb in the past tense: "Comment posted".
-- Name things by what a person recognises: "Needs you", "Running", "Queue". Not "pending approvals" or "worker pool".
+| Token | Role |
+|---|---|
+| `canvas` | The window behind the islands (the palette's `sidebar` slot; `Theme.canvas`) |
+| `background` | A panel: the sidebar and the page |
+| `inset` | Wells: code, editors, segmented tracks |
+| `card` | Cards inside a panel |
+| `secondary`, `hover` | Raised controls; selected and hovered rows |
+| `popover` | Menus, tooltips, toasts: the only things with a shadow |
+
+Both themes are defined, dark and light. Dark is the default. The GitHub palettes (Dark Default, Dimmed, High Contrast, Colorblind, Light) are still in Settings for people who want them; they use the same slots, so the islands layout works in all of them.
+
+## Content
+
+- Sentence case everywhere. Buttons say what happens: "Run a job", "Approve and run". The toast after uses the past tense: "Comment posted".
+- Name things by what a person recognises: "Needs you", "Running", "Queue".
 - Errors say what happened and what to do: "Today's budget of $40 is spent. Raise daily_usd in .factory/budgets.yml to run more." No apology, no "oops".
-- Empty states point at the next action: "No wiki yet. Write the wiki so Plan and Implement runs can read it."
-- Times are short: "now", "5m", "3h", "2d". Durations are clocks: `1:20`. Costs are `$0.31`.
+- Times are short: "now", "5m", "3h". Durations are clocks: `1:20`. Costs are `$0.31`.
 
-## Visual foundations
+## Type
 
-- **Surfaces.** `background` is the canvas, `card` the first raised step, `popover` the second, `muted` and `accent` the quiet fills for wells and hover. Light and dark are both defined; dark is the default.
-- **Density.** Default control height is 30px, rows are 40px, card header is 44px. This is a Mac tool for people who scan a lot of rows.
-- **Type.** SF Pro through the system stack; SF Mono for data. Weights 400, 500, 600 only.
-- **Data.** Spend and activity are drawn as columns of dots (a dot-matrix bar) or 4px bars. Lines are for trends over many points only.
-- **Motion.** Only motion that answers an action: a row expanding, a toast arriving, a count changing. Nothing loops except the progress spinner and the live timer.
-- **Icons.** SF Symbols at 12 to 14px, `muted-foreground` unless the control is active.
+SF Pro through the system stack; SF Mono for ids, costs, durations and branch names. Three weights: 400, 500, 600. Group labels are the only small caps.
 
-## Reading the previews
+## The mark
 
-Each component page shows its variants and states in both themes. The dark theme is the app; the light theme is there so a future light mode is a token swap and not a redesign.
+Three tines: a blue lead tine (you) and two orange tines (your agents), on a fork, drawn in a 64-unit box. `ForkhandMark` in `Brand.swift` draws it; `scripts/make-icon.swift` renders the app icon from the same geometry. At 16px only the center tine and the blue dot remain.
+
+## Status of the component pages
+
+The pages under `components/` were written for the earlier GitHub-based look. They describe the same components but not yet the v2 values; the tokens above are current.
