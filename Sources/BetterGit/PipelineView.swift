@@ -20,9 +20,13 @@ struct PipelineView: View {
             GoalsPanel()
             if !model.needsYou.isEmpty { needsYou(model.needsYou) }
             GeometryReader { g in
+                // Every column is the same width: an equal share of the window, and never narrower than a card needs. When the window is too
+                // narrow for that, the board scrolls sideways and the columns keep their width.
+                let n = CGFloat(WorkLane.allCases.count)
+                let each = max(300, ((g.size.width - 48 - 12 * (n - 1)) / n).rounded(.down))
                 let cols = HStack(alignment: .top, spacing: 12) {
                     ForEach(WorkLane.allCases) { lane in
-                        column(lane, model.lanes[lane] ?? [], count: model.count(lane), working: lane == .building ? working : []).frame(minWidth: 260)
+                        column(lane, model.lanes[lane] ?? [], count: model.count(lane), working: lane == .building ? working : []).frame(width: each)
                     }
                 }.padding(.horizontal, 24).padding(.bottom, 20)
                 if Snapshot.active { cols.frame(width: g.size.width, height: g.size.height, alignment: .top) }

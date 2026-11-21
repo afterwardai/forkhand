@@ -3970,4 +3970,28 @@ final class TeamTests: XCTestCase {
         let old = try JSONDecoder().decode(FactoryGoal.self, from: Data(#"{"id":"1","prompt":"p","title":"p","state":"running","tasks":{},"createdAt":0}"#.utf8))
         XCTAssertTrue(old.messages.isEmpty)                                       // a goal saved before the channel existed still loads
     }
+
+    func testLocalWorkSaysWhatGitHubDoesNotHave() {
+        XCTAssertNil(LocalWork(branch: "a").summary)
+        XCTAssertEqual(LocalWork(branch: "a", uncommitted: 1).summary, "1 uncommitted file")
+        XCTAssertEqual(LocalWork(branch: "a", uncommitted: 3, unpushed: 2).summary, "3 uncommitted files, 2 commits not pushed")
+        XCTAssertEqual(LocalWorkScan.changedCount(" M a.swift\n?? b.swift\n\n"), 2)
+        let plan = LocalWorkScan.plan(heads: ["a", "b", "c", "a"], local: ["a", "b", "main"], remote: ["a"], worktrees: ["b": "/w/b"])
+        XCTAssertEqual(plan.map(\.branch), ["a", "b"])                              // c isn't on this Mac; a is asked about once
+        XCTAssertEqual(plan.map(\.compare), [true, false])                          // origin's b isn't known here, so nothing to count against
+        XCTAssertEqual(plan.map(\.path), [nil, "/w/b"])
+    }
+
+    func testACommitFindsItsPullRequest() {
+        let prs = [(number: 7, head: "feat/a"), (number: 9, head: "fix/b")]
+        func find(_ hash: String, _ subject: String, _ refs: [String], _ commits: [Int: [String]] = [:]) -> Int? {
+            PRForCommit.number(hash: hash, subject: subject, refs: refs, prs: prs, commits: commits)
+        }
+        XCTAssertEqual(find("aaa", "work", ["origin/feat/a"]), 7)                 // the head branch, as the remote names it
+        XCTAssertEqual(find("aaa", "work", ["fix/b"]), 9)
+        XCTAssertEqual(find("bbb", "earlier work", [], [9: ["bbb", "ccc"]]), 9)   // an older commit of the pull request, once its commits are read
+        XCTAssertEqual(find("ddd", "fix the thing (#7)", []), 7)
+        XCTAssertNil(find("ddd", "fix the thing (#8)", []))                       // a pull request that isn't open here
+        XCTAssertNil(find("eee", "work", ["main"]))
+    }
 }

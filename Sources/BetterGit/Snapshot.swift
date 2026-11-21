@@ -25,6 +25,10 @@ enum Snapshot {
         let state = AppState()
         await state.open(repo)
         if view.hasPrefix("history-selected"), let first = state.rows.first { await state.select(commit: first.id) }
+        if view == "history-selected-pr", let first = state.rows.first {
+            state.injectSamplePRs()
+            if let pr = state.pullRequests.first { state.prCommits[pr.number] = [PRCommit(oid: first.id, headline: "x", body: "", authors: [], date: nil)] }
+        }
         if view.hasPrefix("shell") {
             switch view {
             case "shell-activity": state.section = .activity; await state.loadActivity()
@@ -193,6 +197,7 @@ private func failureView(worktreeCase: Bool) -> AnyView {
 extension AppState {
     /// Fixture for snapshots only.
     func injectSamplePRs() {
+        localWork = ["ledger-schema": LocalWork(branch: "ledger-schema", path: "/Users/me/w/ledger-schema", uncommitted: 3, unpushed: 2), "ledger-export": LocalWork(branch: "ledger-export", unpushed: 1)]
         let p = { (n: Int, h: String, b: String, a: String, d: Bool, r: PullRequest.Review, c: PullRequest.Checks, rv: [String]) in
             PullRequest(number: n, title: "Sample change \(n): \(h)", head: h, base: b, author: a, isDraft: d,
                         review: r, checks: c, reviewers: rv, additions: n * 7, deletions: n * 2,

@@ -56,3 +56,17 @@ extension GitHubClient {
         return out.stdout
     }
 }
+
+/// Which open pull request a commit belongs to, so History can show the pull request beside it.
+public enum PRForCommit {
+    /// By the pull request's own commit list when it has been read, by a branch on the commit that is the pull request's head,
+    /// or by the "(#12)" a squash merge leaves at the end of the subject.
+    public static func number(hash: String, subject: String, refs: [String], prs: [(number: Int, head: String)], commits: [Int: [String]]) -> Int? {
+        if let hit = prs.first(where: { commits[$0.number]?.contains(hash) == true }) { return hit.number }
+        let names = Set(refs.map { r in r.split(separator: "/", maxSplits: 1).count == 2 && r.hasPrefix("origin/") ? String(r.dropFirst(7)) : r })
+        if let hit = prs.first(where: { names.contains($0.head) }) { return hit.number }
+        guard subject.hasSuffix(")"), let open = subject.range(of: "(#", options: .backwards) else { return nil }
+        guard let n = Int(subject[open.upperBound...].dropLast()) else { return nil }
+        return prs.contains { $0.number == n } ? n : nil
+    }
+}

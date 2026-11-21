@@ -34,9 +34,14 @@ struct PRPage: View {
     @Environment(AppState.self) private var state
     let pr: PullRequest
     let viewID: UUID
+    /// Inside another page's side pane (History): no close button, since there is no view to close.
+    var embedded = false
     @State private var tab: PRTab = Snapshot.prTab ?? .overview
     @State private var chosenPath: String?
     @State private var width: CGFloat = 0
+    /// The same page in a narrow pane: smaller margins, the three meters stacked, short tab names, and the file list above the diff.
+    private var compact: Bool { width > 0 && width < 640 }
+    private var gutter: CGFloat { compact ? 12 : 20 }
 
     var body: some View {
         let detail = state.prDetails[pr.number]
@@ -46,14 +51,15 @@ struct PRPage: View {
             Group {
                 switch tab {
                 case .overview: overview(detail)
-                case .commits: PageScroll { VStack(alignment: .leading, spacing: 16) { CommitsCard(pr: pr); if (state.prCommits[pr.number] ?? []).isEmpty { note(state.prCommitsLoading.contains(pr.number) ? "Reading the commits…" : "No commits were found.") } }.padding(20).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
+                case .commits: PageScroll { VStack(alignment: .leading, spacing: 16) { CommitsCard(pr: pr); if (state.prCommits[pr.number] ?? []).isEmpty { note(state.prCommitsLoading.contains(pr.number) ? "Reading the commits…" : "No commits were found.") } }.padding(gutter).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
                 case .checks: checks(detail)
-                case .files: ReviewSplit(pr: pr, selected: $chosenPath, listDefault: 280)
+                case .files: ReviewSplit(pr: pr, selected: $chosenPath, listDefault: 280, stacked: compact)
                 case .runs: runs
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(Theme.background)
+        .measuredWidth($width)
         .task(id: pr.number) { if !Snapshot.active { await state.loadPRDetail(pr.number); await state.loadFeedback(pr.number); await state.loadPRCommits(pr.number) } }
     }
 
@@ -63,12 +69,14 @@ struct PRPage: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
                 (Text(verbatim: pr.title).foregroundStyle(Theme.foreground) + Text(verbatim: "  " + Theme.prNumber(pr.number)).foregroundStyle(Theme.faint))
-                    .font(.scaled(size: 22, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .font(.scaled(size: compact ? 17 : 22, weight: .semibold)).lineLimit(compact ? 3 : 2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 Spacer(minLength: 12)
                 if let u = pr.url ?? state.prURL(pr.number) {
-                    Button { NSWorkspace.shared.open(u) } label: { Label("View on GitHub", systemImage: "arrow.up.right.square") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+                    if compact { Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square").font(.scaled(size: 11)) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("View on GitHub") }
+                    else { Button { NSWorkspace.shared.open(u) } label: { Label("View on GitHub", systemImage: "arrow.up.right.square") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)) }
                 }
-                DrawerClose(id: viewID, isLast: true)
+                if embedded { Button { state.openPR(pr.number) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(size: 11)) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("Open this pull request as a full page") }
+                else { DrawerClose(id: viewID, isLast: true) }
             }
             FlowLayout(spacing: 8) {
                 statePill
@@ -89,7 +97,7 @@ struct PRPage: View {
                 PostedIcons(pr: pr.number)
             }
         }
-        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, compact ? 14 : 24).padding(.top, compact ? 14 : 20).padding(.bottom, compact ? 8 : 12).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var statePill: some View {
@@ -118,7 +126,10 @@ struct PRPage: View {
             case .overview: nil
             }
         }
-        return UnderlineTabs(items: PRTab.allCases.map { (value: $0, title: $0.title, count: count($0)) }, selection: $tab).padding(.horizontal, 14)
+        let short: (PRTab) -> String = { $0 == .files ? "Files" : $0 == .runs ? "Runs" : $0.title }
+        let bar = UnderlineTabs(items: PRTab.allCases.map { (value: $0, title: compact ? short($0) : $0.title, count: count($0)) }, selection: $tab).padding(.horizontal, compact ? 4 : 14)
+        // In a pane too narrow for five tabs the bar scrolls sideways instead of squeezing the page.
+        return Group { if compact && !Snapshot.active { ScrollView(.horizontal, showsIndicators: false) { bar.frame(minWidth: width) } } else { bar } }
     }
 
     private func note(_ text: String) -> some View {
@@ -130,9 +141,10 @@ struct PRPage: View {
     private func overview(_ d: PRDetail?) -> some View {
         let item = state.inboxItems.first { $0.id == "pr:\(pr.number)" }
         return PageScroll {
-            Adaptive(width: width, breakpoint: 980, side: 320, spacing: 28) {
+            Adaptive(width: width, breakpoint: 980, side: 320, spacing: compact ? 16 : 28) {
                 VStack(alignment: .leading, spacing: 16) {
                     mergeBox(d)
+                    PRShip(pr: pr, style: .bar)
                     PRActionsBar(pr: pr)
                     if item != nil { PRDetailPane(item: item, pr: pr, drawerID: viewID, only: .why) }
                     description(d)
@@ -143,9 +155,8 @@ struct PRPage: View {
             } second: {
                 side(item)
             }
-            .padding(20)
+            .padding(gutter)
         }
-        .measuredWidth($width)
     }
 
     /// What stands between this pull request and a merge: the state in a sentence, then checks, comments and approvals, each with a bar.
@@ -188,13 +199,23 @@ struct PRPage: View {
                 Spacer(minLength: 8)
             }.padding(12)
             Rectangle().fill(Theme.lineMuted).frame(height: 1)
-            HStack(spacing: 0) {
-                meter("Checks", checks.0, checks.1, checks.2) { tab = .checks }
-                Rectangle().fill(Theme.lineMuted).frame(width: 1)
-                meter("Comments", comments.0, comments.1, comments.2, action: nil)
-                Rectangle().fill(Theme.lineMuted).frame(width: 1)
-                meter("Approvals", approvals.0, approvals.1, approvals.2, action: nil)
-            }.fixedSize(horizontal: false, vertical: true)
+            if compact {
+                VStack(spacing: 0) {
+                    meter("Checks", checks.0, checks.1, checks.2) { tab = .checks }
+                    Rectangle().fill(Theme.lineMuted).frame(height: 1)
+                    meter("Comments", comments.0, comments.1, comments.2, action: nil)
+                    Rectangle().fill(Theme.lineMuted).frame(height: 1)
+                    meter("Approvals", approvals.0, approvals.1, approvals.2, action: nil)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    meter("Checks", checks.0, checks.1, checks.2) { tab = .checks }
+                    Rectangle().fill(Theme.lineMuted).frame(width: 1)
+                    meter("Comments", comments.0, comments.1, comments.2, action: nil)
+                    Rectangle().fill(Theme.lineMuted).frame(width: 1)
+                    meter("Approvals", approvals.0, approvals.1, approvals.2, action: nil)
+                }.fixedSize(horizontal: false, vertical: true)
+            }
         }
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
     }
@@ -280,11 +301,11 @@ struct PRPage: View {
                     }
                 }
                 PRDetailPane(pr: pr, drawerID: viewID, only: .checks)
-            }.padding(20).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(gutter).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var runs: some View { RunsWorkspace(pr: pr, viewID: viewID) }
+    private var runs: some View { RunsWorkspace(pr: pr, viewID: viewID, stacked: compact) }
 }
 
 /// "Views" in the top bar: every pull request and run you have opened. Click one to go to it; ⌘-click anything elsewhere to add it here without leaving.

@@ -83,7 +83,7 @@ struct HistoryView: View {
                 .frame(width: listW)
                 if showDetail {
                     ResizeHandle(width: $storedDetail, range: 320...1000, direction: -1, reset: 480)
-                    CommitDetail(row: state.rows.first { $0.id == state.selectedCommit }, files: state.files)
+                    HistoryDetail(row: state.rows.first { $0.id == state.selectedCommit }, files: state.files)
                         .task { if !state.sessionsLoaded { await state.loadSessions() } }
                         .id(state.selectedCommit)
                         .frame(width: detailW)

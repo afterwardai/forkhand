@@ -363,7 +363,7 @@ struct OwnerDetail: View {
             if c.updated { head("Updated", .updated).fixedSize().frame(width: 84, alignment: .trailing) }
             if c.stack { head("Stack", .stack).frame(width: 56, alignment: .leading) }
             if c.author { head("Author", .author).frame(width: 140, alignment: .leading) }
-            Color.clear.frame(width: 60)
+            Color.clear.frame(width: 90)
         }
         .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
         .padding(.horizontal, 16).frame(height: 31)
@@ -402,6 +402,7 @@ struct OwnerDetail: View {
                             Text(verbatim: shortAge(d)).font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                         }
                     }
+                    PRShip(pr: pr)
                     // What a dropped column would have said.
                     if !(c.review && c.risk && c.changes) {
                         HStack(spacing: 10) {
@@ -486,7 +487,8 @@ struct OwnerDetail: View {
             .help(scanning ? "An agent is reading this PR" : scanned ? "Scanned. Open the result" : "Request a risk scan from an agent")
             Button { state.openPR(pr.number) } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()) }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Preview this pull request")
-        }.frame(width: 60, alignment: .trailing)
+            PRShip(pr: pr, style: .menu)
+        }.frame(width: 90, alignment: .trailing)
     }
 
     @ViewBuilder private func reviewCell(_ pr: PullRequest) -> some View {

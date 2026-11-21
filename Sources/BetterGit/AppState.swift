@@ -366,6 +366,8 @@ final class AppState {
     @ObservationIgnored var externalWatch: [String: Task<Void, Never>] = [:]
     /// What is being done to a pull request on GitHub right now, by number.
     var prActionBusy: [Int: String] = [:]
+    /// By head branch: what this Mac has for a pull request that GitHub doesn't.
+    var localWork: [String: LocalWork] = [:]
     /// Pull requests closed or merged from here in this session, so their page can say so and offer to reopen.
     var closedPRs: [Int: String] = [:]
     /// The run whose result fills the window.
@@ -1372,6 +1374,7 @@ final class AppState {
             pullRequests = pullRequests.map { p in byNumber[p.number].map { p.withChecks($0.checks, mergeable: $0.mergeable) } ?? p }
             stacks = StackDetector.stacks(from: pullRequests)
         }
+        Task { await loadLocalWork() }
         Task { await refreshFeedbackSummaries() }
         Task { await scanRisk(); await scanWithAgents() }
     }

@@ -7,6 +7,8 @@ struct ReviewSplit: View {
     let pr: PullRequest
     @Binding var selected: String?
     var listDefault: CGFloat = 230
+    /// In a narrow pane: the file list on top, the diff under it.
+    var stacked = false
     @AppStorage("reviewListWidth") private var storedWidth = 0.0
 
     var body: some View {
@@ -16,10 +18,17 @@ struct ReviewSplit: View {
         let path = selected ?? Snapshot.file2 ?? risk.first(where: { $0.category != .generated })?.path ?? risk.first?.path
         let file = patch.first { $0.path == path }
         let listW = Binding<Double>(get: { storedWidth > 0 ? storedWidth : Double(listDefault) }, set: { storedWidth = $0 })
-        HStack(spacing: 0) {
-            ReviewFileList(files: risk, selected: path, showReason: listW.wrappedValue >= 260) { selected = $0 }
-                .frame(width: CGFloat(listW.wrappedValue)).background(Theme.card)
-            ResizeHandle(width: listW, range: 150...520, direction: 1, reset: Double(listDefault))
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            if stacked {
+                ReviewFileList(files: risk, selected: path, showReason: false) { selected = $0 }
+                    .frame(height: min(CGFloat(max(risk.count, 2)) * 28 + 36, 210)).clipped().background(Theme.card)
+                Rectangle().fill(Theme.line).frame(height: 1)
+            } else {
+                ReviewFileList(files: risk, selected: path, showReason: listW.wrappedValue >= 260) { selected = $0 }
+                    .frame(width: CGFloat(listW.wrappedValue)).background(Theme.card)
+                ResizeHandle(width: listW, range: 150...520, direction: 1, reset: Double(listDefault))
+            }
             Group {
                 if let file { DiffViewer(file: file).id(file.id) }
                 else if state.prDetailLoading.contains(pr.number) || (detail == nil && state.prDetailError[pr.number] == nil) {

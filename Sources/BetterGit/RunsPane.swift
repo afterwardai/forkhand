@@ -13,6 +13,8 @@ struct RunsWorkspace: View {
     @Environment(AppState.self) private var state
     let pr: PullRequest
     let viewID: UUID
+    /// In a narrow pane: the list of runs on top, the chosen one under it.
+    var stacked = false
     @State private var selected: String?
     @State private var composing = Snapshot.composing
     @AppStorage("runsListWidth") private var listWidth = 248.0
@@ -22,9 +24,15 @@ struct RunsWorkspace: View {
     var body: some View {
         let runs = list
         let shown = composing ? nil : runs.first { $0.id == selected } ?? runs.first
-        HStack(spacing: 0) {
-            sidebar(runs, shown: shown?.id).frame(width: listWidth)
-            Rectangle().fill(Theme.line).frame(width: 1)
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        layout {
+            if stacked {
+                sidebar(runs, shown: shown?.id).frame(height: min(CGFloat(runs.count) * 46 + 52, 190)).clipped()
+                Rectangle().fill(Theme.line).frame(height: 1)
+            } else {
+                sidebar(runs, shown: shown?.id).frame(width: listWidth)
+                Rectangle().fill(Theme.line).frame(width: 1)
+            }
             Group {
                 if let shown { JobResultView(run: shown).id(shown.id) }
                 else { NewChatPane(pr: pr, viewID: viewID, hasRuns: !runs.isEmpty) { show($0) } }
