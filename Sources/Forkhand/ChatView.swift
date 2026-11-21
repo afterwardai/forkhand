@@ -387,7 +387,16 @@ struct RunChat: View {
                  pr: pr, placeholder: "Ask about this run…", suggestions: ChatPrompts.resultSuggestions, runID: run.id,
                  rerun: run.external != nil ? nil : { note in
                      // The next attempt opens where this one is shown, so the conversation carries on in front of you.
-                     let id = state.rerun(run, pr: pr, note: note.isEmpty ? nil : note, agent: state.chatAgents[AppState.chatKey(run: run.id)])
+                     // A run that only reads (a review, a scan) cannot make changes however it is asked, so acting on it starts a chat in its own
+                     // worktree on the pull request's branch, given the run's findings and what you asked.
+                     let id: String?
+                     if !run.writes, pr != nil {
+                         let findings = run.isHTML ? ChatPrompts.plainText(fromHTML: run.output ?? "") : (run.output ?? "")
+                         let task = "\(note)\n\nThis is the result of \"\(run.label)\" to work from. Make the changes it calls for:\n\(String(findings.prefix(12_000)))"
+                         id = state.startChat(task, pr: pr, worktree: true, agent: state.chatAgents[AppState.chatKey(run: run.id)])
+                     } else {
+                         id = state.rerun(run, pr: pr, note: note.isEmpty ? nil : note, agent: state.chatAgents[AppState.chatKey(run: run.id)])
+                     }
                      guard let id else { return }
                      state.chatAgents[AppState.chatKey(run: id)] = state.chatAgents[AppState.chatKey(run: run.id)]
                      if let showRun { showRun(id) } else if state.activeView != nil { state.openRun(id) }

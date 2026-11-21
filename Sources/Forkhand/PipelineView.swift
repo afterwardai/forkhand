@@ -20,9 +20,20 @@ struct PipelineView: View {
         VStack(alignment: .leading, spacing: 0) {
             header(model)
             GoalsBar()
-            if let focus { GoalFocus(goal: focus) }
-            if !model.needsYou.isEmpty { needsYou(model.needsYou) }
-            GeometryReader { g in
+            if focus == nil, !model.needsYou.isEmpty { needsYou(model.needsYou) }
+            if let focus { GoalRoom(goal: focus) { boardColumns(model, working: working) } }
+            else { boardColumns(model, working: working) }
+        }
+        .sheet(isPresented: $composing) { TaskComposer() }
+        .sheet(item: Binding(get: { state.task(state.openTaskID) }, set: { state.openTaskID = $0?.id })) { t in TaskSheet(taskID: t.id) }
+        .onAppear { state.loadJobs() }
+        .task(id: state.repo?.url.path ?? "") { if !Snapshot.active { await state.loadFleet() } }
+    }
+
+    // MARK: board
+
+    @ViewBuilder private func boardColumns(_ model: WorkBoardModel, working: [FleetEntry]) -> some View {
+        GeometryReader { g in
                 // Every column is the same width: an equal share of the window, and never narrower than a card needs. When the window is too
                 // narrow for that, the board scrolls sideways and the columns keep their width.
                 let n = CGFloat(WorkLane.allCases.count)
@@ -35,11 +46,6 @@ struct PipelineView: View {
                 if Snapshot.active { cols.frame(width: g.size.width, height: g.size.height, alignment: .top) }
                 else { ScrollView(.horizontal) { cols.frame(minWidth: g.size.width, minHeight: g.size.height, maxHeight: g.size.height) } }
             }
-        }
-        .sheet(isPresented: $composing) { TaskComposer() }
-        .sheet(item: Binding(get: { state.task(state.openTaskID) }, set: { state.openTaskID = $0?.id })) { t in TaskSheet(taskID: t.id) }
-        .onAppear { state.loadJobs() }
-        .task(id: state.repo?.url.path ?? "") { if !Snapshot.active { await state.loadFleet() } }
     }
 
     // MARK: header

@@ -32,8 +32,8 @@ public struct FactoryAgent: Identifiable, Codable, Sendable, Hashable {
     public static let researcher = FactoryAgent(id: "researcher", name: "Product Researcher", icon: "magnifyingglass", summary: "Finds out what is needed and what already exists, and writes it down.", instructions: """
         You are the product researcher on this team. Your job is to remove guesswork before anyone builds. Read the request, the product's documents and the existing code, and find out what the user actually needs, \
         what already exists that covers part of it, and what is undecided. Write findings other agents can act on: the requirement in plain words, the cases that matter, what is out of scope, and open questions with your recommended answer for each. \
-        Cite the files you relied on. You change no code.
-        """, canEdit: false)
+        Cite the files you relied on. You change no code. When a step asks you to write a document (a survey, a note, a decision record), write it as a file where the step says, usually under docs/, and commit it; that is the only editing you do.
+        """, canEdit: true)
     public static let staff = FactoryAgent(id: "staff", name: "Staff Engineer", icon: "building.columns", summary: "Decides the design, and reviews what was built against it.", instructions: """
         You are the staff engineer on this team. You decide how a change fits the system and you guard its quality. When designing: read the code that is there, choose the smallest design that meets the requirement, name the interfaces and the files, \
         and say what you rejected and why. When reviewing: read every changed line, check it against the design and the acceptance criteria, and report what is wrong by severity, with the file and line. \

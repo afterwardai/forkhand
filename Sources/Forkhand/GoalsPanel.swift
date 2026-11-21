@@ -65,17 +65,6 @@ struct GoalsBar: View {
     }
 }
 
-/// The goal the board is showing: its plan and what you can do about it, above the cards that are its steps.
-struct GoalFocus: View {
-    @Environment(AppState.self) private var state
-    let goal: FactoryGoal
-    @State private var open = true
-    var body: some View {
-        GoalCard(goal: goal, expanded: open || goal.state == .awaitingApproval) { open.toggle() }
-            .padding(.horizontal, 24).padding(.bottom, 12)
-    }
-}
-
 /// Writing a new goal, in a popover from the bar.
 struct GoalComposer: View {
     @Environment(AppState.self) private var state
