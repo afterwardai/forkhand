@@ -88,7 +88,22 @@ extension AppState {
         }
     }
 
-    func setPaused(_ id: String, _ paused: Bool) { if var a = FactoryAgent.named(id) { a.paused = paused ? true : nil; saveAgent(a) } }
+    func setPaused(_ id: String, _ paused: Bool) {
+        if var a = FactoryAgent.named(id) { a.paused = paused ? true : nil; saveAgent(a) }
+        if paused { suspendHeldForPausedAgents() }
+    }
+
+    /// A question held for an agent that is paused has nobody to go back to: it is cancelled and moved to Suspended, where it waits to be resumed.
+    func suspendHeldForPausedAgents() {
+        var changed = false
+        for t in tasks where t.state == .blocked && t.hold == .needsInput {
+            guard let a = agent(for: t), a.isPaused else { continue }
+            TaskBoard.suspend(t.id, reason: "\(a.name) is paused, so this was cancelled and suspended. Resume it when \(a.name) is back.", in: &tasks); changed = true
+        }
+        if changed { saveTasks() }
+    }
+    func suspendTask(_ id: String, reason: String) { TaskBoard.suspend(id, reason: reason, in: &tasks); saveTasks() }
+    func resumeTask(_ id: String) { TaskBoard.resume(id, in: &tasks); saveTasks() }
 
     func setStanding(_ id: String, _ work: StandingWork, on: Bool) {
         guard var a = FactoryAgent.named(id) else { return }

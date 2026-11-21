@@ -227,6 +227,7 @@ struct PipelineView: View {
         case .claimed: (label, .agent, true)
         case .blocked: (label + (t.hold == .awaitingApproval ? ": approve" : ": question"), .warn, true)
         case .ready: (label + (TaskBoard.canStart(t, in: state.tasks) ? ": queued" : ": waiting"), .neutral, false)
+        case .suspended: (label + ": suspended", .neutral, false)
         case .done: (label + " ✓", .good, false)
         case .failed: (label + " failed", .bad, false)
         }

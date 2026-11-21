@@ -15,8 +15,24 @@ struct WindowConfigurator: NSViewRepresentable {
             w.titlebarSeparatorStyle = .none
             w.backgroundColor = NSColor(Theme.canvas)
             w.isMovableByWindowBackground = false
+            Self.placeTrafficLights(w)
+            // AppKit puts the buttons back on resize and full screen, so they are moved again each time.
+            for n in [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification, NSWindow.didEndLiveResizeNotification, NSWindow.didBecomeKeyNotification] {
+                NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak w] _ in if let w { Self.placeTrafficLights(w) } }
+            }
         }
         return v
+    }
+
+    /// Room at the left of the top bar for the wordmark, which sits first; the window buttons follow it.
+    static let lightsInset: CGFloat = 116
+    static func placeTrafficLights(_ w: NSWindow) {
+        let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        let buttons = kinds.compactMap { w.standardWindowButton($0) }
+        guard buttons.count == 3 else { return }
+        let step = buttons[1].frame.minX - buttons[0].frame.minX
+        guard step > 0, step < 40 else { return }
+        for (i, b) in buttons.enumerated() { b.setFrameOrigin(NSPoint(x: lightsInset + CGFloat(i) * step, y: b.frame.minY)) }
     }
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
@@ -92,8 +108,8 @@ struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: 78)           // room for the traffic lights
-            Wordmark().padding(.horizontal, 8)
+            Wordmark().padding(.leading, 16)       // leftmost; the window buttons sit just after it
+            Color.clear.frame(width: WindowConfigurator.lightsInset + 70 - 16 - 92)
             Button { withAnimation(.snappy(duration: 0.2)) { sidebarVisible.toggle() } } label: {
                 Image(systemName: "sidebar.left").font(.scaled(size: 14, weight: .medium)).accessibilityLabel("Show or hide the sidebar")
                     .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
@@ -115,6 +131,7 @@ struct TopBar: View {
             Spacer(minLength: 8)
             if state.agentYolo { YoloChip() }
             ViewsButton()
+            NotificationsButton()
             if state.loading || state.prLoading { ProgressView().controlSize(.small).padding(.horizontal, 10) }
             FetchButton()
             PullPreviewButton()

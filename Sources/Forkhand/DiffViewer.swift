@@ -151,8 +151,12 @@ struct DiffViewer: View {
     var fitUpTo: CGFloat? = nil
     /// When set, each changed line and hunk gets a checkbox.
     var selector: DiffSelector? = nil
+    /// Comments already on this file from the pull request on GitHub, shown under their lines.
+    var remote: [InlineComment] = []
     @AppStorage("diffWrap") private var wrap = false
     @State private var built: DiffDocument?
+    /// The row whose comment box is open.
+    @State private var composing: Int?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -228,7 +232,18 @@ struct DiffViewer: View {
     private func viewport(_ doc: DiffDocument, width: CGFloat) -> some View {
         let codeW = CGFloat(doc.maxChars) * DiffMetrics.charWidth + 40
         let rowW = max(width, DiffMetrics.gutter * 2 + DiffMetrics.marker + codeW + (selector == nil ? 0 : DiffMetrics.check))
-        let rows = ForEach(doc.rows) { DiffRowView(row: $0, wrap: wrap, minWidth: wrap ? width : rowW, selector: selector) }
+        let lead = selector == nil ? 0 : DiffMetrics.check
+        let rows = ForEach(doc.rows) { r in
+            VStack(alignment: .leading, spacing: 0) {
+                DiffRowView(row: r, wrap: wrap, minWidth: wrap ? width : rowW, selector: selector,
+                            comment: Self.anchor(r) == nil ? nil : { composing = composing == r.id ? nil : r.id }, path: file.path)
+                if let a = Self.anchor(r) {
+                    LineNotesBlock(path: file.path, side: a.side, line: a.line,
+                                   remote: a.side == "R" ? remote.filter { $0.path == file.path && $0.line == a.line } : [],
+                                   composing: composing == r.id, lead: lead + DiffMetrics.gutter * 2, close: { composing = nil })
+                }
+            }
+        }
         return Group {
             if Snapshot.active {
                 VStack(alignment: .leading, spacing: 0) { rows; footer(doc) }.frame(maxHeight: .infinity, alignment: .top).clipped()
@@ -247,6 +262,15 @@ struct DiffViewer: View {
         }
     }
 
+    /// Which line of the file a row is, for attaching a comment to it. Hunk headers and "no newline" notes have none.
+    static func anchor(_ r: DiffRow) -> (side: String, line: Int)? {
+        switch r.kind {
+        case .delete: return Int(r.old).map { ("L", $0) }
+        case .add, .context: return Int(r.new).map { ("R", $0) }
+        default: return nil
+        }
+    }
+
     @ViewBuilder private func footer(_ doc: DiffDocument) -> some View {
         if doc.truncated > 0 {
             Text(verbatim: "\(doc.truncated) more changed lines not shown. Open the file in your editor to see everything.")
@@ -260,6 +284,10 @@ private struct DiffRowView: View {
     let wrap: Bool
     let minWidth: CGFloat
     var selector: DiffSelector? = nil
+    /// Opens the comment box for this line; nil for rows that are not a line of the file.
+    var comment: (() -> Void)? = nil
+    var path = ""
+    @State private var hover = false
     private var lead: CGFloat { selector == nil ? 0 : DiffMetrics.check }
 
     var body: some View {
@@ -311,6 +339,24 @@ private struct DiffRowView: View {
                 }
             }
             .background(add ? DiffPalette.addRow : del ? DiffPalette.delRow : .clear)
+            .overlay { if hover { Rectangle().fill(Color.white.opacity(0.04)).allowsHitTesting(false) } }
+            .overlay(alignment: .leading) {
+                if hover, let comment {
+                    Button(action: comment) {
+                        Image(systemName: "plus").font(.scaled(size: 10, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 18, height: 18).background(Theme.primary, in: RoundedRectangle(cornerRadius: 4)).accessibilityHidden(true)
+                    }
+                    .buttonStyle(.plain).padding(.leading, lead + DiffMetrics.gutter * 2 - 20).help("Comment on this line").accessibilityLabel("Comment on this line")
+                }
+            }
+            .onHover { hover = $0 }
+            .contextMenu {
+                if let comment { Button("Comment on this line", action: comment) }
+                Button("Copy line") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(String(row.text.characters), forType: .string) }
+                Button("Copy path and line") {
+                    NSPasteboard.general.clearContents(); NSPasteboard.general.setString("\(path):\(row.new.isEmpty ? row.old : row.new)", forType: .string)
+                }
+            }
         }
     }
 

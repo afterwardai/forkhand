@@ -3,7 +3,7 @@ import Foundation
 /// A piece of work on the board. A task is what a person asks for; a run is one attempt by an agent to do it. A task can wait for other tasks, be held
 /// for a person's answer, and be tried again, and it keeps one thread with everything that was said about it.
 public struct FactoryTask: Identifiable, Codable, Sendable, Hashable {
-    public enum State: String, Codable, Sendable { case ready, claimed, blocked, done, failed }
+    public enum State: String, Codable, Sendable { case ready, claimed, blocked, done, failed, suspended }
     public enum Hold: String, Codable, Sendable { case needsInput = "needs_input", awaitingApproval = "awaiting_approval" }
 
     /// What a stranger needs to do the work: what to build, which files are theirs, what to leave alone, and the check that proves it is done.
@@ -26,7 +26,7 @@ public struct FactoryTask: Identifiable, Codable, Sendable, Hashable {
     }
 
     public struct Note: Codable, Sendable, Hashable, Identifiable {
-        public enum Kind: String, Codable, Sendable { case brief, started, question, answer, result, failed, followUp }
+        public enum Kind: String, Codable, Sendable { case brief, started, question, answer, result, failed, followUp, suspended }
         public var id = UUID().uuidString
         public var kind: Kind
         public var author: String           // "You", "Agent" or "App"
@@ -78,11 +78,11 @@ public struct FactoryTask: Identifiable, Codable, Sendable, Hashable {
 /// The rules of the board. Pure, so they are tested without an app.
 public enum TaskBoard {
     public enum Column: String, CaseIterable, Sendable, Identifiable {
-        case waiting, ready, running, needsYou, done
+        case waiting, ready, running, needsYou, suspended, done
         public var id: String { rawValue }
-        public var title: String { switch self { case .waiting: "Waiting"; case .ready: "Ready"; case .running: "Running"; case .needsYou: "Needs you"; case .done: "Done" } }
+        public var title: String { switch self { case .waiting: "Waiting"; case .ready: "Ready"; case .running: "Running"; case .needsYou: "Needs you"; case .suspended: "Suspended"; case .done: "Done" } }
         public var hint: String {
-            switch self { case .waiting: "On another task or a timer"; case .ready: "Next free agent"; case .running: "An agent has it"; case .needsYou: "A question or an approval"; case .done: "Finished or failed" }
+            switch self { case .waiting: "On another task or a timer"; case .ready: "Next free agent"; case .running: "An agent has it"; case .needsYou: "A question or an approval"; case .suspended: "Cancelled while its agent is paused"; case .done: "Finished or failed" }
         }
     }
 
@@ -112,6 +112,7 @@ public enum TaskBoard {
         switch t.state {
         case .done, .failed: .done
         case .blocked: .needsYou
+        case .suspended: .suspended
         case .claimed: .running
         case .ready: canStart(t, in: all) ? .ready : .waiting
         }
@@ -154,6 +155,20 @@ public enum TaskBoard {
     /// Holds a task for a person. The agent's slot is free again; the task goes nowhere until it is answered.
     public static func block(_ id: String, _ hold: FactoryTask.Hold, question: String, in all: inout [FactoryTask], at: Date = .now) {
         change(id, in: &all) { t in t.state = .blocked; t.hold = hold; t.question = question; t.thread.append(.init(.question, by: "Agent", question, at: at)) }
+    }
+    /// Cancels what a task was waiting for, because nobody can act on it now (its agent is paused). The question stays on it, so resuming puts it back.
+    public static func suspend(_ id: String, reason: String, in all: inout [FactoryTask], at: Date = .now) {
+        change(id, in: &all) { t in
+            guard t.state == .blocked || t.state == .claimed || t.state == .ready else { return }
+            t.state = .suspended; t.thread.append(.init(.suspended, by: "App", reason, at: at))
+        }
+    }
+    /// Takes a suspended task up again: back to the question it was held for, or back to the queue.
+    public static func resume(_ id: String, in all: inout [FactoryTask]) {
+        change(id, in: &all) { t in
+            guard t.state == .suspended else { return }
+            t.state = (t.hold != nil && t.question != nil) ? .blocked : .ready
+        }
     }
     /// The person answered: the task goes back to the queue, and the next agent reads the question and the answer.
     public static func answer(_ id: String, _ text: String, in all: inout [FactoryTask], at: Date = .now) {

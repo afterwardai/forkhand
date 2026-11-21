@@ -36,9 +36,9 @@ struct Wordmark: View {
     var body: some View {
         HStack(spacing: 8) {
             ForkhandMark(size: 22)
-            Text("forkhand").font(.scaled(size: 14, weight: .semibold)).tracking(-0.2).foregroundStyle(Theme.foreground)
+            Text("Forkhand").font(.scaled(size: 14, weight: .semibold)).tracking(-0.2).foregroundStyle(Theme.foreground)
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("forkhand")
+        .accessibilityElement(children: .ignore).accessibilityLabel("Forkhand")
     }
 }
 

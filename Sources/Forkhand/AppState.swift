@@ -59,6 +59,19 @@ struct AppToast: Identifiable {
     let kind: Kind
     let title: String
     let detail: String?
+    /// Where clicking the toast goes, when it is about something that has a page.
+    var open: (() -> Void)? = nil
+}
+
+/// A toast kept after it goes away, so the bell in the top bar can list what you missed.
+struct AppNotification: Identifiable {
+    let id = UUID()
+    let kind: AppToast.Kind
+    let title: String
+    let detail: String?
+    let date = Date()
+    var open: (() -> Void)?
+    var read = false
 }
 
 struct AppFailure: Identifiable {
@@ -154,6 +167,9 @@ final class AppState {
     // Jobs: kinds of work an agent does for you (review a PR, visualize it, improve the architecture). Each run is kept.
     var jobRuns: [JobRun] = [] { didSet { refreshRunRows() } }
     var toasts: [AppToast] = []
+    var notifications: [AppNotification] = []
+    var lineNotes: [LineNote] = LineNote.load() { didSet { LineNote.save(lineNotes) } }
+    var unreadNotifications: Int { notifications.filter { !$0.read }.count }
     var showCommand = false
     /// The pull request open in the drawer, from any page.
     /// The panels open on the right, left to right. Each can be opened from the one before it, so a PR leads to a related PR, or to the result of a job.
@@ -679,8 +695,9 @@ final class AppState {
     // MARK: Toasts
 
     /// Confirms something that finished. Success and info go away after a few seconds; warnings and errors stay until dismissed.
-    func toast(_ kind: AppToast.Kind, _ title: String, _ detail: String? = nil) {
-        let t = AppToast(kind: kind, title: title, detail: detail)
+    func toast(_ kind: AppToast.Kind, _ title: String, _ detail: String? = nil, open: (() -> Void)? = nil) {
+        let t = AppToast(kind: kind, title: title, detail: detail, open: open)
+        if kind != .loading { notifications = Array(([AppNotification(kind: kind, title: title, detail: detail, open: open)] + notifications).prefix(50)) }
         toasts = Array((toasts + [t]).suffix(3))
         if kind == .success || kind == .info {
             Task { try? await Task.sleep(for: .seconds(4)); dismissToast(t.id) }

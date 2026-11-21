@@ -20,6 +20,9 @@ struct ToasterView: View {
                         .buttonStyle(.plain).foregroundStyle(Theme.faint).help("Dismiss")
                 }
                 .padding(10).frame(width: 360, alignment: .leading)
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
+                .onTapGesture { if let go = t.open { state.dismissToast(t.id); go() } }
+                .help(t.open == nil ? "" : "Open")
                 .background(Theme.popover, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.border))
                 .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
@@ -141,5 +144,62 @@ struct CommandPalette: View {
         let item = list[index]
         state.showCommand = false
         item.run(state)
+    }
+}
+
+
+// MARK: Notification bell
+
+/// The bell in the top bar: what toasts said recently, newest first. Clicking one goes to what it is about.
+struct NotificationsButton: View {
+    @Environment(AppState.self) private var state
+    @State private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            Image(systemName: state.unreadNotifications > 0 ? "bell.badge" : "bell").font(.scaled(size: 14, weight: .medium))
+                .symbolRenderingMode(state.unreadNotifications > 0 ? .palette : .monochrome)
+                .foregroundStyle(state.unreadNotifications > 0 ? Theme.agent : Theme.mutedForeground, Theme.mutedForeground)
+                .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(ChromeButtonStyle()).help("Notifications")
+        .accessibilityLabel("Notifications").accessibilityValue(state.unreadNotifications > 0 ? "\(state.unreadNotifications) unread" : "")
+        .popover(isPresented: $open, arrowEdge: .bottom) { list }
+        .onChange(of: open) { _, now in if !now { for i in state.notifications.indices { state.notifications[i].read = true } } }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Notifications").font(Theme.Font.bodyStrong)
+                Spacer()
+                if !state.notifications.isEmpty { Button("Clear") { state.notifications = [] }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground) }
+            }.padding(12)
+            Rectangle().fill(Theme.lineMuted).frame(height: 1)
+            if state.notifications.isEmpty {
+                Text("Nothing yet.").font(Theme.Font.caption).foregroundStyle(Theme.faint).padding(12)
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(state.notifications) { n in
+                            Button { open = false; n.open?() } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(n.title).font(Theme.Font.bodyStrong)
+                                        Spacer(minLength: 4)
+                                        Text(n.date, style: .relative).font(Theme.Font.caption).foregroundStyle(Theme.faint)
+                                    }
+                                    if let d = n.detail { Text(d).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(3).multilineTextAlignment(.leading) }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).disabled(n.open == nil)
+                            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+                        }
+                    }
+                }.frame(maxHeight: 360)
+            }
+        }
+        .frame(width: 340)
     }
 }

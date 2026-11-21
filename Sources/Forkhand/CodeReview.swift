@@ -30,7 +30,7 @@ struct ReviewSplit: View {
                 ResizeHandle(width: listW, range: 150...520, direction: 1, reset: Double(listDefault))
             }
             Group {
-                if let file { DiffViewer(file: file).id(file.id) }
+                if let file { DiffViewer(file: file, remote: state.prComments[pr.number] ?? []).id(file.id) }
                 else if state.prDetailLoading.contains(pr.number) || (detail == nil && state.prDetailError[pr.number] == nil) {
                     VStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading the diff…").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

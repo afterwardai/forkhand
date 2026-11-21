@@ -45,6 +45,7 @@ struct TaskCard: View {
         case .failed: Chip(text: "Failed", tone: .bad)
         case .done: Chip(text: label, tone: .good, icon: "checkmark")
         case .ready: Chip(text: label, tone: .neutral)
+        case .suspended: Chip(text: "Suspended", tone: .neutral, icon: "pause.circle")
         }
     }
 }
@@ -116,6 +117,8 @@ struct TaskSheet: View {
                         .buttonStyle(PrimerButtonStyle(variant: .default)).disabled(!state.scanProvider.ready)
                         .help("The agent writes the change in its own worktree and commits. Nothing is pushed.")
                 }
+                if t.state == .blocked { Button { state.suspendTask(t.id, reason: "Cancelled by you.") } label: { Label("Suspend", systemImage: "pause.circle") }.buttonStyle(PrimerButtonStyle(variant: .outline)).help("Cancel the question for now. It moves to Suspended and can be resumed.") }
+                if t.state == .suspended { Button { state.resumeTask(t.id) } label: { Label("Resume", systemImage: "play.circle") }.buttonStyle(PrimerButtonStyle(variant: .default)) }
                 if t.state == .failed { Button { state.retryTask(t.id) } label: { Label("Try again", systemImage: "arrow.clockwise") }.buttonStyle(PrimerButtonStyle(variant: .default)) }
                 if t.state == .blocked, t.hold == .needsInput {
                     Button { send(t) } label: { Label("Answer and continue", systemImage: "paperplane") }.buttonStyle(PrimerButtonStyle(variant: .default))
@@ -231,6 +234,7 @@ struct TaskThreadList: View {
     private func note(_ n: FactoryTask.Note) -> some View {
         let (icon, color): (String, Color) = switch n.kind {
         case .brief: ("doc.text", Theme.mutedForeground)
+        case .suspended: ("pause.circle", Theme.faint)
         case .started: ("play.circle", Theme.agent)
         case .question: ("questionmark.circle.fill", Theme.warning)
         case .answer: ("arrowshape.turn.up.left.fill", Theme.info)
@@ -253,7 +257,7 @@ struct TaskThreadList: View {
     private func label(_ n: FactoryTask.Note) -> String {
         switch n.kind {
         case .brief: "\(n.author) asked"; case .started: "Agent"; case .question: "Agent asks"; case .answer: "You answered"
-        case .result: "Result"; case .failed: "Failed"; case .followUp: "Follow-up"
+        case .result: "Result"; case .failed: "Failed"; case .followUp: "Follow-up"; case .suspended: "Suspended"
         }
     }
 }

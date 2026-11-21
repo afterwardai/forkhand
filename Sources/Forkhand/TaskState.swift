@@ -7,6 +7,7 @@ extension AppState {
     func loadTasks() {
         guard !Snapshot.active, let url = tasksURL else { return }
         tasks = TaskStore.load(from: url)
+        defer { suspendHeldForPausedAgents() }
         loadBoardConfig()
         // A task that was running when the app quit has no agent any more: hand it back to the queue's owner as failed, so it can be retried.
         for t in tasks where t.state == .claimed {
@@ -55,7 +56,13 @@ extension AppState {
         case .done:
             if run.kind.canAsk, let q = JobQuestion.extract(run.output ?? "") {
                 TaskBoard.block(id, .needsInput, question: q.question, in: &tasks)
-                toast(.warning, "An agent has a question", String(q.question.prefix(120)))
+                if let a = task(id).flatMap({ agent(for: $0) }), a.isPaused {
+                    TaskBoard.suspend(id, reason: "\(a.name) is paused, so this question was cancelled and suspended.", in: &tasks)
+                    mirror(.blocked(q.question, .needsInput), task: id)
+                    return
+                }
+                let runID = run.id
+                toast(.warning, "An agent has a question", String(q.question.prefix(120)), open: { [weak self] in self?.openRun(runID) })
                 mirror(.blocked(q.question, .needsInput), task: id)
             } else {
                 TaskBoard.complete(id, result: Self.resultLine(run), in: &tasks)

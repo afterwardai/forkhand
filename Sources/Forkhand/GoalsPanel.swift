@@ -216,6 +216,7 @@ struct GoalCard: View {
             case .failed: return ("Failed", Theme.bad)
             case .claimed: return ("Working", Theme.agent)
             case .blocked: return ("Needs you", Theme.warning)
+            case .suspended: return ("Suspended", Theme.faint)
             case .ready: return (TaskBoard.canStart(task, in: state.tasks) ? "Next" : "Waiting", Theme.faint)
             }
         }()
