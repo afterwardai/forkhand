@@ -1,6 +1,6 @@
 # Factory UI
 
-The design system for Better Git: a native macOS client that reviews, runs and ships work done by people and agents. It borrows the structure of shadcn/ui (semantic token pairs, one radius that derives the rest, a small set of variants per component) and keeps a dense, near-black, Mac-native look.
+The design system for forkhand: a native macOS client that reviews, runs and ships work done by people and agents. It borrows the structure of shadcn/ui (semantic token pairs, one radius that derives the rest, a small set of variants per component) and keeps a dense, near-black, Mac-native look.
 
 ## Principles
 

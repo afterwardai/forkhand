@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# Regenerates Sources/BetterGitCore/Palette.swift from the colour JSON of @primer/primitives 7.10.0 (the source of primer/github-vscode-theme).
+# Regenerates Sources/ForkhandCore/Palette.swift from the colour JSON of @primer/primitives 7.10.0 (the source of primer/github-vscode-theme).
 # 1. Download dist/json/colors/{light,light_high_contrast,light_colorblind,dark,dark_high_contrast,dark_colorblind,dark_dimmed}.json
 #    from https://cdn.jsdelivr.net/npm/@primer/primitives@7.10.0/dist/json/colors/ into a folder.
-# 2. python3 scripts/genpalette.py <that folder> > Sources/BetterGitCore/Palette.swift
+# 2. python3 scripts/genpalette.py <that folder> > Sources/ForkhandCore/Palette.swift
 import json,sys,re,os,colorsys
 D=sys.argv[1]
 def col(v):

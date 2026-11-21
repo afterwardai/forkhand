@@ -1,6 +1,6 @@
 # Patterns: identity column, chart panel, roomy table
 
-Learned from a traces-style page: a quiet identity column on the left, and on the right page tabs, one chart panel, a filter row and a feed-style table. Calm, airy, almost no colour except the chart and one tinted pill. SwiftUI lives in `Sources/BetterGit/Patterns.swift`; `PatternsGallery` in `Snapshot.swift` rebuilds the whole page (`--snapshot . out.png 1500 760 patterns`).
+Learned from a traces-style page: a quiet identity column on the left, and on the right page tabs, one chart panel, a filter row and a feed-style table. Calm, airy, almost no colour except the chart and one tinted pill. SwiftUI lives in `Sources/Forkhand/Patterns.swift`; `PatternsGallery` in `Snapshot.swift` rebuilds the whole page (`--snapshot . out.png 1500 760 patterns`).
 
 ## What makes it feel this way
 
