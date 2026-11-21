@@ -17,6 +17,7 @@ struct PipelineView: View {
         let working = state.fleet.filter { state.fleetStatus($0) == .running && !$0.isMain }
         VStack(alignment: .leading, spacing: 0) {
             header(model)
+            GoalsPanel()
             if !model.needsYou.isEmpty { needsYou(model.needsYou) }
             GeometryReader { g in
                 let cols = HStack(alignment: .top, spacing: 12) {

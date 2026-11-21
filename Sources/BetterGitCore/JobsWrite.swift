@@ -35,6 +35,8 @@ public struct WikiPage: Sendable, Hashable, Identifiable, Codable {
     public var markdown: String? = nil
     public var about: String? = nil
     public var importance: String? = nil
+    /// "project", "guide" or "technical": see `WikiStructure.Page.kind`. Nil on pages written before kinds existed.
+    public var kind: String? = nil
     public var sources: [Source]? = nil
     /// Where a source path opens on the web, such as https://github.com/owner/repo/blob/<commit>/ . Nil for a repository with no web host.
     public var sourceBase: String? = nil
@@ -138,9 +140,17 @@ public enum WikiPages {
     }
 
     /// The wiki as context for other tasks: the architecture-like pages first, capped so it fits a prompt.
-    public static func context(_ pages: [WikiPage], limit: Int = 6000) -> String {
+    public static func context(_ pages: [WikiPage], limit: Int = 9000) -> String {
+        // An agent is briefed first with how to work here, then with what the project is, then with how the parts are built.
+        func rank(_ p: WikiPage) -> Int { p.kind == "guide" ? 0 : p.kind == "project" ? 1 : 2 }
+        let ordered = pages.enumerated().sorted { rank($0.element) != rank($1.element) ? rank($0.element) < rank($1.element) : $0.offset < $1.offset }.map(\.element)
         var out = ""
-        for p in pages { let s = "## \(p.title)\n\(p.body)\n\n"; if out.count + s.count > limit { break }; out += s }
+        for p in ordered {
+            var s = "## \(p.title)\n\(p.body)\n\n"
+            // The guide is the page an agent most needs, so it is cut to fit before it is left out.
+            if out.count + s.count > limit { guard p.kind == "guide", limit - out.count > 800 else { continue }; s = String(s.prefix(limit - out.count)) + "\n\n" }
+            out += s
+        }
         return out
     }
 }

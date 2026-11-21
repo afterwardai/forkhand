@@ -13,6 +13,9 @@ public struct WikiStructure: Sendable, Equatable {
         public var files: [String]
         public var related: [String]           // page ids
         public var section: String             // section title, "" for none
+        /// What sort of page it is, which decides how it is written: "project" for a page about the project as a whole (what it is for, its
+        /// ideas and principles), "guide" for the briefing a coding agent or a new engineer works from, "technical" for how a part works.
+        public var kind = "technical"
     }
     public var title = ""
     public var description = ""
@@ -32,16 +35,18 @@ public struct WikiStructure: Sendable, Equatable {
             for id in (sec["pages"] as? [String]) ?? [] { sectionOf[id] = t }
         }
         var seen = Set<String>()
-        for (i, p) in raw.prefix(40).enumerated() {
+        for (i, p) in raw.prefix(64).enumerated() {
             let title = s(p["title"], 90); guard !title.isEmpty else { continue }
             var id = s(p["id"], 40); if id.isEmpty { id = "page-\(i + 1)" }
             guard seen.insert(id).inserted else { continue }
             let imp = s(p["importance"], 10).lowercased()
             let section = sectionOf[id] ?? s(p["section"], 60)
             if !section.isEmpty && !out.sections.contains(section) { out.sections.append(section) }
+            let kind = s(p["kind"], 12).lowercased()
             out.pages.append(Page(id: id, title: title, about: s(p["description"], 400), importance: ["high", "medium", "low"].contains(imp) ? imp : "medium",
                                   files: ((p["relevant_files"] as? [String]) ?? (p["files"] as? [String]) ?? []).prefix(24).map { String($0.prefix(240)) },
-                                  related: ((p["related_pages"] as? [String]) ?? (p["related"] as? [String]) ?? []).prefix(8).map { $0 }, section: section))
+                                  related: ((p["related_pages"] as? [String]) ?? (p["related"] as? [String]) ?? []).prefix(8).map { $0 }, section: section,
+                                  kind: ["project", "guide", "technical"].contains(kind) ? kind : "technical"))
         }
         guard !out.pages.isEmpty else { throw AgentScanError.badOutput("the wiki structure had no pages") }
         return out
@@ -63,6 +68,57 @@ public struct WikiStructure: Sendable, Equatable {
             pages[i].files = Array(NSOrderedSet(array: kept)).compactMap { $0 as? String }
         }
         return dropped
+    }
+
+    /// The files that say what a project is and how to work in it: its README and docs, the rules written for agents, how it is built and checked.
+    public static func projectFiles(_ files: [String], limit: Int = 16) -> [String] {
+        func rank(_ f: String) -> Int? {
+            let name = (f.split(separator: "/").last.map(String.init) ?? f).lowercased(), depth = f.split(separator: "/").count, low = f.lowercased()
+            if depth == 1, name.hasPrefix("readme") { return 0 }
+            if ["claude.md", "agents.md", "agent.md", ".cursorrules", "gemini.md"].contains(name) { return depth == 1 ? 1 : 3 }
+            if depth == 1, ["contributing.md", "architecture.md", "design.md", "roadmap.md", "vision.md", "security.md", "changelog.md"].contains(name) { return 2 }
+            if low.hasPrefix("docs/adr") || low.hasPrefix("docs/decisions") || low.hasPrefix("adr/") || low.hasPrefix("docs/plans") || low.hasPrefix("docs/spec") { return name.hasPrefix("readme") ? 3 : 5 }
+            if depth == 1, ["makefile", "justfile", "package.json", "cargo.toml", "package.swift", "pyproject.toml", "go.mod", "taskfile.yml", "docker-compose.yml"].contains(name) { return 4 }
+            if low.hasPrefix(".github/workflows/") { return 6 }
+            if low.hasPrefix("docs/"), depth <= 2, name.hasSuffix(".md") { return 4 }
+            return nil
+        }
+        var ranked = [(path: String, rank: Int)]()
+        for f in files { if let r = rank(f) { ranked.append((f, r)) } }
+        ranked.sort { a, b in a.rank != b.rank ? a.rank < b.rank : a.path < b.path }
+        return ranked.prefix(limit).map { $0.path }
+    }
+
+    /// A wiki is also the project's own account of itself, for people and for the agents that will work in it. If the planner left out the
+    /// pages that give that account, they are added: what the project is for and how it thinks, its terms, and the working guide.
+    /// Returns the titles added.
+    @discardableResult
+    public mutating func ensureProject(_ files: [String]) -> [String] {
+        let sources = Self.projectFiles(files)
+        guard !sources.isEmpty else { return [] }
+        let section = sections.first ?? "Project"
+        if sections.isEmpty { sections.append(section) }
+        var added = [String]()
+        func has(_ kind: String, _ words: [String]) -> Bool {
+            pages.contains { p in p.kind == kind && words.contains { p.title.lowercased().contains($0) } } || pages.contains { p in words.contains { p.title.lowercased().contains($0) } }
+        }
+        func add(_ id: String, _ title: String, _ about: String, kind: String, at index: Int?) {
+            let page = Page(id: id, title: title, about: about, importance: "high", files: sources, related: [], section: section, kind: kind)
+            if let index, index <= pages.count { pages.insert(page, at: index) } else { pages.append(page) }
+            added.append(title)
+        }
+        if !pages.isEmpty, pages[0].kind == "technical" { pages[0].kind = "project" }             // the overview is about the project
+        let after = (pages.lastIndex { $0.section == section } ?? 0) + 1
+        if !has("project", ["purpose", "principle", "philosophy", "goal", "vision", "product", "why "]) {
+            add("project-purpose", "Purpose and Principles", "Why this project exists, who it is for, the ideas it is built on, what it deliberately does not do, and where it is heading, as its own documents and history say.", kind: "project", at: min(1, pages.count))
+        }
+        if !has("project", ["concept", "terminology", "mental model"]) {
+            add("project-concepts", "Core Concepts and Terminology", "The handful of ideas the rest of the code assumes you know, each tied to the type or module that implements it.", kind: "project", at: min(after + added.count, pages.count))
+        }
+        if !has("guide", ["working in", "contribut", "development", "agent guide", "developer guide", "how to work"]) {
+            add("project-guide", "Working in This Repository", "The briefing for an engineer or a coding agent about to change this code: how to build, test and run it, where things go, the rules and conventions, what must not be touched, and how to check a change.", kind: "guide", at: min(after + added.count, pages.count))
+        }
+        return added
     }
 
     /// Packages no page was given any file from get pages of their own, so the plan covers the whole repository whatever the planner overlooked.
@@ -111,10 +167,11 @@ public extension JobPrompts {
 
     static func wikiStructure(repoName: String, inv: RepoInventory, comprehensive: Bool) -> Prompt {
         let n = inv.modules.count
-        let range = comprehensive ? "\(min(18, max(8, 8 + n / 6))) to \(min(24, max(12, 12 + n / 4)))" : "4 to 6"
+        // A wiki of this depth is many small pages under a few parents, not a few long ones.
+        let range = comprehensive ? "\(min(28, max(12, 12 + n / 3))) to \(min(40, max(18, 18 + n / 2)))" : "5 to 8"
         return Prompt(instructions: """
-        Analyze the repository "\(repoName)" and design the structure of a wiki for it. You are in its checkout: read the README, the docs, the build files and the entry points, and list folders, before you decide. \
-        The wiki is for engineers who have never seen this code and for coding agents that read it as context.
+        Analyze the repository "\(repoName)" and design the structure of a wiki for it. You are in its checkout: read the README, the docs, any CLAUDE.md or AGENTS.md, the build files and the entry points, and list folders, before you decide. \
+        The wiki has two readers. Engineers who have never seen this code. And coding agents, which will be given its pages as their briefing before they change the code, so the wiki must say what the project is for and how to work in it, not only how the parts are built.
 
         What the app measured:
         \(brief(inv, repoName: repoName))
@@ -122,25 +179,75 @@ public extension JobPrompts {
         The folder tree:
         \(tree(inv))
 
-        Design the most logical structure for THIS repository, not a template. \(comprehensive ? """
-        Organize the pages into sections such as: Overview; System Architecture (how the parts fit at runtime); Core Features (the main things the system does, one page per flow); \
-        Data Management and Flow (schemas, pipelines, state); Frontend; Backend Systems; Integrations; Deployment and Infrastructure; Extensibility. Use only the sections that apply, and name them for this project.
-        """ : "No sections: a short list of pages.") \
+        Design the most logical structure for THIS repository, not a template.\(comprehensive ? """
+
+        Shape it as a hierarchy, the way a good reference wiki is: a few sections, each one opening with a parent page that introduces its subject and points to its child pages, then one child page per distinct subsystem, mechanism or flow. \
+        Small, specific pages beat long general ones: a page per engine, per protocol, per store, per lifecycle, per integration.
+
+        The FIRST section is about the project as a whole, with pages of kind "project" and one of kind "guide":
+        - the overview (first page): purpose and scope, the principles the project is built on, a map from its ideas to the code that implements them, and its subsystems with a pointer to each section;
+        - what the project is for: the problem, who uses it, what it deliberately does not do, where it is heading. Use the README, the docs, plans, decision records and the commit history;
+        - core concepts and terminology: the few ideas everything else assumes, each tied to a real type or module;
+        - a guide of kind "guide" for working in the repository: how to build, test and run, where things go, conventions and rules (from CLAUDE.md, AGENTS.md, CONTRIBUTING, CI), what must not be touched, how to verify a change. An agent will be handed this page before it edits anything.
+        Then the technical sections, named for this project. Typical ones: the core architecture and its main loop or request path; each major subsystem; data and state; interfaces (API, UI, CLI); integrations and extension points; infrastructure, deployment and CI; testing and development; security and secrets. End with a glossary.
+        """ : " No sections: a short list of pages, starting with an overview of kind \"project\" and including one guide of kind \"guide\" for working in the repository.") \
         Prefer pages that follow a concept or a flow across packages (a request end to end, how money moves, how a job is scheduled) over one page per folder, and include the pages that need a diagram: \
         architecture overviews, data flows, component relationships, process workflows, state machines, type hierarchies.
 
         Answer with ONE JSON object and nothing else (no code fence), shaped like this:
         {"title":"the wiki's title","description":"one or two sentences about the repository",
-         "sections":[{"title":"System Architecture","pages":["page-2","page-3"]}],
-         "pages":[{"id":"page-1","title":"Overview","description":"what this page will cover, one or two sentences","importance":"high|medium|low",
+         "sections":[{"title":"Core Architecture","pages":["page-5","page-6"]}],
+         "pages":[{"id":"page-1","title":"Overview","kind":"project|guide|technical","description":"what this page will cover, one or two sentences","importance":"high|medium|low",
                    "relevant_files":["path/from/the/repo/root.ext"],"related_pages":["page-2"]}]}
-        Rules: \(range) pages. Each page covers one specific aspect. relevant_files are real files you saw (5 to 15 per page), the ones the page must be written from: verify each path exists. \
-        Between them the pages should draw on every package listed above. related_pages are ids of other pages. The first page is the overview.
+        Rules: \(range) pages. Each page covers one specific aspect, and no two pages cover the same thing. In each section the first page listed is its parent page. \
+        relevant_files are real files you saw (5 to 15 per page), the ones the page must be written from: verify each path exists. \
+        Between them the pages should draw on every package listed above. related_pages are ids of other pages; a parent page lists its children there. The first page is the overview.
         """, stdin: "")
     }
 
     static func wikiPage(repoName: String, page: WikiStructure.Page, structure: WikiStructure) -> Prompt {
         let others = structure.pages.filter { $0.id != page.id }.map { "- \($0.title): \($0.about)" }.joined(separator: "\n")
+        // The first page of a section introduces it; the pages after it in that section are its children.
+        let siblings = structure.pages.filter { !page.section.isEmpty && $0.section == page.section }
+        let children = siblings.first?.id == page.id ? Array(siblings.dropFirst()) : []
+        let isOverview = structure.pages.first?.id == page.id
+        let shape: String
+        switch page.kind {
+        case "guide":
+            shape = """
+            This page is a BRIEFING. A coding agent, or an engineer on their first day, will be handed it before changing this code and will act on it literally. Write it in the imperative, as short rules and tables, not as an essay. Cover, in this order, whatever the repository gives you evidence for:
+            - `## Purpose and Scope`: what the page is for, in two sentences.
+            - `## Layout`: a table of the top-level folders and the important ones below them: path, what lives there, when you would touch it.
+            - `## Build, Test and Run`: the exact commands, copied from the Makefile, package scripts, CI workflows or docs, in a table: what it does, the command, when to run it. Say which ones CI runs.
+            - `## Conventions`: naming, structure, error handling, how tests are written, commit and pull request rules. Quote the rule and cite where it is written (CLAUDE.md, AGENTS.md, CONTRIBUTING, lint config) or the code that shows it.
+            - `## Do Not`: what must not be changed or done, and why: generated files, vendored code, migrations already applied, secrets, public interfaces others depend on.
+            - `## Changing Things Safely`: for the common kinds of change in this repository, the files that have to change together and how to verify the change before calling it done.
+            - `## Where to Read More`: the pages of this wiki to open for each area, by exact title.
+            Leave out any heading the repository gives no evidence for. Never invent a command: if you did not see it in a file, it does not go in.
+            """
+        case "project":
+            shape = """
+            This page is about the PROJECT, not one module. Its reader wants to understand what this is and how to think about it before reading any code. Draw on the README, the docs, plans, decision records and CLAUDE.md or AGENTS.md, and on `git log` for where the work has been going; then tie every idea to the code that implements it.
+            - Open with `## Purpose and Scope`: what the page covers, then one line per related page in the form "For <topic>, see <exact page title>."
+            - State the project's purpose, who uses it, and the principles it is built on, as a short list where each item names the principle in bold and says what it means here, with a citation.
+            - Say what it deliberately does not do, and where it is heading, when the documents or the history say so. When they don't, write "Not stated in the repository" and move on. Do not guess at intent.
+            - Include a diagram that maps the project's ideas to code: every node names a real type, function or file (for example `Scheduler jobs/scheduler.rs`), so a reader can go from the concept to the place it lives.
+            \(isOverview ? "- This is the wiki's front page. End with `## Key Subsystems`: one short paragraph for each section of the wiki, naming its parent page by exact title and saying what a reader will find there." : "")
+            """
+        default:
+            shape = """
+            This page explains how one part of the system works, for a developer about to read or change it.
+            - Open with `## Purpose and Scope`: two or three sentences on what this covers and where it sits in the system, then one line per related page in the form "For <topic>, see <exact page title>."
+            - Then sections with `##` and `###` headings: the architecture, the components, the data flow or logic, and the key functions, types, endpoints or configuration, as the source files show them.
+            - Name things by their real names. In diagrams and tables use the actual type, function and file names from the code, so the page maps what the system does onto where it is written.
+            """
+        }
+        let portal = children.isEmpty ? "" : """
+
+        This page is the PARENT of a section. Keep its own explanation to the subject as a whole: how the children fit together, what is shared between them, the flow that crosses them. \
+        Then add `## In This Section` with a short paragraph for each child page, by exact title, saying what it covers. The children are:
+        \(children.map { "- \($0.title): \($0.about)" }.joined(separator: "\n"))
+        """
         return Prompt(instructions: """
         You are an expert technical writer and software architect. Write one page of the wiki for the repository "\(repoName)", in Markdown. You are in its checkout.
 
@@ -152,22 +259,22 @@ public extension JobPrompts {
         The other pages of this wiki (do not repeat them; mention one by its exact title when the reader should go there):
         \(others.isEmpty ? "(none)" : others)
 
-        Write the page like this:
-        1. Start with the title as a heading: `# \(page.title)`. No preface before it and no list of files: the app adds that.
-        2. An introduction of one or two paragraphs: the purpose and scope of "\(page.title)" in this project.
-        3. Sections with `##` and `###` headings. For each: the architecture, components, data flow or logic, and the key functions, types, endpoints or configuration, as the source files show them.
-        4. Mermaid diagrams, used generously, in ```mermaid code blocks: `flowchart TD` for architecture and flows, `sequenceDiagram` for interactions, `classDiagram` for types, `erDiagram` for data, `stateDiagram-v2` for states. \
-        Always top-down (never `LR`), node labels of three or four words at most, quoted when they contain punctuation. In a sequence diagram declare every participant first and write labels after a colon (`A->>B: Request`, `B-->>A: Response`). \
-        Draw only what the code shows, and say in a sentence what each diagram shows.
-        5. Markdown tables to summarize: components and what they do, endpoints with parameters, configuration options with types and defaults, the fields of a data model.
-        6. Short code snippets from the source files where they make a point clearer, in code blocks with the language named. Optional.
-        7. Cite your sources. After every paragraph, diagram, table and snippet that states something about the code, add a line in exactly this form: \
-        `Sources: [path/from/the/repo/root.ext:start-end](), [other/file.ext:line]()`. Use the full repository path, the real line numbers you read, and leave the parentheses empty. \
-        Cite at least 5 different files across the page.
-        8. End with a short summary if it helps.
+        \(shape)\(portal)
 
-        Accuracy: everything must come from the code you read. Do not infer, invent, or bring in how similar systems usually work. If something the page should cover isn't in the code, say that it isn't there. \
-        Clear, concise technical language for other developers. Answer with the Markdown page and nothing else.
+        Rules for every page:
+        1. Start with the title as a heading: `# \(page.title)`. No preface before it and no list of files: the app adds that.
+        2. Directly under each `##` heading, before its text, put the sources that section was written from, in exactly this form: \
+        `Sources: [path/from/the/repo/root.ext:start-end](), [other/file.ext:line]()`. Use the full repository path, the real line numbers you read, and leave the parentheses empty. \
+        Cite again inline, in the same form, after a specific claim, a diagram, a table or a snippet. Cite at least 5 different files across the page.
+        3. Mermaid diagrams, used generously, in ```mermaid code blocks: `flowchart TD` for architecture and flows, `sequenceDiagram` for interactions, `classDiagram` for types, `erDiagram` for data, `stateDiagram-v2` for states. \
+        Always top-down (never `LR`), node labels of three or four words at most, quoted when they contain punctuation. In a sequence diagram declare every participant first and write labels after a colon (`A->>B: Request`, `B-->>A: Response`), using the real function or endpoint names as the labels. \
+        Draw only what the code shows, and say in a sentence what each diagram shows.
+        4. Markdown tables to summarize: components and what they do, endpoints with parameters, configuration options with types and defaults, the fields of a data model.
+        5. Short code snippets from the source files where they make a point clearer, in code blocks with the language named. Optional.
+        6. No closing summary that repeats the page.
+
+        Accuracy: everything must come from the repository: its code, its documents, its history. Do not infer, invent, or bring in how similar systems usually work. If something the page should cover isn't there, say that it isn't. \
+        Clear, concise language. Answer with the Markdown page and nothing else.
         """, stdin: "")
     }
 }
@@ -237,6 +344,7 @@ public extension WikiBuilder {
         guard var plan = structure else { throw AgentScanError.failed("The wiki's structure couldn't be decided.") }
         let droppedFiles = plan.ground(in: inv.allFiles)
         let filled = plan.fillGaps(inv)
+        plan.ensureProject(inv.allFiles)
         say("\(plan.pages.count) pages in \(max(plan.sections.count, 1)) section\(plan.sections.count == 1 ? "" : "s")." + (filled.isEmpty ? "" : " Added pages for \(filled.count) package\(filled.count == 1 ? "" : "s") the plan had left out."))
 
         let planned = plan
@@ -276,7 +384,7 @@ public extension WikiBuilder {
         for p in planned.pages {                                                     // the planner's order, not the order they finished in
             guard let o = outs.first(where: { $0.page.id == p.id }) else { continue }
             var page = WikiPage(group: p.section, title: p.title)
-            page.sections = []; page.about = p.about; page.importance = p.importance; page.sourceBase = sourceBase
+            page.sections = []; page.about = p.about; page.importance = p.importance; page.sourceBase = sourceBase; page.kind = p.kind
             page.related = p.related.compactMap { titleOf[$0] }
             if let text = o.text {
                 let checked = WikiMarkdown.process(text, files: inv.allFiles, lineCount: lines)

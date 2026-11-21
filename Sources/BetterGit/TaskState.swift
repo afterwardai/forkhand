@@ -47,6 +47,9 @@ extension AppState {
 
     /// A run changed state: move its task. A finished answer that ends in a question holds the task for you instead of completing it.
     func runStatusChanged(_ run: JobRun) {
+        goalPlanChanged(run)
+        if run.status == .done { teamSpoke(run) }          // before its task is completed, so what it asked for is on the board first
+        defer { refreshGoals() }
         guard let id = run.taskID, task(id) != nil else { return }
         switch run.status {
         case .done:
@@ -81,6 +84,7 @@ extension AppState {
 
     func choice(for job: String) -> JobChoice? {
         if job.hasPrefix("custom:") { return customJobs.first { "custom:" + $0.id == job }.map(JobChoice.custom) }
+        if job.hasPrefix("agent:"), let a = FactoryAgent.named(String(job.dropFirst(6))) { return .custom(Self.agentTemplate(a, instructions: a.instructions)) }
         return JobKind(rawValue: job).map(JobChoice.builtin)
     }
 
@@ -141,6 +145,14 @@ extension AppState {
     /// earlier attempt, so the work done before the question isn't lost. Otherwise a new worktree is made from the PR's head, or from HEAD.
     func worktreeForRun(_ id: String, name: String, pr: Int?) async throws -> (wt: (path: URL, branch: String), base: String, resumed: Bool) {
         guard let repo else { throw AgentScanError.failed("No repository is open.") }
+        // Every step of a goal works in the goal's one worktree, on its one branch, so each builds on the last.
+        if let goalID = task(forRun: id)?.goalID {
+            let siblings = tasks.filter { $0.goalID == goalID }.flatMap(\.runIDs).filter { $0 != id }.compactMap { jobRun($0) }
+            if let prior = siblings.first(where: { $0.worktree != nil && $0.branch != nil && $0.base != nil }),
+               let path = prior.worktree, let branch = prior.branch, let base = prior.base, FileManager.default.fileExists(atPath: path) {
+                return ((URL(fileURLWithPath: path), branch), base, false)
+            }
+        }
         let earlier = (task(forRun: id)?.runIDs ?? []).filter { $0 != id }.reversed().compactMap { jobRun($0) }
         if let prior = earlier.first(where: { $0.worktree != nil && $0.branch != nil && $0.base != nil }),
            let path = prior.worktree, let branch = prior.branch, let base = prior.base, FileManager.default.fileExists(atPath: path) {

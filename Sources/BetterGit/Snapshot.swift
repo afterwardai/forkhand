@@ -31,10 +31,11 @@ enum Snapshot {
             case "shell-owners": state.section = .owners; state.injectSamplePRs()
             case "shell-stacks": state.section = .owners; state.injectSamplePRs()
             case "shell-changes": state.section = .changes
-            case "shell-tasks", "shell-tasks-thread", "shell-tasks-team":
+            case "shell-tasks", "shell-tasks-thread", "shell-tasks-team", "shell-goals":
                 state.section = .pipeline; state.injectSamplePRs(); state.githubUser = "ann"; injectTasks(state)
                 UserDefaults.standard.set(view == "shell-tasks" ? "mine" : "team", forKey: "pipelineScope")
                 if view == "shell-tasks-thread" { state.openTaskID = state.heldTasks.first?.id }
+                if view == "shell-goals" { injectGoals(state) }
             case "shell-review", "shell-review-full", "shell-review-tree":
                 UserDefaults.standard.set(view == "shell-review-tree", forKey: "reviewFilesAsTree")
                 state.section = .pipeline; state.injectSamplePRs(); injectReview(state)
@@ -108,8 +109,8 @@ enum Snapshot {
             }
             if let id = file, id.hasPrefix("pr:"), let n = Int(id.dropFirst(3)) { await state.loadPRDetail(n) }
         }
-        if view.hasPrefix("stacks") || view.hasPrefix("owners") || view == "missionfx" || view == "pipelinefx" { state.injectSamplePRs() }
-        if view == "missionfx" { await state.loadInbox() }
+        if view.hasPrefix("stacks") || view.hasPrefix("owners") || view == "missionfx" || view == "pipelinefx" || view == "reviewfx" { state.injectSamplePRs() }
+        if view == "missionfx" || view == "reviewfx" { await state.loadInbox() }
 
         let content: AnyView = switch view {
         case "patterns": AnyView(PatternsGallery())
@@ -130,6 +131,7 @@ enum Snapshot {
         case "postfx": postFixture()
         case "jobsfx", "jobsfx-new", "jobsfx-live": jobsFixture(state, selected: view == "jobsfx", live: view == "jobsfx-live")
         case "missionfx": missionFixture(state)
+        case "reviewfx": reviewFixture(state)
         case "jobeditorfx": jobEditorFixture(state)
         case "insightsfx": insightsFixture(state)
         case "readinessfx": readinessFixture(state)
@@ -664,4 +666,48 @@ struct PatternsGallery: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background).dotGrid()
     }
+}
+
+
+@MainActor private func reviewFixture(_ state: AppState) -> AnyView {
+    // The sample pull requests are read as "ann" would see them: hers that are red or sent back, and the ones she was asked to review.
+    state.githubUser = "ann"
+    if let first = state.inboxItems.first(where: { $0.pr != nil })?.pr {
+        var r = JobRun(kind: .fixCI, prNumber: first.number, title: "Fix CI"); r.status = .running; r.startedAt = .now.addingTimeInterval(-75)
+        var d = JobRun(kind: .resolveConflicts, prNumber: first.number, title: "Resolve merge conflicts"); d.status = .running; d.startedAt = .now.addingTimeInterval(-75)
+        state.jobRuns = [r, d]
+    }
+    return AnyView(InboxView().environment(state))
+}
+
+
+@MainActor private func injectGoals(_ state: AppState) {
+    let json = """
+    {"summary":"Each API key gets its own request limit, set in config, with a 429 when it is passed.","approach":"A token bucket per key in the gateway, read from the key's settings, with the count kept in memory per replica.",
+     "risks":["Limits are per replica, so the real ceiling is the limit times the replica count."],"questions":["Shared store or memory? Memory, to ship without a new dependency."],
+     "steps":[{"n":1,"title":"Find how keys and limits are read today","agent":"researcher","description":"x","acceptance":["The files that own key settings are named"],"verification":"read the findings","size":"S"},
+              {"n":2,"title":"Add the limiter with its unit tests","agent":"engineer","description":"x","acceptance":["A key over its limit is refused","Other keys are unaffected"],"verification":"cargo test -p gateway limiter","depends_on":[1],"size":"M"},
+              {"n":3,"title":"Return 429 with Retry-After from the route","agent":"engineer","description":"x","acceptance":["The response carries Retry-After"],"verification":"cargo test -p gateway routes","depends_on":[2],"size":"S"},
+              {"n":4,"title":"Check the limits end to end","agent":"qa","description":"x","acceptance":["Every criterion is shown met"],"verification":"cargo test","depends_on":[3],"size":"S"},
+              {"n":5,"title":"Review the whole change","agent":"staff","description":"x","acceptance":["No blocking finding"],"verification":"read the diff","depends_on":[4],"size":"S"}]}
+    """
+    guard let plan = try? GoalPlan.parse(json) else { return }
+    var waiting = FactoryGoal(prompt: "Add a per-key rate limit to the gateway"); waiting.plan = plan; waiting.state = .awaitingApproval
+    var running = FactoryGoal(prompt: "Show the reason on a refused quote"); running.plan = plan; running.state = .running
+    for s in plan.steps {
+        var t = FactoryTask(title: s.title, job: Goals.job(for: s.agent), brief: Goals.brief(for: s))
+        t.goalID = running.id; t.step = s.n; t.state = s.n == 1 ? .done : s.n == 2 ? .claimed : .ready
+        t.needs = s.dependsOn.compactMap { running.taskID(step: $0) }
+        running.tasks[String(s.n)] = t.id; state.tasks.append(t)
+    }
+    var review = TeamSignal(); review.approved = false; review.changes = [.init(to: "engineer", title: "Refuse when the bucket is empty, not one after", description: "limiter.rs:41 uses > where it needs >=")]
+    review.notes = [.init(to: "staff", text: "The limit is per replica; say so in the review if that is not what we want.")]
+    running.channel = [TeamMessage(from: "researcher", to: "engineer", text: "Key settings are read in rs/gateway/src/keys.rs; there is no limit field yet.", step: 1, at: .now.addingTimeInterval(-900)),
+                       TeamMessage(from: "you", to: "team", text: "Keep it in memory for now. No new dependency.", at: .now.addingTimeInterval(-600))]
+    _ = Team.apply(review, fromStep: 2, to: &running)
+    for s in running.plan?.steps ?? [] where running.taskID(step: s.n) == nil {
+        var t = FactoryTask(title: s.title, job: Goals.job(for: s.agent), brief: Goals.brief(for: s)); t.goalID = running.id; t.step = s.n
+        running.tasks[String(s.n)] = t.id; state.tasks.append(t)
+    }
+    state.goals = [running, waiting]
 }

@@ -56,6 +56,8 @@ public struct FactoryTask: Identifiable, Codable, Sendable, Hashable {
     public var thread: [Note] = []
     public var followUp: FollowUp?
     public var boardID: String?             // this task on the Vercel Board, when the repository mirrors there
+    public var goalID: String?              // the goal this is a step of, when the factory planned it
+    public var step: Int?                   // which step of that goal's plan
     public var createdAt: Date = .now
     public var settledAt: Date?
 
@@ -95,7 +97,15 @@ public enum TaskBoard {
         t.state == .ready && t.followUp == nil && waitingOn(t, in: all).isEmpty
     }
     /// The tasks to start next, oldest first.
-    public static func next(_ all: [FactoryTask]) -> [FactoryTask] { all.filter { canStart($0, in: all) }.sorted { $0.createdAt < $1.createdAt } }
+    /// The steps of one goal share a worktree, so they run one at a time: a goal with a step under way starts no other.
+    public static func next(_ all: [FactoryTask]) -> [FactoryTask] {
+        let busy = Set(all.filter { $0.state == .claimed }.compactMap(\.goalID))
+        var taken = Set<String>()
+        return all.filter { canStart($0, in: all) }.sorted { $0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : ($0.step ?? 0) < ($1.step ?? 0) }.filter { t in
+            guard let g = t.goalID else { return true }
+            return !busy.contains(g) && taken.insert(g).inserted
+        }
+    }
 
     public static func column(_ t: FactoryTask, in all: [FactoryTask]) -> Column {
         switch t.state {

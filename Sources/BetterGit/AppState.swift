@@ -358,6 +358,8 @@ final class AppState {
     @ObservationIgnored var cachedOpenCodeKey: String?
     /// The model picked for one conversation, by chat key. Not kept between launches.
     var chatAgents: [String: AgentChoice] = [:]
+    /// What you asked the factory for: each a prompt, its plan, and the tasks the plan became.
+    var goals: [FactoryGoal] = []
     /// The agent tools found on this Mac, to hand work to.
     var harnesses: [Harness] = []
     @ObservationIgnored var harnessesChecked = false
@@ -660,7 +662,9 @@ final class AppState {
         guard !jobsLoaded, !Snapshot.active, let url = jobsURL else { return }
         jobsLoaded = true
         jobRuns = JobStore.load(from: url)
+        loadGoals()
         resumeExternalWatches()
+        Task { await loadWikiVault() }
         loadTasks()
         loadFactory()
     }
@@ -804,6 +808,11 @@ final class AppState {
         if isPR { run.pr = pr.map(PRSummary.init) }
         if kind == .implement { run.task = task; run.title = "Implement · " + String(task.prefix(48)) }
         if template?.id == Self.chatTemplateID { run.task = task; run.title = String(task.split(separator: "\n").first?.prefix(60) ?? "Chat") }
+        // A step of a goal, or the planning of one: the run keeps what it was asked, so it can be started again from the run alone.
+        if let tid = template?.id, tid == Goals.planTemplateID || tid.hasPrefix("agent-") {
+            run.task = task
+            run.title = tid == Goals.planTemplateID ? "Plan · " + String(task.split(separator: "\n").first?.prefix(52) ?? "goal") : (template?.name ?? "Agent") + " · " + (taskID.flatMap { self.task($0)?.title } ?? "step")
+        }
         if taskID == nil { selectedJobID = run.id }             // a task started by the board doesn't steal the selection
         run.taskID = taskID ?? adoptTask(for: run, choice: template.map { "custom:" + $0.id } ?? kind.rawValue, text: task)
         if spentToday >= factory.dailyUSD {
@@ -844,7 +853,7 @@ final class AppState {
         let wiki = WikiPages.context(wikiPages)
         let emit: @Sendable (JobEvent) -> Void = { event in Task { @MainActor in self.appendJobEvent(id, event) } }
         let isPR = jobRun(id)?.isPRScope ?? (kind.scope == .pullRequest)
-        let template = customJobs.first { $0.id == jobRun(id)?.custom?.templateID } ?? jobRun(id).flatMap(Self.chatTemplate)
+        let template = customJobs.first { $0.id == jobRun(id)?.custom?.templateID } ?? jobRun(id).flatMap(Self.chatTemplate) ?? jobRun(id).flatMap { goalTemplate(for: $0) }
         runTasks[id] = Task {
             defer { runTasks[id] = nil }
             do {
@@ -864,7 +873,8 @@ final class AppState {
                     if !wiki.isEmpty { prompt = JobPrompts.Prompt(instructions: prompt.instructions + "\n\nWiki context:\n" + wiki, stdin: prompt.stdin) }
                     let jobBudget = t.budget ?? budget
                     if !t.canEdit {
-                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, grants: grants, onEvent: emit)
+                        // A read-only step of a goal reads the goal's worktree, so it sees what the steps before it built.
+                        let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: jobBudget, cwd: goalWorktree(forRun: id), grants: grants, onEvent: emit)
                         updateRun(id) { $0.status = .done; $0.output = JobOutput.markdown(from: r.text); $0.model = r.model; $0.costUSD = r.cost; $0.denials = r.denials; $0.finishedAt = .now }
                         agentSpend += r.cost ?? 0
                     } else {
@@ -930,6 +940,8 @@ final class AppState {
                     let result = try await JobRunner.execute(kind, context: ctx, repoName: name, repo: repo.url, provider: provider, budgetUSD: budget, note: note, onEvent: emit)
                     updateRun(id) { $0.status = .done; $0.output = result.output; $0.text = result.text; $0.review = result.review; $0.model = result.model; $0.costUSD = result.cost; $0.finishedAt = .now }
                     agentSpend += result.cost
+                    // A finished wiki is written to its vault, which is what the Wiki page reads from then on.
+                    if kind == .wiki { await writeWikiVault(WikiPages.decode(result.output), model: result.model) }
                 }
             } catch {
                 let msg = stopped.remove(id) != nil ? "You stopped it." : (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
@@ -985,7 +997,16 @@ final class AppState {
     }
 
     /// The pages of the most recent finished wiki run.
-    var wikiPages: [WikiPage] { jobRuns.first { $0.kind == .wiki && $0.status == .done }.flatMap(\.output).map(WikiPages.decode) ?? [] }
+    /// The wiki's pages. They are read from its vault, a folder of Markdown notes that Obsidian opens; until a vault has been written,
+    /// they come from the last finished wiki run.
+    var wikiPages: [WikiPage] { vaultPages.isEmpty ? lastWikiRunPages : vaultPages }
+    var lastWikiRunPages: [WikiPage] { jobRuns.first { $0.kind == .wiki && $0.status == .done }.flatMap(\.output).map(WikiPages.decode) ?? [] }
+    /// What is in the vault now. Read when the repository's runs load, after a build, and when the Wiki page appears.
+    var vaultPages: [WikiPage] = []
+    /// Keep the vault in the repository (`docs/wiki`), where the team and agents get it and it shows up as changes to commit; or on this Mac.
+    var wikiVaultInRepo: Bool = UserDefaults.standard.bool(forKey: "wikiVaultInRepo") {
+        didSet { UserDefaults.standard.set(wikiVaultInRepo, forKey: "wikiVaultInRepo") }
+    }
 
     /// Adds a step to a run's conversation as it happens. Not saved until the run ends, so a long run doesn't rewrite the file on every step.
     func appendJobEvent(_ id: String, _ event: JobEvent) {

@@ -15,8 +15,11 @@ struct WikiView: View {
             header(pages: pages, run: run, building: building)
             Rectangle().fill(Theme.line).frame(height: 1)
             if pages.isEmpty { empty(building: building) }
-            else { WebPreview(html: WikiSite.html(repo: state.repoDisplayName, pages: pages, model: run?.model, date: run?.finishedAt ?? .now)) }
+            else { WebPreview(html: WikiSite.html(repo: state.repoDisplayName, pages: pages, model: run?.model, date: run?.finishedAt ?? .now, theme: state.theme))
+                    // The page is rebuilt when the vault's notes change, such as after an edit in Obsidian.
+                    .id(pages.reduce(pages.count) { $0 &+ $1.title.count &+ ($1.markdown?.count ?? 0) }) }
         }
+        .task(id: state.repo?.url.path ?? "") { await state.loadWikiVault() }
     }
 
     private func header(pages: [WikiPage], run: JobRun?, building: JobRun?) -> some View {
@@ -44,6 +47,16 @@ struct WikiView: View {
                 Button { copy(pages) } label: { Label(copied ? "Copied" : "Copy as markdown", systemImage: copied ? "checkmark" : "doc.on.doc") }.buttonStyle(PrimerButtonStyle())
                 Button { openInBrowser(pages) } label: { Label("Open in browser", systemImage: "safari") }.buttonStyle(PrimerButtonStyle())
                 Button { save(pages) } label: { Label("Save HTML…", systemImage: "square.and.arrow.down") }.buttonStyle(PrimerButtonStyle())
+                Menu {
+                    Button("Open in Obsidian") { state.openWikiInObsidian() }
+                    Button("Show the vault in Finder") { state.revealWikiVault() }
+                    Button("Read the vault again") { Task { await state.loadWikiVault() } }
+                    Divider()
+                    Button((state.wikiVaultInRepo ? "" : "✓ ") + "Keep the vault on this Mac") { state.setWikiVault(inRepo: false) }
+                    Button((state.wikiVaultInRepo ? "✓ " : "") + "Keep the vault in the repository (docs/wiki)") { state.setWikiVault(inRepo: true) }
+                } label: { Label("Vault", systemImage: "folder") }
+                .menuStyle(.borderedButton).fixedSize()
+                .help("The wiki is a folder of Markdown notes that Obsidian opens. Notes you edit or add there show up here.")
             }
             Button(pages.isEmpty ? "Write the wiki" : "Refresh") { state.runJob(.wiki, pr: nil) }
                 .buttonStyle(PrimerButtonStyle(accent: pages.isEmpty)).disabled(building != nil || !state.scanProvider.ready)

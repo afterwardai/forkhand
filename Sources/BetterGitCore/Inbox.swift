@@ -118,3 +118,28 @@ public enum InboxBuilder {
         }
     }
 }
+
+
+extension InboxBuilder {
+    /// The items to list under one reason. An item has one main reason, but a pull request that was sent back, or that is approved and
+    /// still not merged, is also listed under that heading whatever else is wrong with it, so neither is hidden behind a conflict or a red check.
+    public static func members(of kind: InboxKind, in items: [InboxItem], me: String?) -> [InboxItem] {
+        items.filter { item in
+            if item.kind == kind { return true }
+            guard let pr = item.pr, let me, pr.author.lowercased() == me.lowercased() else { return false }
+            switch kind {
+            case .changesRequested: return pr.review == .changesRequested
+            case .readyToMerge: return !pr.isDraft && pr.review == .approved
+            default: return false
+            }
+        }
+    }
+
+    /// Why an approved pull request has not merged yet, for the row that lists it.
+    public static func blocker(_ pr: PullRequest) -> String? {
+        if pr.mergeable == .conflicting { return "It conflicts with \(pr.base)" }
+        if pr.checks == .failing { return "Its checks are failing" }
+        if pr.checks == .pending { return "Its checks are still running" }
+        return nil
+    }
+}

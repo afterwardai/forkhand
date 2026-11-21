@@ -68,8 +68,9 @@ struct InboxView: View {
 
     private func list(_ items: [InboxItem]) -> some View {
         VStack(spacing: 0) {
+            if items.isEmpty || state.githubUser == nil {
             HStack(spacing: 8) {
-                Text("Inbox").font(.scaled(size: 20, weight: .semibold))
+                Text("Review").font(.scaled(size: 20, weight: .semibold))
                 if !items.isEmpty { Counter(n: items.count) }
                 if state.inboxLoading || state.fleetLoading { ProgressView().controlSize(.small) }
                 Spacer()
@@ -81,6 +82,7 @@ struct InboxView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 11)
             Rectangle().fill(Theme.line).frame(height: 1)
+            }
 
             if state.githubUser == nil && state.inboxLoading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -94,62 +96,10 @@ struct InboxView: View {
                     Text(state.fleetLoading ? "Still checking your agent worktrees…" : "No reviews waiting, nothing red, no conflicts, no unpushed agent work.")
                 }
             } else {
-                SnapScroll(spacing: 0) {
-                    ForEach(InboxKind.allCases, id: \.self) { kind in
-                        let group = items.filter { $0.kind == kind }
-                        if !group.isEmpty {
-                            groupHeader(kind, count: group.count)
-                            if !collapsed.contains(kind) { ForEach(group) { row($0) } }
-                        }
-                    }
-                }
+                // The same table as Pull Requests, grouped by why each item needs you.
+                ReviewTable(items: items, selectedID: $selectedID, collapsed: $collapsed)
             }
         }
-    }
-
-    private func groupHeader(_ kind: InboxKind, count: Int) -> some View {
-        let open = !collapsed.contains(kind)
-        return Button {
-            if open { collapsed.insert(kind) } else { collapsed.remove(kind) }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
-                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 12)
-                Image(systemName: kind.icon).font(.scaled(size: 12)).foregroundStyle(kind.color)
-                Text(kind.title).font(.scaled(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
-                Spacer()
-                Counter(n: count)
-            }
-            .padding(.horizontal, 14).frame(height: 31).background(Theme.panel).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-
-    private func row(_ item: InboxItem) -> some View {
-        let isSelected = item.id == selectedID
-        return Button { selectedID = item.id; if let pr = item.pr { state.openPR(pr.number) } } label: {
-            HStack(alignment: .top, spacing: 10) {
-                if let pr = item.pr { Avatar(login: pr.author, size: 22).padding(.top, 1) }
-                else { Image(systemName: "cpu").font(.scaled(size: 12)).foregroundStyle(Theme.done).frame(width: 22, height: 22) }
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: item.title).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(verbatim: item.detail).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(2).multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 6)
-                VStack(alignment: .trailing, spacing: 3) {
-                    if let pr = item.pr {
-                        Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 11.5, design: .monospaced)).foregroundStyle(Theme.faint)
-                        RiskLabel(risk: state.prRisks[pr.number], scanning: false)
-                    }
-                    if let d = item.date { Text(verbatim: shortAge(d)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint) }
-                }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? Theme.accent.opacity(0.12) : .clear)
-
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
     }
 
     // MARK: detail

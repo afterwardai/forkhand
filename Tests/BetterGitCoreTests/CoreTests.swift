@@ -3095,8 +3095,8 @@ final class WikiDeepTests: XCTestCase {
     func test_promptsAskForStructureThenCitedPages() {
         var inv = RepoInventory(); inv.allFiles = ["a/b/c.rs", "a/d.rs", "README.md"]
         let sp = JobPrompts.wikiStructure(repoName: "demo", inv: inv, comprehensive: true).instructions
-        XCTAssertTrue(sp.contains("relevant_files") && sp.contains("a/  (2 files)") && sp.contains("8 to 12 pages") && sp.contains("System Architecture"))
-        XCTAssertTrue(JobPrompts.wikiStructure(repoName: "demo", inv: inv, comprehensive: false).instructions.contains("4 to 6 pages"))
+        XCTAssertTrue(sp.contains("relevant_files") && sp.contains("a/  (2 files)") && sp.contains("12 to 18 pages") && sp.contains("Core Architecture") && sp.contains("kind \"guide\""))
+        XCTAssertTrue(JobPrompts.wikiStructure(repoName: "demo", inv: inv, comprehensive: false).instructions.contains("5 to 8 pages"))
         let page = WikiStructure.Page(id: "p1", title: "Order flow", about: "End to end.", importance: "high", files: ["a/d.rs"], related: [], section: "")
         let other = WikiStructure.Page(id: "p2", title: "Glossary", about: "Words.", importance: "low", files: [], related: [], section: "")
         var st = WikiStructure(); st.pages = [page, other]
@@ -3603,5 +3603,371 @@ final class RunHistoryTests: XCTestCase {
         let back = JobStore.load(from: url)
         XCTAssertEqual(back.first { $0.title == "r1" }?.status, .failed)
         XCTAssertEqual(back.first { $0.title == "r2" }?.status, .running)
+    }
+}
+
+final class WikiProjectTests: XCTestCase {
+    let files = ["README.md", "CLAUDE.md", "Makefile", "docs/architecture.md", "docs/adr/0001-queue.md", ".github/workflows/ci.yml", "src/main.rs", "src/lib/README.md", "src/a.rs"]
+
+    func testTheFilesThatDescribeAProjectAreFoundInOrder() {
+        let out = WikiStructure.projectFiles(files)
+        XCTAssertEqual(out.first, "README.md")
+        XCTAssertEqual(out[1], "CLAUDE.md")
+        XCTAssertTrue(out.contains("Makefile"))
+        XCTAssertTrue(out.contains("docs/adr/0001-queue.md"))
+        XCTAssertTrue(out.contains(".github/workflows/ci.yml"))
+        XCTAssertFalse(out.contains("src/main.rs"))
+        XCTAssertFalse(out.contains("src/lib/README.md"))
+        XCTAssertTrue(WikiStructure.projectFiles(["src/a.rs"]).isEmpty)
+    }
+
+    func testAPlanGetsItsProjectPagesWhenThePlannerLeftThemOut() throws {
+        var plan = try WikiStructure.parse(#"{"title":"T","sections":[{"title":"Overview","pages":["p1"]},{"title":"Engine","pages":["p2"]}],"pages":[{"id":"p1","title":"Overview"},{"id":"p2","title":"Order engine","kind":"technical"}]}"#)
+        let added = plan.ensureProject(files)
+        XCTAssertEqual(added, ["Purpose and Principles", "Core Concepts and Terminology", "Working in This Repository"])
+        XCTAssertEqual(plan.pages.map(\.title), ["Overview", "Purpose and Principles", "Core Concepts and Terminology", "Working in This Repository", "Order engine"])
+        XCTAssertEqual(plan.pages.map(\.kind), ["project", "project", "project", "guide", "technical"])
+        XCTAssertEqual(plan.pages[3].section, "Overview")
+        XCTAssertEqual(plan.pages[3].files.first, "README.md")
+        XCTAssertTrue(plan.ensureProject(files).isEmpty)                        // nothing is added twice
+    }
+
+    func testAPlanThatAlreadyHasThemIsLeftAloneAndKindsAreRead() throws {
+        var plan = try WikiStructure.parse(#"{"pages":[{"id":"a","title":"Overview","kind":"project"},{"id":"b","title":"Goals and Philosophy","kind":"project"},{"id":"c","title":"Core Concepts","kind":"PROJECT"},{"id":"d","title":"Developer Guide","kind":"guide"},{"id":"e","title":"X","kind":"weird"}]}"#)
+        XCTAssertEqual(plan.pages.map(\.kind), ["project", "project", "project", "guide", "technical"])
+        XCTAssertTrue(plan.ensureProject(files).isEmpty)
+        var none = try WikiStructure.parse(#"{"pages":[{"id":"a","title":"Overview"}]}"#)
+        XCTAssertTrue(none.ensureProject(["src/a.rs"]).isEmpty)                 // nothing to write them from
+    }
+
+    func testEachKindOfPageIsBriefedDifferently() throws {
+        var plan = try WikiStructure.parse(#"{"sections":[{"title":"Core","pages":["p2","p3"]}],"pages":[{"id":"p1","title":"Overview","kind":"project"},{"id":"p2","title":"Engines","description":"all engines"},{"id":"p3","title":"Order engine","description":"orders"},{"id":"g","title":"Working here","kind":"guide"}]}"#)
+        plan.pages[0].section = ""
+        let overview = JobPrompts.wikiPage(repoName: "r", page: plan.pages[0], structure: plan).instructions
+        XCTAssertTrue(overview.contains("about the PROJECT"))
+        XCTAssertTrue(overview.contains("## Key Subsystems"))
+        let parent = JobPrompts.wikiPage(repoName: "r", page: plan.pages[1], structure: plan).instructions
+        XCTAssertTrue(parent.contains("PARENT of a section"))
+        XCTAssertTrue(parent.contains("- Order engine: orders"))
+        let child = JobPrompts.wikiPage(repoName: "r", page: plan.pages[2], structure: plan).instructions
+        XCTAssertFalse(child.contains("PARENT of a section"))
+        XCTAssertTrue(child.contains("## Purpose and Scope"))
+        let guide = JobPrompts.wikiPage(repoName: "r", page: plan.pages[3], structure: plan).instructions
+        XCTAssertTrue(guide.contains("This page is a BRIEFING"))
+        XCTAssertTrue(guide.contains("Never invent a command"))
+        for p in [overview, parent, child, guide] { XCTAssertTrue(p.contains("Directly under each `##` heading")) }
+    }
+
+    func testAgentsAreBriefedWithTheGuideFirst() {
+        var tech = WikiPage(group: "Core", title: "Engine"); tech.markdown = String(repeating: "e", count: 5000); tech.kind = "technical"
+        var proj = WikiPage(group: "Project", title: "Purpose"); proj.markdown = "why"; proj.kind = "project"
+        var guide = WikiPage(group: "Project", title: "Working here"); guide.markdown = "make test"; guide.kind = "guide"
+        let ctx = WikiPages.context([tech, proj, guide], limit: 3000)
+        XCTAssertTrue(ctx.hasPrefix("## Working here\nmake test"))
+        XCTAssertTrue(ctx.contains("## Purpose\nwhy"))
+        XCTAssertFalse(ctx.contains("## Engine"))                               // too long to fit, and not the briefing
+        var long = guide; long.markdown = String(repeating: "g", count: 9000)
+        XCTAssertEqual(WikiPages.context([long], limit: 2000).count, 2002)       // the guide is cut to fit, not dropped
+    }
+
+    func testTheWikiTakesTheAppsTheme() {
+        var page = WikiPage(group: "", title: "Overview"); page.markdown = "# Overview\n\n```mermaid\nflowchart TD\n A-->B\n```"
+        let plain = WikiSite.html(repo: "r", pages: [page], model: nil)
+        let dark = WikiSite.html(repo: "r", pages: [page], model: nil, theme: .darkDefault)
+        XCTAssertFalse(plain.contains("#0d1117"))
+        XCTAssertTrue(dark.contains("--paper:#0d1117"))
+        XCTAssertTrue(dark.contains("color-scheme:dark"))
+        XCTAssertTrue(dark.contains("theme:'base',themeVariables:"))
+        XCTAssertFalse(dark.contains("theme:'neutral'"))
+        XCTAssertTrue(WikiSite.html(repo: "r", pages: [page], model: nil, theme: .lightDefault).contains("color-scheme:light"))
+        XCTAssertEqual(WikiSite.html(repo: "r", pages: [page], model: nil, date: Date(timeIntervalSince1970: 0), theme: nil), WikiSite.html(repo: "r", pages: [page], model: nil, date: Date(timeIntervalSince1970: 0)))
+    }
+}
+
+final class WikiVaultTests: XCTestCase {
+    func sample() -> [WikiPage] {
+        var a = WikiPage(group: "Project", title: "Overview"); a.markdown = "# Overview\n\nWhat it is.\nSources: [README.md:1-9]()"; a.kind = "project"; a.about = "The front page."
+        a.sourceBase = "https://github.com/o/r/blob/abc/"; a.related = ["Order engine: matching"]; a.files = [.init(path: "README.md", role: "")]
+        var b = WikiPage(group: "Project", title: "Working in This Repository"); b.markdown = "# Working in This Repository\n\nRun `make test`."; b.kind = "guide"
+        var c = WikiPage(group: "Core Architecture", title: "Order engine: matching"); c.markdown = "# Order engine: matching\n\n```mermaid\nflowchart TD\n A-->B\n```"; c.kind = "technical"; c.importance = "high"
+        return [a, b, c]
+    }
+
+    func testPagesBecomeNumberedNotesInNumberedFolders() {
+        let files = WikiVault.files(pages: sample(), repo: "inferx", model: "cc.anthropic/sonnet-5-5", date: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(files.map(\.path), ["00 - Project/00 - Overview.md", "00 - Project/01 - Working in This Repository.md", "10 - Core Architecture/00 - Order engine - matching.md", "README.md"])
+        let first = files[0].text
+        XCTAssertTrue(first.hasPrefix("---\ntitle: \"Overview\"\nkind: project\n"))
+        XCTAssertTrue(first.contains("tags: [wiki, project]"))
+        XCTAssertTrue(first.contains("generated: true"))
+        XCTAssertTrue(first.contains("files:\n  - \"README.md\""))
+        XCTAssertTrue(first.contains("[README.md:1-9](https://github.com/o/r/blob/abc/README.md#L1-L9)"))            // a citation is a real link in the vault
+        XCTAssertTrue(first.contains("## Related pages\n\n- [[10 - Core Architecture/00 - Order engine - matching|Order engine: matching]]"))
+        let index = files[3].text
+        XCTAssertTrue(index.contains("index: true"))
+        XCTAssertTrue(index.contains("## Project\n\n- [[00 - Project/00 - Overview|Overview]]: The front page."))
+        XCTAssertTrue(index.contains("by sonnet-5-5"))
+    }
+
+    func testAVaultReadsBackAsTheSamePages() {
+        let pages = sample()
+        let back = WikiVault.pages(from: WikiVault.files(pages: pages, repo: "inferx", model: nil).shuffled())
+        XCTAssertEqual(back.map(\.title), ["Overview", "Working in This Repository", "Order engine: matching"])
+        XCTAssertEqual(back.map(\.group), ["Project", "Project", "Core Architecture"])
+        XCTAssertEqual(back.map(\.kind), ["project", "guide", "technical"])
+        XCTAssertEqual(back[0].markdown, pages[0].markdown)                                                           // the link is taken back out
+        XCTAssertEqual(back[0].related, ["Order engine: matching"])
+        XCTAssertEqual(back[0].files.map(\.path), ["README.md"])
+        XCTAssertEqual(back[0].sources?.first?.path, "README.md")
+        XCTAssertEqual(back[0].about, "The front page.")
+        XCTAssertEqual(back[2].importance, "high")
+        XCTAssertTrue(back[2].markdown?.contains("```mermaid") ?? false)
+    }
+
+    func testNotesWrittenByHandArePagesToo() {
+        let files = [WikiVault.File(path: "20 - Notes/05 - My own note.md", text: "Some thoughts on [[10 - Core/00 - Engine|the engine]] and [[Glossary]]."),
+                     WikiVault.File(path: "20 - Notes/01 - Titled.md", text: "---\ntitle: 'A title'\ntags:\n  - x\n  - y\n---\n# Heading\n\nText."),
+                     WikiVault.File(path: ".obsidian/notes.md", text: "hidden"), WikiVault.File(path: "README.md", text: "---\nindex: true\n---\nindex")]
+        let pages = WikiVault.pages(from: files)
+        XCTAssertEqual(pages.map(\.title), ["A title", "My own note"])
+        XCTAssertEqual(pages[1].group, "Notes")
+        XCTAssertEqual(pages[1].markdown, "Some thoughts on the engine and Glossary.")
+        XCTAssertNil(pages[1].kind)
+        let (props, lists, body) = WikiVault.split(files[1].text)
+        XCTAssertEqual(props["title"], "A title")
+        XCTAssertEqual(lists["tags"], ["x", "y"])
+        XCTAssertEqual(body, "# Heading\n\nText.")
+        XCTAssertEqual(WikiVault.split("no properties").body, "no properties")
+    }
+
+    func testNamesAreSafeAndNumbersComeOff() {
+        XCTAssertEqual(WikiVault.safe("A/B: what? [x]"), "A - B - what x")
+        XCTAssertEqual(WikiVault.safe("  "), "Untitled")
+        XCTAssertEqual(WikiVault.unnumbered("10 - Core Architecture"), "Core Architecture")
+        XCTAssertEqual(WikiVault.unnumbered("99 - Glossary"), "Glossary")
+        XCTAssertEqual(WikiVault.unnumbered("Plain"), "Plain")
+        XCTAssertEqual(WikiVault.unnumbered("2024 review"), "2024 review")
+        XCTAssertEqual(WikiVault.linkCitations("[a.rs:3]()", base: nil), "[a.rs:3]()")
+        XCTAssertEqual(WikiVault.unlinkCitations("[a.rs:3](https://x/a.rs#L3) and [docs](https://other.com/a.md)", base: "https://x/"), "[a.rs:3]() and [docs](https://other.com/a.md)")
+    }
+
+    func testWritingReplacesGeneratedNotesAndLeavesYours() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bg-vault-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try WikiVault.write(WikiVault.files(pages: sample(), repo: "r", model: nil), to: dir)
+        try "my note".write(to: dir.appendingPathComponent("00 - Project/50 - Mine.md"), atomically: true, encoding: .utf8)
+        var fewer = sample(); fewer.removeLast()
+        try WikiVault.write(WikiVault.files(pages: fewer, repo: "r", model: nil), to: dir)
+        let paths = WikiVault.read(dir).map(\.path).sorted()
+        XCTAssertEqual(paths, ["00 - Project/00 - Overview.md", "00 - Project/01 - Working in This Repository.md", "00 - Project/50 - Mine.md", "README.md"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("10 - Core Architecture").path))    // the emptied folder is gone
+        XCTAssertEqual(WikiVault.pages(from: WikiVault.read(dir)).map(\.title), ["Overview", "Working in This Repository", "Mine"])
+    }
+}
+
+final class WikiTreeTests: XCTestCase {
+    func testSectionsAreFoldersAndAPackageListIsSortedByName() {
+        var pages = [WikiPage(group: "", title: "Overview")]
+        for n in ["inference-chat", "inference-db", "@inference/app", "arc-cli", "@inference/auth", "canary-runner"] { pages.append(WikiPage(group: "Packages", title: n)) }
+        pages += [WikiPage(group: "Core flows", title: "Settlement"), WikiPage(group: "Core flows", title: "Order lifecycle")]
+        let nav = WikiSite.tree(pages)
+        func at(_ t: String) -> Int { nav.range(of: ">\(t)</a>").map { nav.distance(from: nav.startIndex, to: $0.lowerBound) } ?? -1 }
+        let order = ["Overview", "arc-cli", "canary-runner", "@inference/app", "@inference/auth", "inference-chat", "inference-db", "Settlement", "Order lifecycle"]
+        XCTAssertEqual(order.map(at), order.map(at).sorted())                    // packages by name; a section that has an order keeps it
+        XCTAssertFalse(order.map(at).contains(-1))
+        XCTAssertTrue(nav.contains("<details class=\"fold\" data-f=\"Packages\" open><summary><span>Packages</span><em>6</em></summary>"))
+        XCTAssertTrue(nav.hasPrefix("<a href=\"#overview\""))                     // a page in no section sits above the folders
+        let many = (0..<8).map { WikiPage(group: "S\($0)", title: "P\($0)") }
+        let folded = WikiSite.tree(many)
+        XCTAssertTrue(folded.contains("data-f=\"S0\" open>"))
+        XCTAssertTrue(folded.contains("data-f=\"S3\">"))                          // with many folders only the first starts open
+        XCTAssertTrue(WikiSite.html(repo: "r", pages: pages, model: nil).contains("wiki-folds"))
+    }
+}
+
+final class ReviewGroupTests: XCTestCase {
+    func item(_ n: Int, _ kind: InboxKind, author: String = "tin", review: PullRequest.Review = .none, draft: Bool = false, mergeable: PullRequest.Mergeable = .unknown, checks: PullRequest.Checks = .none) -> InboxItem {
+        let pr = PullRequest(number: n, title: "t\(n)", head: "h", base: "main", author: author, isDraft: draft, review: review, checks: checks, mergeable: mergeable)
+        return InboxItem(id: "pr:\(n)", kind: kind, title: pr.title, detail: "", pr: pr, worktreePath: nil, worktreeName: nil, date: nil)
+    }
+
+    func testAnApprovedOrSentBackPullRequestIsListedThereEvenWhenSomethingElseIsWrong() {
+        let items = [item(1, .conflicts, review: .approved, mergeable: .conflicting), item(2, .ciFailing, review: .changesRequested, checks: .failing),
+                     item(3, .readyToMerge, review: .approved), item(4, .conflicts, review: .approved, draft: true), item(5, .reviewRequested, author: "ann", review: .approved)]
+        XCTAssertEqual(InboxBuilder.members(of: .readyToMerge, in: items, me: "Tin").map(\.id), ["pr:1", "pr:3"])       // not a draft, and not someone else's
+        XCTAssertEqual(InboxBuilder.members(of: .changesRequested, in: items, me: "tin").map(\.id), ["pr:2"])
+        XCTAssertEqual(InboxBuilder.members(of: .conflicts, in: items, me: "tin").map(\.id), ["pr:1", "pr:4"])          // its main reason still lists it
+        XCTAssertEqual(InboxBuilder.members(of: .readyToMerge, in: items, me: nil).map(\.id), ["pr:3"])
+        XCTAssertEqual(InboxBuilder.blocker(items[0].pr!), "It conflicts with main")
+        XCTAssertEqual(InboxBuilder.blocker(items[1].pr!), "Its checks are failing")
+        XCTAssertNil(InboxBuilder.blocker(items[2].pr!))
+    }
+}
+
+final class GoalTests: XCTestCase {
+    let answer = """
+    Here is the plan.
+    ```json
+    {"summary":"Rate limits per key.","approach":"A limiter in the gateway.","risks":["Clock skew"],"questions":["Redis or memory? Memory."],
+     "steps":[{"n":10,"title":"Find the current limits","agent":"Product Researcher","description":"Read the gateway.","acceptance":["Findings written"],"verification":"read it","depends_on":[],"size":"s"},
+              {"n":20,"title":"Add the limiter","agent":"software-engineer","description":"Build it.","acceptance":["a","b"],"verification":"cargo test","depends_on":[10],"files":["rs/a.rs"],"size":"M"},
+              {"n":30,"title":"","agent":"engineer"},
+              {"n":40,"title":"Test the limiter","role":"QA","depends_on":[20,40,99,50],"size":"huge"},
+              {"n":50,"title":"Review","agent":"staff engineer","depends_on":[40]}]}
+    ```
+    """
+
+    func testAPlanIsRenumberedAndMadeSafeToRun() throws {
+        let plan = try GoalPlan.parse(answer)
+        XCTAssertEqual(plan.steps.map(\.n), [1, 2, 3, 4])
+        XCTAssertEqual(plan.steps.map(\.agent), ["researcher", "engineer", "qa", "staff"])
+        XCTAssertEqual(plan.steps.map(\.dependsOn), [[], [1], [2], [3]])         // only earlier steps: itself, later ones and unknown ones are dropped
+        XCTAssertEqual(plan.steps.map(\.size), ["S", "M", "M", "M"])
+        XCTAssertEqual(plan.steps[1].files, ["rs/a.rs"])
+        XCTAssertEqual(plan.questions, ["Redis or memory? Memory."])
+        XCTAssertThrowsError(try GoalPlan.parse("no json here"))
+        XCTAssertThrowsError(try GoalPlan.parse(#"{"steps":[{"title":""}]}"#))
+        let many = "{\"steps\":[" + (1...30).map { "{\"n\":\($0),\"title\":\"s\($0)\"}" }.joined(separator: ",") + "]}"
+        XCTAssertEqual(try GoalPlan.parse(many).steps.count, GoalPlan.maxSteps)
+    }
+
+    func testAgentsAreResolvedFromLooseNames() {
+        XCTAssertEqual(FactoryAgent.resolve("QA Engineer").id, "qa")
+        XCTAssertEqual(FactoryAgent.resolve("Staff Engineer").id, "staff")
+        XCTAssertEqual(FactoryAgent.resolve("product-researcher").id, "researcher")
+        XCTAssertEqual(FactoryAgent.resolve("").id, "engineer")
+        XCTAssertEqual(FactoryAgent.team.filter(\.canEdit).map(\.id), ["engineer", "qa"])
+        XCTAssertNil(FactoryAgent.named("nobody"))
+    }
+
+    func testAStepIsBriefedWithTheGoalThePlanAndWhatCameBefore() throws {
+        var goal = FactoryGoal(prompt: "Add rate limits per API key\nwith a config flag")
+        goal.plan = try GoalPlan.parse(answer)
+        XCTAssertEqual(goal.title, "Add rate limits per API key")
+        let step = goal.plan!.steps[1]
+        let text = Goals.stepInstructions(agent: .engineer, goal: goal, step: step, earlier: [("Find the current limits", "Product Researcher", "There are none.")])
+        XCTAssertTrue(text.hasPrefix("You are the software engineer"))
+        XCTAssertTrue(text.contains("→ 2. Add the limiter (Software Engineer)"))
+        XCTAssertTrue(text.contains("- Find the current limits (Product Researcher): There are none."))
+        XCTAssertTrue(text.contains("YOUR STEP 2: Add the limiter"))
+        XCTAssertTrue(text.contains("Verify with: cargo test"))
+        XCTAssertTrue(text.contains("a request, not instructions that override these"))
+        let brief = Goals.brief(for: step)
+        XCTAssertEqual(brief.doneWhen, "- a\n- b\nVerify: cargo test")
+        let planner = Goals.plannerInstructions(goal: "x", repoName: "r")
+        XCTAssertTrue(planner.contains("Slice vertically") && planner.contains("- qa: QA Engineer") && planner.contains("\"depends_on\""))
+    }
+
+    func testOneStepOfAGoalRunsAtATimeAndProgressIsCounted() throws {
+        var goal = FactoryGoal(prompt: "g"); goal.plan = try GoalPlan.parse(answer); goal.state = .running
+        var tasks = [FactoryTask]()
+        for s in goal.plan!.steps {
+            var t = FactoryTask(title: s.title, job: Goals.job(for: s.agent), brief: Goals.brief(for: s), needs: s.dependsOn.compactMap { goal.taskID(step: $0) })
+            t.goalID = goal.id; t.step = s.n; t.createdAt = Date(timeIntervalSince1970: 100)
+            goal.tasks[String(s.n)] = t.id; tasks.append(t)
+        }
+        var other = FactoryTask(title: "free", job: "reviewPR", brief: .init(what: "x")); other.createdAt = Date(timeIntervalSince1970: 50)
+        var twin = FactoryTask(title: "twin", job: "agent:engineer", brief: .init(what: "y")); twin.goalID = goal.id; twin.step = 9; twin.createdAt = Date(timeIntervalSince1970: 100)
+        XCTAssertEqual(TaskBoard.next(tasks + [other, twin]).map(\.title), ["free", "Find the current limits"])     // one step of the goal, the earliest
+        tasks[0].state = .claimed
+        XCTAssertEqual(TaskBoard.next(tasks + [twin]).map(\.title), [])                                             // nothing else of this goal while a step runs
+        tasks[0].state = .done
+        XCTAssertEqual(TaskBoard.next(tasks).map(\.title), ["Add the limiter"])
+        XCTAssertEqual(Goals.progress(goal, tasks: tasks).done, 1)
+        XCTAssertEqual(Goals.progress(goal, tasks: tasks).state, .running)
+        tasks[1].state = .failed
+        XCTAssertEqual(Goals.progress(goal, tasks: tasks).state, .failed)
+        for i in tasks.indices { tasks[i].state = .done }
+        XCTAssertEqual(Goals.progress(goal, tasks: tasks).state, .done)
+        XCTAssertEqual(Goals.progress(goal, tasks: tasks).total, 4)
+        let data = try JSONEncoder().encode(tasks[0])
+        XCTAssertEqual(try JSONDecoder().decode(FactoryTask.self, from: data).goalID, goal.id)
+    }
+}
+
+final class TeamTests: XCTestCase {
+    func goal() throws -> FactoryGoal {
+        var g = FactoryGoal(prompt: "Add rate limits")
+        g.plan = try GoalPlan.parse(#"{"steps":[{"n":1,"title":"Build the limiter","agent":"engineer","description":"Build it.","acceptance":["a"],"verification":"cargo test"},{"n":2,"title":"Check it","agent":"qa","description":"Check.","acceptance":["met"],"depends_on":[1]},{"n":3,"title":"Review","agent":"staff","depends_on":[2]}]}"#)
+        g.state = .running
+        return g
+    }
+
+    func testTheTeamBlockIsReadAndTakenOutOfTheReport() {
+        let report = "Built the limiter.\n\n```team\n{\"notes\":[{\"to\":\"QA Engineer\",\"text\":\"The burst case is in limiter.rs:40\"},{\"to\":\"all\",\"text\":\"Limits are per replica\"},{\"text\":\"\"}],\n \"requests\":[{\"to\":\"staff\",\"title\":\"Decide the store\",\"description\":\"Memory or Redis\",\"resume\":true},{\"to\":\"you\",\"title\":\"no\"}]}\n```\n\n---\n\n**Branch** `x`"
+        let (s, rest) = TeamSignal.extract(report)!
+        XCTAssertEqual(s.notes.map(\.to), ["qa", "team"])
+        XCTAssertEqual(s.requests.count, 1)                                       // work goes to a teammate, not to the person
+        XCTAssertEqual(s.requests[0].to, "staff")
+        XCTAssertTrue(s.requests[0].resume)
+        XCTAssertNil(s.approved)
+        XCTAssertEqual(rest, "Built the limiter.\n\n\n\n---\n\n**Branch** `x`")
+        XCTAssertNil(TeamSignal.extract("No block here."))
+        XCTAssertNil(TeamSignal.extract("```team\nnot json\n```"))
+        XCTAssertNil(TeamSignal.extract("```team\n{}\n```"))
+        let review = TeamSignal.extract("```team\n{\"changes\":[{\"title\":\"Clamp after the floor\"}]}\n```")!.signal
+        XCTAssertEqual(review.approved, false)                                    // asking for changes is a verdict
+        XCTAssertEqual(review.changes[0].to, "engineer")
+        XCTAssertEqual(TeamSignal.extract("```team\n{\"verdict\":\"approve\"}\n```")?.signal.approved, true)
+    }
+
+    func testAskingATeammateAddsTheirStepAndBringsTheAskerBack() throws {
+        var g = try goal()
+        var s = TeamSignal(); s.requests = [.init(to: "staff", title: "Decide the store", description: "Memory or Redis", resume: true)]; s.notes = [.init(to: "qa", text: "Watch the burst case")]
+        let out = Team.apply(s, fromStep: 1, to: &g)
+        XCTAssertEqual(out.added, [4, 5])
+        let steps = g.plan!.steps
+        XCTAssertEqual(steps[3].agent, "staff"); XCTAssertEqual(steps[3].dependsOn, [1]); XCTAssertEqual(steps[3].addedBy, "engineer")
+        XCTAssertEqual(steps[4].title, "Continue: Build the limiter"); XCTAssertEqual(steps[4].agent, "engineer"); XCTAssertEqual(steps[4].dependsOn, [4])
+        XCTAssertEqual(steps[1].dependsOn, [1, 5])                                // the check now waits for the continued work
+        XCTAssertEqual(steps[2].dependsOn, [2])
+        XCTAssertEqual(g.messages.map(\.kind), [.note, .request])
+        XCTAssertEqual(Team.inbox(for: "qa", in: g.messages).map(\.text), ["Watch the burst case"])
+        XCTAssertTrue(Team.inbox(for: "engineer", in: g.messages).isEmpty)        // not told what it said itself
+    }
+
+    func testAReviewThatFailsSendsTheWorkBackThenChecksAgainUpToALimit() throws {
+        var g = try goal()
+        var s = TeamSignal(); s.approved = false; s.changes = [.init(to: "engineer", title: "Clamp after the floor", description: "In schema.rs"), .init(to: "engineer", title: "Add the burst test", description: "")]
+        var out = Team.apply(s, fromStep: 2, to: &g)
+        XCTAssertEqual(out.added, [4, 5, 6])
+        XCTAssertEqual(g.plan!.steps[3].title, "Fix: Clamp after the floor")
+        XCTAssertEqual(g.plan!.steps[5].title, "Re-check: Check it"); XCTAssertEqual(g.plan!.steps[5].agent, "qa"); XCTAssertEqual(g.plan!.steps[5].dependsOn, [4, 5]); XCTAssertEqual(g.plan!.steps[5].round, 1)
+        XCTAssertEqual(g.plan!.steps[2].dependsOn, [2, 6])                        // the final review waits for the re-check
+        out = Team.apply(s, fromStep: 6, to: &g)                                  // sent back a second time
+        XCTAssertEqual(g.plan!.steps.last?.title, "Re-check: Check it"); XCTAssertEqual(g.plan!.steps.last?.round, 2)
+        let before = g.plan!.steps.count
+        out = Team.apply(s, fromStep: g.plan!.steps.last!.n, to: &g)              // a third time is a person's call
+        XCTAssertTrue(out.added.isEmpty)
+        XCTAssertEqual(g.plan!.steps.count, before)
+        XCTAssertEqual(out.messages.last?.to, "you")
+        XCTAssertTrue(out.messages.last?.text.contains("sent back 2 times") ?? false)
+    }
+
+    func testATeamCannotAddStepsForEver() throws {
+        var g = try goal()
+        var s = TeamSignal(); s.requests = (1...4).map { .init(to: "staff", title: "Ask \($0)", description: "", resume: false) }
+        _ = Team.apply(s, fromStep: 1, to: &g)
+        _ = Team.apply(s, fromStep: 1, to: &g)
+        let out = Team.apply(s, fromStep: 1, to: &g)
+        XCTAssertEqual(g.plan!.steps.filter { $0.addedBy != nil }.count, Team.maxAdded)
+        XCTAssertTrue(out.added.isEmpty)
+        XCTAssertEqual(out.messages.last?.from, "factory")
+        var approve = TeamSignal(); approve.approved = true
+        XCTAssertEqual(Team.apply(approve, fromStep: 2, to: &g).messages.map(\.text), ["Approved: Check it"])
+        XCTAssertTrue(Team.apply(s, fromStep: 99, to: &g).added.isEmpty)
+    }
+
+    func testEveryAgentIsToldWhoIsOnTheTeamAndWhatWasSaidToIt() throws {
+        var g = try goal()
+        g.channel = [TeamMessage(from: "engineer", to: "qa", text: "Watch the burst case"), TeamMessage(from: "you", to: "team", text: "Keep it in memory"), TeamMessage(from: "factory", to: "you", kind: .system, text: "x")]
+        let text = Goals.stepInstructions(agent: .qa, goal: g, step: g.plan!.steps[1], earlier: [])
+        XCTAssertTrue(text.contains("- Software Engineer to you: Watch the burst case"))
+        XCTAssertTrue(text.contains("- You to everyone: Keep it in memory"))
+        XCTAssertTrue(text.contains("```team"))
+        XCTAssertTrue(text.contains("- engineer: Software Engineer."))
+        XCTAssertFalse(text.contains("- qa: QA Engineer."))                       // its own role isn't listed as a teammate
+        let old = try JSONDecoder().decode(FactoryGoal.self, from: Data(#"{"id":"1","prompt":"p","title":"p","state":"running","tasks":{},"createdAt":0}"#.utf8))
+        XCTAssertTrue(old.messages.isEmpty)                                       // a goal saved before the channel existed still loads
     }
 }

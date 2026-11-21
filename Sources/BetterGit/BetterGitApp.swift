@@ -123,7 +123,7 @@ enum Entry {
             page.files = Array(Set(checked.sources.map(\.path))).sorted().map { WikiPage.File(path: $0, role: "") }
             page.related = ["Glossary"]
             let g = WikiPage(group: "", title: "Glossary", summary: "Words the code uses.", terms: [.init(term: "Job", meaning: "One agent run.")])
-            try? WikiSite.html(repo: "better-git-desktop", pages: [page, g], model: "sample").write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+            try? WikiSite.html(repo: "better-git-desktop", pages: [page, g], model: "sample", theme: ProcessInfo.processInfo.environment["BG_THEME"].flatMap(AppTheme.init(rawValue:))).write(toFile: args[i + 2], atomically: true, encoding: .utf8)
             print("wrote \(args[i + 2]): \(checked.sources.count) citations kept, \(checked.dropped) dropped")
             exit(0)
         }
@@ -131,7 +131,7 @@ enum Entry {
         if let i = args.firstIndex(of: "--wiki-html"), args.count > i + 2 {
             do {
                 let pages = try WikiPages.parse(try String(contentsOfFile: args[i + 1], encoding: .utf8))
-                try WikiSite.html(repo: "better-git-desktop", pages: pages, model: "sample").write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+                try WikiSite.html(repo: "better-git-desktop", pages: pages, model: "sample", theme: ProcessInfo.processInfo.environment["BG_THEME"].flatMap(AppTheme.init(rawValue:))).write(toFile: args[i + 2], atomically: true, encoding: .utf8)
                 print("wrote \(args[i + 2])")
             } catch { print("wiki failed: \(error)") }
             exit(0)

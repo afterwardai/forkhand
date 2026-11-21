@@ -119,15 +119,49 @@ public enum WikiSite {
         return h + "</article>"
     }
 
+    /// The wiki in the app's own colours. Without a theme it is the standalone light page, which is what "Save HTML" and "Open in browser" share with others.
+    public static func html(repo: String, pages: [WikiPage], model: String?, date: Date = .now, theme: AppTheme?) -> String {
+        let page = html(repo: repo, pages: pages, model: model, date: date)
+        guard let theme else { return page }
+        return themed(page, theme)
+    }
+
+    /// Lays a theme over the page: the same roles (page, sheet, text, rule, accent) filled from the palette, the app's system font, and
+    /// diagrams drawn in the same colours. It is added after the page's own style, so the layout is untouched.
+    static func themed(_ page: String, _ theme: AppTheme) -> String {
+        let p = theme.palette
+        func rgba(_ c: RGBA, _ a: Double) -> String { "rgba(\(Int(c.red * 255)),\(Int(c.green * 255)),\(Int(c.blue * 255)),\(a))" }
+        let css = """
+        <style>
+        :root{--paper:\(p.background.css);--sheet:\(p.card.css);--ink:\(p.foreground.css);--ink2:\(p.muted.css);--ink3:\(p.faint.css);--rule:\(p.border.css);--wash:\(p.secondary.css);\
+        --cobalt:\(p.accent.css);--cobalt-soft:\(rgba(p.accent, 0.15));--add:\(p.success.css);color-scheme:\(theme.isDark ? "dark" : "light")}
+        html{background:var(--paper)}
+        body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;font-size:14px}
+        h1{font-family:inherit;font-size:28px;line-height:1.2;letter-spacing:-.01em;font-weight:600}
+        h2,h3,h4{font-family:inherit}
+        .deep a{text-decoration-color:\(rgba(p.accent, 0.45))}
+        pre.code,.cmd{background:\(p.inset.css);color:\(p.foreground.css);border:1px solid \(p.border.css)}
+        pre.code[data-lang]::before{background:\(p.secondary.css);color:\(p.muted.css);border:1px solid \(p.border.css)}
+        pre.code .copy{background:\(p.secondary.css);border-color:\(p.border.css);color:\(p.muted.css)}
+        .cmd code{color:\(p.foreground.css)}
+        #results mark{background:\(rgba(p.warning, 0.35));color:inherit}
+        ::selection{background:\(rgba(p.accent, 0.35))}
+        </style>
+        """
+        let vars = "{darkMode:\(theme.isDark),background:'\(p.card.css)',primaryColor:'\(p.secondary.css)',primaryTextColor:'\(p.foreground.css)',primaryBorderColor:'\(p.borderStrong.css)',"
+            + "lineColor:'\(p.muted.css)',secondaryColor:'\(p.card.css)',tertiaryColor:'\(p.background.css)',textColor:'\(p.foreground.css)',mainBkg:'\(p.secondary.css)',nodeBorder:'\(p.borderStrong.css)',"
+            + "clusterBkg:'\(p.background.css)',clusterBorder:'\(p.borderStrong.css)',edgeLabelBackground:'\(p.card.css)',actorBkg:'\(p.secondary.css)',actorBorder:'\(p.borderStrong.css)',actorTextColor:'\(p.foreground.css)',"
+            + "signalColor:'\(p.muted.css)',signalTextColor:'\(p.foreground.css)',labelBoxBkgColor:'\(p.secondary.css)',labelBoxBorderColor:'\(p.borderStrong.css)',labelTextColor:'\(p.foreground.css)',"
+            + "noteBkgColor:'\(p.card.css)',noteTextColor:'\(p.foreground.css)',noteBorderColor:'\(p.borderStrong.css)',activationBkgColor:'\(p.card.css)',sequenceNumberColor:'\(p.background.css)'}"
+        var out = page.replacingOccurrences(of: "theme:'neutral'", with: "theme:'base',themeVariables:\(vars)")
+        if let head = out.range(of: "</head>") { out.insert(contentsOf: css, at: head.lowerBound) } else { out = css + out }
+        return out
+    }
+
     public static func html(repo: String, pages: [WikiPage], model: String?, date: Date = .now) -> String {
         var seen = Set<String>()
         let pages = pages.filter { seen.insert(slug($0.title)).inserted }
-        var nav = ""
-        var lastGroup: String?
-        for p in pages {
-            if p.group != lastGroup { nav += "<p class=\"grp\">\(e(p.group))</p>"; lastGroup = p.group }
-            nav += "<a href=\"#\(slug(p.title))\" data-go=\"\(slug(p.title))\" data-title=\"\(e(p.title.lowercased()))\">\(e(p.title))</a>"
-        }
+        let nav = tree(pages)
         let when = date.formatted(.dateTime.day().month(.abbreviated).year())
         var h = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\(e(repo)) wiki</title><style>\(css)\(deepCSS)</style></head><body>"
         h += "<div class=\"shell\"><aside class=\"side\"><div class=\"brand\"><b>\(e(repo))</b><span>Wiki · \(pages.count) pages</span></div>"
@@ -135,11 +169,52 @@ public enum WikiSite {
         h += "<nav id=\"nav\">\(nav)</nav><p class=\"made\">Written from the code on \(e(when))\(model.map { " by \(e($0.replacingOccurrences(of: "cc.anthropic/", with: "")))" } ?? "").</p></aside>"
         h += "<main class=\"main\"><div id=\"results\" hidden></div><div id=\"pages\">"
         for (i, p) in pages.enumerated() { h += article(p, index: i, pages: pages) }
-        h += "</div></main><aside class=\"rail\" id=\"rail\" aria-label=\"On this page\"></aside></div><script>\(mermaidJS)\(js)</script>\(pages.contains { ($0.markdown ?? "").contains("```mermaid") } ? "<script src=\"https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js\" onload=\"window.__mm(document.querySelector('.pg:not([hidden])'))\" onerror=\"window.__mmFailed=1;window.__mm(document.querySelector('.pg:not([hidden])'))\"></script>" : "")</body></html>"
+        h += "</div></main><aside class=\"rail\" id=\"rail\" aria-label=\"On this page\"></aside></div><script>\(mermaidJS)\(js)\(treeJS)</script>\(pages.contains { ($0.markdown ?? "").contains("```mermaid") } ? "<script src=\"https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js\" onload=\"window.__mm(document.querySelector('.pg:not([hidden])'))\" onerror=\"window.__mmFailed=1;window.__mm(document.querySelector('.pg:not([hidden])'))\"></script>" : "")</body></html>"
         return h
     }
 
+    /// The navigation as a file tree, the way a vault's explorer shows it: each section a folder that opens and closes, its pages inside it
+    /// in reading order. A folder that is only a list of packages is sorted by name, since no order was meant.
+    static func tree(_ pages: [WikiPage]) -> String {
+        func link(_ p: WikiPage) -> String {
+            "<a href=\"#\(slug(p.title))\" data-go=\"\(slug(p.title))\" data-title=\"\(e(p.title.lowercased()))\">\(e(p.title))</a>"
+        }
+        var order = [String](), by = [String: [WikiPage]]()
+        for p in pages { if by[p.group] == nil { order.append(p.group) }; by[p.group, default: []].append(p) }
+        let folders = order.filter { !$0.isEmpty }
+        var out = (by[""] ?? []).map(link).joined()
+        for (i, g) in folders.enumerated() {
+            var items = by[g] ?? []
+            if isListOfPackages(g) { items.sort { sortKey($0.title) < sortKey($1.title) } }
+            // A few folders all start open; many start closed but the first, and the one you are in opens itself.
+            let open = folders.count <= 5 || i == 0
+            out += "<details class=\"fold\" data-f=\"\(e(g))\"\(open ? " open" : "")><summary><span>\(e(g))</span><em>\(items.count)</em></summary><div class=\"kids\">"
+            out += items.map(link).joined() + "</div></details>"
+        }
+        return out
+    }
+
+    static func isListOfPackages(_ group: String) -> Bool {
+        let g = group.lowercased()
+        return g == "packages" || g == "more packages" || g == "modules" || g == "crates" || g == "smaller packages"
+    }
+
+    /// Names sort without their scope marks and case: `@inference/app` sits with the other inference packages, under "inference/app".
+    static func sortKey(_ title: String) -> String {
+        title.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "@_-. ")).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "_", with: "-")
+    }
+
     // MARK: Style and behaviour
+
+    /// The folder you are reading in opens by itself, and which folders you left open is remembered.
+    static let treeJS = """
+    (function(){var nav=document.getElementById('nav');if(!nav)return;var k='wiki-folds',saved={};
+    try{saved=JSON.parse(localStorage.getItem(k)||'{}')}catch(e){}
+    nav.querySelectorAll('details.fold').forEach(function(d){var n=d.dataset.f;if(n in saved)d.open=!!saved[n];
+      d.addEventListener('toggle',function(){saved[n]=d.open;try{localStorage.setItem(k,JSON.stringify(saved))}catch(e){}})});
+    function sync(){var on=nav.querySelector('a.on');if(on){var d=on.closest('details');if(d&&!d.open)d.open=true}}
+    new MutationObserver(sync).observe(nav,{subtree:true,attributes:true,attributeFilter:['class']});sync()})();
+    """
 
     static let css = """
     :root{--paper:#F2F4F7;--sheet:#FFFFFF;--ink:#172033;--ink2:#566074;--ink3:#8792A6;--rule:#D5DBE5;--wash:#E9EDF3;--cobalt:#2749D8;--cobalt-soft:#E5EBFC;--add:#0E7C66}
@@ -154,6 +229,13 @@ public enum WikiSite {
     .search{position:relative;margin:0 4px 14px}.search input{width:100%;font:inherit;font-size:13.5px;padding:8px 30px 8px 11px;border:1px solid var(--rule);border-radius:7px;background:var(--paper);color:var(--ink)}
     .search kbd{position:absolute;right:9px;top:7px;font:11.5px ui-monospace,Menlo,monospace;color:var(--ink3);border:1px solid var(--rule);border-radius:4px;padding:0 5px;background:var(--sheet)}
     #nav{flex:1}.grp{font-size:12px;font-weight:700;color:var(--ink3);padding:16px 10px 5px}
+    .fold{margin-top:2px}.fold>summary{list-style:none;display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);user-select:none}
+    .fold>summary::-webkit-details-marker{display:none}.fold>summary:hover{background:var(--wash)}
+    .fold>summary span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fold>summary em{font-style:normal;font-size:11px;font-weight:500;color:var(--ink3)}
+    .fold>summary::before{flex:none;margin:0 3px 0 2px;width:6px;height:6px}
+    .kids{margin-left:14px;padding-left:6px;border-left:1px solid var(--rule)}
+    #nav .kids a{font-size:13px;padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    @media (prefers-reduced-motion:reduce){details>summary::before{transition:none}}
     #nav a{display:block;padding:6px 10px;border-radius:6px;color:var(--ink2);font-size:14px;border-left:2px solid transparent}
     #nav a:hover{background:var(--wash);color:var(--ink)}#nav a.on{background:var(--cobalt-soft);color:var(--cobalt);font-weight:600;border-left-color:var(--cobalt)}
     .made{color:var(--ink3);font-size:12px;padding:16px 10px 0}
@@ -202,7 +284,7 @@ public enum WikiSite {
     #results a{display:block;background:var(--sheet);border:1px solid var(--rule);border-radius:8px;padding:12px 16px;margin-bottom:10px}#results a:hover{border-color:var(--cobalt)}
     #results b{display:block}#results small{color:var(--ink3)}#results p{color:var(--ink2);font-size:14px}#results mark{background:#FBE9A8;border-radius:2px}
     @media (max-width:1180px){.shell{grid-template-columns:250px minmax(0,1fr)}.rail{display:none}}
-    @media (max-width:820px){.shell{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--rule)}#nav{display:flex;flex-wrap:wrap;gap:4px}.grp{width:100%}
+    @media (max-width:820px){.shell{display:block}.side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--rule)}#nav{display:flex;flex-wrap:wrap;gap:4px}.grp,.fold{width:100%}
       .main{padding:28px 16px 56px}h1{font-size:32px}.terms{grid-template-columns:1fr}.files li{grid-template-columns:1fr;gap:2px}}
     @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
     @media print{.side,.rail,.pn,.search,.copy{display:none}.shell{display:block}.pg[hidden]{display:block}html{background:#fff}}
