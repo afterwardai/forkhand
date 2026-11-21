@@ -5,25 +5,25 @@ import BetterGitCore
 // MARK: Palette (GitHub dark diff + syntax colours)
 
 enum DiffPalette {
-    static let addRow = Color(hex: 0x2EA043, opacity: 0.13)
-    static let addGutter = Color(hex: 0x3FB950, opacity: 0.26)
-    static let addWord = Color(hex: 0x3FB950, opacity: 0.40)
-    static let delRow = Color(hex: 0xF85149, opacity: 0.13)
-    static let delGutter = Color(hex: 0xF85149, opacity: 0.26)
-    static let delWord = Color(hex: 0xF85149, opacity: 0.40)
-    static let hunk = Color(hex: 0x388BFD, opacity: 0.10)
-    static let gutterText = Color(hex: 0x6E7681)
+    static let addRow = Color(hex: 0x28A745, opacity: 0.16)
+    static let addGutter = Color(hex: 0x34D058, opacity: 0.26)
+    static let addWord = Color(hex: 0x34D058, opacity: 0.38)
+    static let delRow = Color(hex: 0xD73A49, opacity: 0.17)
+    static let delGutter = Color(hex: 0xEA4A5A, opacity: 0.28)
+    static let delWord = Color(hex: 0xEA4A5A, opacity: 0.40)
+    static let hunk = Color(hex: 0x2188FF, opacity: 0.12)
+    static let gutterText = Color(hex: 0x6A737D)
 
     static func syntax(_ k: SyntaxKind) -> Color {
         switch k {
-        case .keyword: Color(hex: 0xFF7B72)
-        case .string: Color(hex: 0xA5D6FF)
-        case .number: Color(hex: 0x79C0FF)
-        case .comment: Color(hex: 0x8B949E)
-        case .key: Color(hex: 0x79C0FF)
-        case .type: Color(hex: 0xFFA657)
-        case .function: Color(hex: 0xD2A8FF)
-        case .heading: Color(hex: 0x79C0FF)
+        case .keyword: Color(hex: 0xF97583)
+        case .string: Color(hex: 0x9ECBFF)
+        case .number: Color(hex: 0x79B8FF)
+        case .comment: Color(hex: 0x6A737D)
+        case .key: Color(hex: 0x79B8FF)
+        case .type: Color(hex: 0xFFAB70)
+        case .function: Color(hex: 0xB392F0)
+        case .heading: Color(hex: 0x79B8FF)
         }
     }
 }

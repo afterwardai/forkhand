@@ -5,7 +5,8 @@ import Foundation
 public enum RunLedger {
     public static func startOfDay(_ date: Date = .now, calendar: Calendar = .current) -> Date { calendar.startOfDay(for: date) }
 
-    public static func running(_ runs: [JobRun]) -> [JobRun] { runs.filter { $0.status == .running }.sorted { $0.startedAt > $1.startedAt } }
+    /// Runs an agent of ours is working on. Work handed to another tool doesn't take one of our slots.
+    public static func running(_ runs: [JobRun]) -> [JobRun] { runs.filter { $0.status == .running && $0.external == nil }.sorted { $0.startedAt > $1.startedAt } }
 
     public struct Totals: Sendable, Equatable { public var runs = 0, failed = 0, posted = 0; public var cost = 0.0 }
 

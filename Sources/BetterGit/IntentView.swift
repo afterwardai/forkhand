@@ -73,7 +73,7 @@ struct IntentCard: View {
 
     private func section<C: View>(_ label: String, @ViewBuilder _ body: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label.uppercased()).font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+            Text(label).font(.scaled(size: 11.5, weight: .medium)).foregroundStyle(Theme.faint)
             body().font(.scaled(size: 12.5)).foregroundStyle(Theme.text).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,13 +83,15 @@ struct IntentCard: View {
     private func meta(_ s: AgentSession) -> some View {
         let model = s.models.first.map { $0.replacingOccurrences(of: "claude-", with: "") }
         var parts: [String] = []
-        if let model { parts.append(model) }
         parts.append(Self.duration(s.duration))
         parts.append("\(s.userTurns) prompt\(s.userTurns == 1 ? "" : "s")")
         parts.append("\(s.toolCallTotal) tool calls")
         if s.tokens.total > 0 { parts.append(Self.compact(s.tokens.total) + " tokens") }
         return VStack(alignment: .leading, spacing: 4) {
-            Text(verbatim: parts.joined(separator: " · ")).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
+            HStack(spacing: 6) {
+                if let model { ModelLabel(model: model, size: 12, font: .scaled(size: 12)) }
+                Text(verbatim: parts.joined(separator: " · ")).font(.scaled(size: 12))
+            }.foregroundStyle(Theme.dim)
             if s.tests.runs > 0 {
                 HStack(spacing: 5) {
                     Image(systemName: s.tests.lastResult == .failed ? "xmark.circle.fill" : s.tests.lastResult == .passed ? "checkmark.circle.fill" : "questionmark.circle")

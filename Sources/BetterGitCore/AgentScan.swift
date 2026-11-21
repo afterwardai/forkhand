@@ -127,7 +127,7 @@ public struct ScanProvider: Sendable, Equatable {
         if !headers.isEmpty { env["ANTHROPIC_CUSTOM_HEADERS"] = headers.joined(separator: "\n") }
         return env
     }
-    public var modelFlag: String { kind == .endpoint ? fullModel : "sonnet" }
+    public var modelFlag: String { kind == .endpoint ? fullModel : (AgentChoice.isClaudeModel(model) ? model : "sonnet") }
     public var ready: Bool { kind == .claude || (!apiKey.isEmpty && !model.isEmpty) }
 }
 

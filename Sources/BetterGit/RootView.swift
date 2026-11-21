@@ -11,35 +11,31 @@ struct RootView: View {
         VStack(spacing: 0) {
             TopBar(sidebarVisible: $sidebarVisible)
             Rectangle().fill(Theme.line).frame(height: 1)
-            GeometryReader { geo in
-                let open = !state.drawers.isEmpty && !state.drawerHidden
-                let inset = open && state.drawerDocked
-                    ? DrawerStack.layout(width: geo.size.width, panels: state.drawers.count, wanted: state.drawerTotal, docked: true, sidebar: sidebarVisible ? CGFloat(sidebarWidth) : 0).total : 0
-                ZStack(alignment: .trailing) {
-                    HStack(spacing: 0) {
-                        if sidebarVisible {
-                            SidebarView()
-                                .frame(width: CGFloat(sidebarWidth))
-                                .background(Theme.sidebar)
-                            ResizeHandle(width: $sidebarWidth, range: 200...380, direction: 1, reset: 250)
-                        }
-                        detail
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Theme.bg)
-                    }
-                    .padding(.trailing, inset)
-                    if !state.drawers.isEmpty {
-                        DrawerStack().offset(x: state.drawerHidden ? geo.size.width : 0).transition(.move(edge: .trailing))
-                        if state.drawerHidden { DrawerTab() }
-                    }
+            HStack(spacing: 0) {
+                if sidebarVisible {
+                    SidebarView()
+                        .frame(width: CGFloat(sidebarWidth))
+                        .background(Theme.sidebar)
+                    ResizeHandle(width: $sidebarWidth, range: 200...380, direction: 1, reset: 250)
                 }
-                .animation(.snappy(duration: 0.22), value: inset)
+                VStack(spacing: 0) {
+                    // The path is shown once you have opened something from a page; on its own a sidebar page needs no breadcrumb.
+                    if state.trail.steps.count > 1 { TrailBar() }
+                    Group {
+                        // A view (a pull request or a run opened as a page) sits over the sidebar's page until you leave it.
+                        if let view = state.drawers.first(where: { $0.id == state.activeView }) { ViewPage(item: view).id(view.id) } else { detail }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.bg)
             }
         }
         .background(Theme.bg)
         .sheet(isPresented: $state.showJobEditor) { JobEditorSheet() }
         .overlay(alignment: .bottomTrailing) { ToasterView() }
         .overlay { if let r = state.fullReview, let pr = state.pullRequest(r.pr) { CodeReviewOverlay(pr: pr).transition(.opacity) } }
+        .overlay { if let id = state.fullRun, let run = state.jobRun(id) { JobResultView(run: run, full: true).id(id).background(Theme.background).transition(.opacity) } }
         .overlay { if state.showCommand { CommandPalette().transition(.opacity) } }
         .animation(.easeOut(duration: 0.12), value: state.showCommand)
         .background(WindowConfigurator())
@@ -173,7 +169,7 @@ struct SidebarView: View {
     private var repositoryHeader: some View {
         Button { repoOpen.toggle() } label: {
             HStack(spacing: 5) {
-                Text("REPOSITORY").font(Theme.Font.group).tracking(0.9).foregroundStyle(Theme.faint)
+                Text("Repository").font(Theme.Font.micro).foregroundStyle(Theme.faint)
                 Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).rotationEffect(.degrees(repoOpen ? 90 : 0)).foregroundStyle(Theme.faint)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 5).contentShape(Rectangle())
@@ -280,22 +276,5 @@ struct SidebarView: View {
         case .agents: state.fleet.filter { state.fleetStatus($0) == .running }.count
         default: 0
         }
-    }
-}
-
-/// What is left on the edge when the drawer is hidden: one click brings it back.
-private struct DrawerTab: View {
-    @Environment(AppState.self) private var state
-    var body: some View {
-        Button { state.toggleDrawer() } label: {
-            VStack(spacing: 6) {
-                Image(systemName: "sidebar.right").font(.scaled(size: 12, weight: .semibold))
-                Text("\(state.drawers.count)").font(Theme.Font.mono.monospacedDigit())
-            }
-            .foregroundStyle(Theme.foreground).padding(.vertical, 12).padding(.horizontal, 7)
-            .background(Theme.card, in: UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8))
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8).strokeBorder(Theme.border))
-        }
-        .buttonStyle(.plain).help("Show the drawer (⌘\\)").frame(maxHeight: .infinity, alignment: .center)
     }
 }

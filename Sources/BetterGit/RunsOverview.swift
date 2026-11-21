@@ -174,11 +174,11 @@ struct RunsOverview<Catalog: View>: View {
                     Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.mutedForeground).frame(width: 20)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: r.title).foregroundStyle(Theme.foreground).lineLimit(1)
-                        if let pr = state.prSummary(for: r) { Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.mutedForeground).lineLimit(1) }
+                        if let pr = state.prSummary(for: r) { Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.mutedForeground).lineLimit(1).opensPR(pr.number) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Text(verbatim: r.costUSD.map { String(format: "$%.2f", $0) } ?? "–").monospacedDigit().foregroundStyle(Theme.mutedForeground).frame(width: wCost, alignment: .trailing)
-                Text(verbatim: r.model.map { $0.replacingOccurrences(of: "claude-", with: "").replacingOccurrences(of: "cc.anthropic/", with: "") } ?? "–")
+                Group { if let m = r.model { ModelLabel(model: m, size: 14, font: .body) } else { Text(verbatim: "–") } }
                     .foregroundStyle(Theme.mutedForeground).lineLimit(1).frame(width: wModel, alignment: .leading)
                 statusPill(r).frame(width: wStatus, alignment: .leading)
                 Text(verbatim: Ago.short(r.finishedAt ?? r.startedAt) + (Ago.short(r.finishedAt ?? r.startedAt) == "now" ? "" : " ago")).foregroundStyle(Theme.mutedForeground).frame(width: wAgo, alignment: .trailing)

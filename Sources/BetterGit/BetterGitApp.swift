@@ -53,12 +53,16 @@ struct BetterGitApp: App {
                 Button("Command Palette…") { state.showCommand.toggle() }.keyboardShortcut("k", modifiers: .command)
                 Button("Find or Open a Pull Request…") { state.showCommand = true }.keyboardShortcut("f", modifiers: .command)
             }
-            CommandMenu("Drawer") {
-                Button(state.drawers.isEmpty ? "Open Pull Request Drawer" : state.drawerHidden ? "Show Drawer" : "Hide Drawer") { state.toggleDrawer() }
+            CommandMenu("Views") {
+                Button(state.activeView != nil ? "Back to the Page" : "Go to the Last View") { state.toggleDrawer() }
                     .keyboardShortcut("\\", modifiers: .command)
-                Button(state.drawerDocked ? "Float Drawer Over the Page" : "Dock Drawer Beside the Page") { withAnimation(.snappy(duration: 0.22)) { state.drawerDocked.toggle() } }
-                    .keyboardShortcut("\\", modifiers: [.command, .shift])
-                Button("Close All Panels") { state.closeAllDrawers() }.disabled(state.drawers.isEmpty)
+                Button("Back Along the Path") { state.trailBack() }.keyboardShortcut("[", modifiers: .command).disabled(!state.trail.canGoBack)
+                Button("Forward Along the Path") { state.trailForward() }.keyboardShortcut("]", modifiers: .command).disabled(!state.trail.canGoForward)
+                Divider()
+                Button("Next View") { state.cycleView(1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option]).disabled(state.drawers.isEmpty)
+                Button("Previous View") { state.cycleView(-1) }.keyboardShortcut(.leftArrow, modifiers: [.command, .option]).disabled(state.drawers.isEmpty)
+                Divider()
+                Button("Close All Views") { state.closeAllDrawers() }.disabled(state.drawers.isEmpty)
                     .keyboardShortcut("w", modifiers: [.command, .option])
             }
             CommandMenu("Go") {
@@ -103,6 +107,21 @@ enum Entry {
                 exit(0)
             }
             RunLoop.main.run()
+        }
+        // `--wiki-deep-html page.md out.html`: render one Markdown wiki page (with its citations checked against this checkout), for checking it by hand.
+        if let i = args.firstIndex(of: "--wiki-deep-html"), args.count > i + 2 {
+            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            let md = (try? String(contentsOfFile: args[i + 1], encoding: .utf8)) ?? ""
+            let checked = WikiMarkdown.process(md, files: [], lineCount: { p in (try? String(contentsOf: cwd.appendingPathComponent(p), encoding: .utf8)).map { $0.components(separatedBy: "\n").count } })
+            var page = WikiPage(group: "System Architecture", title: "Agent jobs")
+            page.sections = []; page.about = "How a job goes from a button to an agent run and back to a result."; page.markdown = checked.markdown; page.sources = checked.sources
+            page.sourceBase = "https://github.com/chungquantin/software-factory/blob/main/"
+            page.files = Array(Set(checked.sources.map(\.path))).sorted().map { WikiPage.File(path: $0, role: "") }
+            page.related = ["Glossary"]
+            let g = WikiPage(group: "", title: "Glossary", summary: "Words the code uses.", terms: [.init(term: "Job", meaning: "One agent run.")])
+            try? WikiSite.html(repo: "better-git-desktop", pages: [page, g], model: "sample").write(toFile: args[i + 2], atomically: true, encoding: .utf8)
+            print("wrote \(args[i + 2]): \(checked.sources.count) citations kept, \(checked.dropped) dropped")
+            exit(0)
         }
         // `--wiki-html pages.json out.html`: render the wiki site from a model answer, for checking it by hand.
         if let i = args.firstIndex(of: "--wiki-html"), args.count > i + 2 {

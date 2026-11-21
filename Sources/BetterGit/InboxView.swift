@@ -188,10 +188,23 @@ struct PRDetailPane: View {
     var onJobStarted: (() -> Void)? = nil
     /// Set when the pane is inside a drawer, so jobs it starts open beside it.
     var drawerID: UUID? = nil
+    /// The pull request page takes single parts of this pane (the reason it is in your inbox, the actions, the failing checks); elsewhere (nil) it shows everything in one scroll.
+    enum Part { case why, actions, checks }
+    var only: Part? = nil
     @State private var chosenPath: String?
     @State private var copied = false
 
     var body: some View {
+        let d = state.prDetails[pr.number]
+        switch only {
+        case .why?: why
+        case .actions?: actions(d, state.prComments[pr.number] ?? [])
+        case .checks?: if let d, !d.failing.isEmpty { failingBox(d.failing) }
+        case nil: scroll
+        }
+    }
+
+    @ViewBuilder private var scroll: some View {
         let detail = state.prDetails[pr.number]
         let risk = detail?.risk ?? []
         let comments = state.prComments[pr.number] ?? []
@@ -378,7 +391,7 @@ struct RiskMeter: View {
         let color: Color = score >= 80 ? Theme.bad : score >= 60 ? Theme.warn : score >= 35 ? Theme.accent : Theme.faint
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(hex: 0x6E7681, opacity: 0.3))
+                Capsule().fill(Color(hex: 0x6A737D, opacity: 0.3))
                 Capsule().fill(color).frame(width: max(4, g.size.width * CGFloat(score) / 100))
             }
         }.frame(height: 5).help("Risk \(score) of 100")
@@ -398,7 +411,7 @@ struct WorktreeDetailPane: View {
         PageScroll {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: item.title).font(.scaled(size: 18, weight: .semibold))
+                    Text(verbatim: item.title).font(.scaled(size: 18, weight: .semibold)).opensPR(item.pr?.number)
                     HStack(spacing: 8) {
                         if let b = entry?.branch { BranchRef(name: b) }
                         if let k = entry?.agent { AgentTag(kind: k) }

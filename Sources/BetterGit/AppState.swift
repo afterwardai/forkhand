@@ -69,7 +69,8 @@ struct AppFailure: Identifiable {
 @MainActor @Observable
 final class AppState {
     var repo: GitRepository?
-    var section: Section = .mission
+    /// The page chosen in the sidebar. Choosing one leaves whatever view was open.
+    var section: Section = .mission { didSet { activeView = nil } }
 
     var rows: [GraphRow] = []
     /// What History lists: every branch, the current one, or a chosen one.
@@ -162,39 +163,67 @@ final class AppState {
     /// The pull request most recently opened in the drawer, which the shortcut reopens when the drawer is empty.
     var lastOpenedPR: Int?
 
-    /// ⌘\: hides the drawer or brings it back; with nothing open, opens the last pull request (or this branch's, or the first in the list).
+    /// ⌘\: goes from a view back to the page underneath, or from the page to the view you were last on. With no views, opens the
+    /// last pull request (or this branch's, or the first in the list).
+    var lastView: UUID?
     func toggleDrawer() {
-        if !drawers.isEmpty { withAnimation(.snappy(duration: 0.22)) { drawerHidden.toggle() }; return }
+        if let v = activeView { lastView = v; activeView = nil; return }
+        if let v = drawers.first(where: { $0.id == lastView }) ?? drawers.last { activeView = v.id; return }
         if let n = lastOpenedPR.flatMap({ pullRequest($0) })?.number ?? currentPR?.number ?? pullRequests.first?.number { openPR(n) }
     }
     /// Pull requests opened from a link that the open-PR list doesn't hold (merged, closed, or not loaded yet).
     var linkedPRs: [Int: PullRequest] = [:]
     func pullRequest(_ n: Int) -> PullRequest? { pullRequests.first { $0.number == n } ?? linkedPRs[n] }
 
-    /// Opens a PR beside the others. From a page it goes on the end; from inside a panel (`from`) it goes right after that panel.
-    /// A PR that is already open isn't opened twice: its panel is brought into view.
+    /// The view on screen: one of `drawers` (the list of views), or nil when a sidebar page is showing.
+    var activeView: UUID? { didSet { trailMoved() } }
+    /// The path of pages you came through to get here, shown as breadcrumbs.
+    var trail = Trail<TrailStep>(.section(Section.mission.rawValue))
+
+    /// Opens a pull request or a run as a full page and adds it to Views. With ⌘ held it is only added, so you can collect several and stay
+    /// where you are. Something already in Views isn't added twice.
     @discardableResult
     func openPR(_ number: Int, from parent: UUID? = nil) -> UUID { pushDrawer(.pr(number), from: parent) }
     @discardableResult
     func openRun(_ id: String, from parent: UUID? = nil) -> UUID { pushDrawer(.run(id), from: parent) }
 
     private func pushDrawer(_ kind: DrawerItem.Kind, from parent: UUID?) -> UUID {
-        drawerHidden = false
+        let keepHere = !Snapshot.active && NSEvent.modifierFlags.contains(.command)
         if case .pr(let n) = kind { lastOpenedPR = n }
-        if let existing = drawers.first(where: { $0.kind == kind }) { drawerFocus = DrawerFocus(id: existing.id, tick: (drawerFocus?.tick ?? 0) + 1); return existing.id }
+        if let existing = drawers.first(where: { $0.kind == kind }) {
+            if !keepHere { activeView = existing.id }
+            return existing.id
+        }
         let item = DrawerItem(kind: kind)
-        var list = drawers
-        if let parent, let i = list.firstIndex(where: { $0.id == parent }) { list.insert(item, at: i + 1) } else { list.append(item) }
-        withAnimation(.snappy(duration: 0.22)) { drawers = list }
-        drawerFocus = DrawerFocus(id: item.id, tick: (drawerFocus?.tick ?? 0) + 1)
+        if let parent, let i = drawers.firstIndex(where: { $0.id == parent }) { drawers.insert(item, at: i + 1) } else { drawers.append(item) }
+        if keepHere { toast(.info, "Added to Views", viewTitle(item)) } else { activeView = item.id }
         return item.id
     }
 
-    /// Closes one panel. The others keep their place.
+    /// Removes a view. If it was on screen, the one beside it takes its place, or the page underneath when it was the last.
     func closeDrawer(_ id: UUID) {
-        withAnimation(.snappy(duration: 0.2)) { drawers.removeAll { $0.id == id } }
+        guard let i = drawers.firstIndex(where: { $0.id == id }) else { return }
+        let wasActive = activeView == id
+        let back = trail.remove(TrailStep(drawers[i].kind))
+        drawers.remove(at: i)
+        // Closing the page you are on takes you back the way you came, not to whatever sits next to it in the list.
+        if wasActive { go(to: back ?? .section(section.rawValue)) }
     }
-    func closeAllDrawers() { withAnimation(.snappy(duration: 0.2)) { drawers = []; drawerHidden = false } }
+    func closeAllDrawers() { drawers = []; trail = Trail(.section(section.rawValue)); activeView = nil }
+
+    func viewTitle(_ item: DrawerItem) -> String {
+        switch item.kind {
+        case .pr(let n): return Theme.prNumber(n) + " " + (pullRequest(n)?.title ?? "Pull request")
+        case .run(let id): return jobRun(id)?.title ?? "Run"
+        }
+    }
+
+    /// Moves to the next or the previous view, wrapping round.
+    func cycleView(_ step: Int) {
+        guard !drawers.isEmpty else { return }
+        let i = drawers.firstIndex { $0.id == activeView } ?? (step > 0 ? -1 : 0)
+        activeView = drawers[(i + step + drawers.count) % drawers.count].id
+    }
 
     /// Opens a pasted link in the drawer. A link to another repository says so instead of opening the wrong PR.
     func openPullRequest(_ link: PRLink) async {
@@ -225,6 +254,12 @@ final class AppState {
     /// Conversations with an agent, about a PR ("pr:12") or about a job's result ("run:<id>"), and what each one is doing right now.
     var chats: [String: ChatThread] = [:]
     var chatBusy: [String: String] = [:]
+    /// A chat reply while it is being written: its steps so far and the words arriving now. By chat key.
+    var chatLive: [String: LiveReply] = [:]
+    /// The words a run's agent is writing right now, before the whole message lands as a step. By run id.
+    var runLive: [String: LiveReply] = [:]
+    /// A message put back in the box to be edited and sent again. By chat key.
+    var chatEdit: [String: String] = [:]
     @ObservationIgnored var chatContexts: [Int: JobContext] = [:]
     @ObservationIgnored var chatsLoaded = false
     var showJobEditor = false
@@ -233,6 +268,10 @@ final class AppState {
     var readinessHistory: [ReadinessPoint] = []
     var factoryHistory: [String] = []
     @ObservationIgnored var queuedJobs: [String: (JobKind, PullRequest?)] = [:]
+    /// The work behind each running run and each chat reply, kept so it can be stopped.
+    @ObservationIgnored var runTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var chatTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var stopped: Set<String> = []
     var selectedJobID: String?
     var jobPosting: Set<String> = []
     @ObservationIgnored private var jobsLoaded = false
@@ -302,6 +341,26 @@ final class AppState {
         return (try? JSONDecoder().decode([ModelInfo].self, from: d)) ?? []
     }()
     var modelsLoading = false
+    /// What OpenCode Zen lists, kept so the picker isn't empty offline.
+    var openCodeModels: [ModelInfo] = {
+        guard let d = UserDefaults.standard.data(forKey: "openCodeModelsCache") else { return [] }
+        return (try? JSONDecoder().decode([ModelInfo].self, from: d)) ?? []
+    }()
+    @ObservationIgnored var cachedOpenCodeKey: String?
+    /// The model picked for one conversation, by chat key. Not kept between launches.
+    var chatAgents: [String: AgentChoice] = [:]
+    /// The agent tools found on this Mac, to hand work to.
+    var harnesses: [Harness] = []
+    @ObservationIgnored var harnessesChecked = false
+    @ObservationIgnored var externalWatch: [String: Task<Void, Never>] = [:]
+    /// What is being done to a pull request on GitHub right now, by number.
+    var prActionBusy: [Int: String] = [:]
+    /// Pull requests closed or merged from here in this session, so their page can say so and offer to reopen.
+    var closedPRs: [Int: String] = [:]
+    /// The run whose result fills the window.
+    var fullRun: String?
+    /// The tab that run was showing, so the full view opens on the same one.
+    @ObservationIgnored var fullRunTab: JobResultView.Tab?
     var modelsError: String?
     var modelsFetchedAt: Date?
 
@@ -592,6 +651,7 @@ final class AppState {
         guard !jobsLoaded, !Snapshot.active, let url = jobsURL else { return }
         jobsLoaded = true
         jobRuns = JobStore.load(from: url)
+        resumeExternalWatches()
         loadTasks()
         loadFactory()
     }
@@ -680,6 +740,8 @@ final class AppState {
     var queuedRuns: [JobRun] { jobRuns.filter { $0.status == .queued }.sorted { $0.startedAt < $1.startedAt } }
 
     private func saveJobs() { if let url = jobsURL { JobStore.save(jobRuns, to: url) } }
+    /// Adds a run that this app does not drive itself (work handed to another tool).
+    func insertRun(_ r: JobRun) { loadJobs(); jobRuns.insert(r, at: 0); saveJobs() }
 
     func updateRun(_ id: String, _ change: (inout JobRun) -> Void) {
         guard let i = jobRuns.firstIndex(where: { $0.id == id }) else { return }
@@ -715,7 +777,7 @@ final class AppState {
     /// Starts a job and returns its run id at once; the run fills in when the agent finishes. If every slot is busy it waits in the queue,
     /// and if today's budget is spent it is refused. The result opens in the Runs tab.
     @discardableResult
-    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil, note: String? = nil, taskID: String? = nil, grants: JobGrants = .none) -> String? {
+    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil, note: String? = nil, taskID: String? = nil, grants: JobGrants = .none, agent: AgentChoice? = nil) -> String? {
         guard repo != nil else { return nil }
         loadJobs()
         let isPR = template.map { $0.scope == .pullRequest } ?? (kind.scope == .pullRequest)
@@ -723,9 +785,10 @@ final class AppState {
         let title = isPR ? "\(label) · \(Theme.prNumber(pr?.number ?? 0))" : "\(label) · \(repoDisplayName)"
         var run = JobRun(kind: kind, prNumber: pr?.number, title: title)
         if let template { run.custom = CustomJobInfo(template) }
-        run.note = note; run.grants = grants
+        run.note = note; run.grants = grants; run.agent = agent
         if isPR { run.pr = pr.map(PRSummary.init) }
         if kind == .implement { run.task = task; run.title = "Implement · " + String(task.prefix(48)) }
+        if template?.id == Self.chatTemplateID { run.task = task; run.title = String(task.split(separator: "\n").first?.prefix(60) ?? "Chat") }
         if taskID == nil { selectedJobID = run.id }             // a task started by the board doesn't steal the selection
         run.taskID = taskID ?? adoptTask(for: run, choice: template.map { "custom:" + $0.id } ?? kind.rawValue, text: task)
         if spentToday >= factory.dailyUSD {
@@ -757,7 +820,7 @@ final class AppState {
 
     private func start(_ id: String, _ kind: JobKind, _ pr: PullRequest?) {
         guard let repo else { return }
-        let provider = scanProvider, name = repoDisplayName
+        let provider = provider(for: jobRun(id)?.agent), name = repoDisplayName
         let budget = factoryHasBudgets ? factory.perRunUSD : max(agentScanBudget * 2, 1.0)
         let task = jobRun(id)?.task ?? ""
         let note = jobRun(id)?.note
@@ -766,13 +829,15 @@ final class AppState {
         let wiki = WikiPages.context(wikiPages)
         let emit: @Sendable (JobEvent) -> Void = { event in Task { @MainActor in self.appendJobEvent(id, event) } }
         let isPR = jobRun(id)?.isPRScope ?? (kind.scope == .pullRequest)
-        let template = customJobs.first { $0.id == jobRun(id)?.custom?.templateID }
-        Task {
+        let template = customJobs.first { $0.id == jobRun(id)?.custom?.templateID } ?? jobRun(id).flatMap(Self.chatTemplate)
+        runTasks[id] = Task {
+            defer { runTasks[id] = nil }
             do {
                 var ctx = JobContext()
                 if let pr, isPR {
                     ctx = try await GitHubClient(repoURL: repo.url).jobContext(number: pr.number)
                     ctx.riskSummary = riskSummary(pr.number); ctx.conflictSummary = conflictSummary(pr.number)
+                    ctx.status = await statusBrief(pr)
                     if kind == .visualizePR || kind == .reviewPR { ctx.report = await reportFacts(for: pr, context: ctx, repoURL: repo.url) }
                 }
                 ctx.repoName = name
@@ -831,7 +896,7 @@ final class AppState {
                     agentSpend += result.cost
                 }
             } catch {
-                let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
+                let msg = stopped.remove(id) != nil ? "You stopped it." : (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
                 updateRun(id) { $0.status = .failed; $0.error = String(msg.split(separator: "\n").first ?? "The job failed."); $0.finishedAt = .now }
             }
             drainQueue()
@@ -841,7 +906,7 @@ final class AppState {
     /// The person approved (or edited) the plan: now the agent may write, in its own worktree.
     func approvePlan(_ id: String, plan: String) {
         guard let repo, let run = jobRun(id), run.status == .awaitingApproval else { return }
-        let provider = scanProvider
+        let provider = provider(for: run.agent)
         let budget = factoryHasBudgets ? factory.perRunUSD * 2 : max(agentScanBudget * 3, 2.0)
         let wiki = WikiPages.context(wikiPages)
         let prior = run.costUSD ?? 0
@@ -864,6 +929,13 @@ final class AppState {
         }
     }
 
+    /// Stops a running run. Its agent is ended at once; what it had already written stays in its worktree.
+    func stopRun(_ id: String) {
+        if jobRun(id)?.external != nil { finishExternal(id); return }       // work in another tool: stop watching it, the tool is yours to close
+        guard let t = runTasks[id] else { return }
+        stopped.insert(id); t.cancel()
+    }
+
     func rejectPlan(_ id: String) { updateRun(id) { $0.status = .failed; $0.error = "You declined the plan."; $0.finishedAt = .now } }
 
     /// What a write job leaves behind, as markdown: the agent's own summary, then the branch, the commits and how to take them.
@@ -881,6 +953,9 @@ final class AppState {
 
     /// Adds a step to a run's conversation as it happens. Not saved until the run ends, so a long run doesn't rewrite the file on every step.
     func appendJobEvent(_ id: String, _ event: JobEvent) {
+        // Words still being written are shown, not kept: the whole message follows as a step of its own.
+        runLive[id, default: LiveReply()].take(event, keepSteps: false)
+        if event.kind == .partial { return }
         guard let i = jobRuns.firstIndex(where: { $0.id == id }), jobRuns[i].events.count < JobStream.maxEvents else { return }
         jobRuns[i].events.append(event)
     }

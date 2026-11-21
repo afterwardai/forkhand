@@ -31,6 +31,8 @@ struct JobBar: View {
     @Environment(AppState.self) private var state
     let pr: PullRequest
     let drawerID: UUID
+    /// Where a started run is shown. Without it, the run opens as a view.
+    var onRun: ((String) -> Void)? = nil
 
     var body: some View {
         let ready = state.scanProvider.ready
@@ -68,7 +70,7 @@ struct JobBar: View {
         let st: JobChip.State = switch last?.status { case .running?, .queued?: .running; case .awaitingApproval?: .waiting; case .failed?: .failed; case .done?: .done; case nil: .idle }
         let posted = last?.posts.last.flatMap { PostKind(rawValue: $0.kind) }
         return JobChip(title: c.title, icon: c.icon, state: st, edits: c.writes, posted: posted, enabled: ready && st != .running, help: c.summary + (posted.map { "\n\($0.label)." } ?? ""),
-                       run: { if let id = state.run(c, pr: pr) { state.openRun(id, from: drawerID) } },
+                       run: { if let id = state.run(c, pr: pr) { if let onRun { onRun(id) } else { state.openRun(id, from: drawerID) } } },
                        open: last.map { r in { state.openRun(r.id, from: drawerID) } })
     }
 }

@@ -193,7 +193,7 @@ struct OwnerDetail: View {
                         ForEach(items) { item in
                             switch item {
                             case .header(let s): stackHeader(s)
-                            case .pr(let pr, let depth): row(pr, cols: cols, info: info, depth: depth)
+                            case .pr(let pr, let depth): row(pr, cols: cols, info: info, depth: depth).overlay(alignment: .leading) { if let c = state.laneColor(forPR: pr.number) { LaneRail(color: c) } }
                             }
                         }
                     }.padding(.vertical, -6)
@@ -330,7 +330,7 @@ struct OwnerDetail: View {
                      count(.ready) > 0 ? "\(count(.ready)) ready" : nil, count(.draft) > 0 ? "\(count(.draft)) draft" : nil,
                      clashes > 0 ? "\(clashes) may conflict" : nil].compactMap { $0 }
         return HStack(spacing: 8) {
-            Image(systemName: "square.stack.3d.up").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground)
+            RoundedRectangle(cornerRadius: 2).fill(state.laneColor(forPR: s.root.number) ?? Theme.mutedForeground).frame(width: 9, height: 9)
             Text("Stack of \(n)").font(Theme.Font.bodyStrong)
             Text(parts.joined(separator: " · ")).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
             Spacer(minLength: 8)
@@ -388,7 +388,7 @@ struct OwnerDetail: View {
         let isPicked = picked == pr.number
         return HStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                if depth > 0 { TreeElbow().stroke(Theme.faint.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).frame(width: 16, height: 24).padding(.leading, CGFloat(depth - 1) * 22 + 2).padding(.trailing, -4) }
+                if depth > 0 { TreeElbow().stroke((stacksFilter != nil ? state.laneColor(forPR: pr.number) : nil)?.opacity(0.8) ?? Theme.faint.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, lineCap: .round)).frame(width: 16, height: 24).padding(.leading, CGFloat(depth - 1) * 22 + 2).padding(.trailing, -4) }
                 PRIcon(color: pr.isDraft ? Theme.faint : Theme.good, size: 16).frame(width: 18).padding(.top, 2)
                     .help(pr.isDraft ? "Draft pull request" : "Open pull request")
                 VStack(alignment: .leading, spacing: 5) {

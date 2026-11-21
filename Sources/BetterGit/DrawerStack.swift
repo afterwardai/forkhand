@@ -1,118 +1,13 @@
 import SwiftUI
 import BetterGitCore
 
-/// One drawer over the right side of the app, holding every open panel. The drawer has a single width, which you drag from its left edge;
-/// the panels inside all share it equally, and scroll sideways once splitting it would make them narrower than `minPanel`.
-struct DrawerStack: View {
-    @Environment(AppState.self) private var state
-    @AppStorage("sidebarVisible") private var sidebarVisible = true
-    @AppStorage("sidebarWidth") private var sidebarWidth = 250.0
-    static let minPanel: CGFloat = 420
-    static let autoPanel: CGFloat = 520
-
-    /// How wide the whole drawer is, and the most it may be. Docked, the page keeps room for its sidebar and a usable list; floating, only a strip.
-    static func layout(width: CGFloat, panels: Int, wanted: Double?, docked: Bool, sidebar: CGFloat) -> (total: CGFloat, avail: CGFloat) {
-        let n = CGFloat(max(panels, 1))
-        let avail = max(docked ? width - sidebar - 340 : width - 48, minPanel)
-        return (min(max(wanted.map { CGFloat($0) } ?? n * autoPanel, minPanel), avail), avail)
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let n = max(state.drawers.count, 1)
-            let (total, avail) = Self.layout(width: geo.size.width, panels: n, wanted: state.drawerTotal, docked: state.drawerDocked, sidebar: sidebarVisible ? CGFloat(sidebarWidth) : 0)
-            let panelW = max(Self.minPanel, (total / CGFloat(n)).rounded(.down))
-            let scrolls = panelW * CGFloat(n) > total + 0.5
-            let panes = HStack(spacing: 0) {
-                ForEach(Array(state.drawers.enumerated()), id: \.element.id) { i, d in
-                    if i > 0 { Rectangle().fill(Theme.line).frame(width: 1) }
-                    DrawerPane(item: d, isLast: d.id == state.drawers.last?.id).frame(width: panelW).id(d.id)
-                }
-            }
-            Group {
-                if Snapshot.active { panes }
-                else {
-                    ScrollViewReader { proxy in
-                        ScrollView(.horizontal, showsIndicators: scrolls) { panes }
-                            .onChange(of: state.drawerFocus) { _, f in
-                                if let f { withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(f.id, anchor: .center) } }
-                            }
-                    }
-                }
-            }
-            .frame(width: total, height: geo.size.height)
-            .background(Theme.background)
-            .overlay(alignment: .leading) { EdgeHandle(total: total, avail: avail) }
-            .shadow(color: .black.opacity(state.drawerDocked ? 0.25 : 0.55), radius: state.drawerDocked ? 10 : 24, x: -8)
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .trailing)
-        }
-        .allowsHitTesting(!state.drawers.isEmpty && !state.drawerHidden)
-    }
-}
-
-/// The drawer's left edge: drag to make the whole drawer wider or narrower. Double-click lets it size itself again.
-private struct EdgeHandle: View {
-    @Environment(AppState.self) private var state
-    let total: CGFloat
-    let avail: CGFloat
-    @State private var start: CGFloat?
-
-    var body: some View {
-        DrawerHandle(help: "Drag to resize the drawer. Double-click to size it to its panels.",
-                     drag: { t in
-                         if start == nil { start = total }
-                         state.drawerTotal = Double(min(max((start ?? total) - t, DrawerStack.minPanel), avail))
-                     },
-                     end: { start = nil },
-                     reset: { state.drawerTotal = nil })
-    }
-}
-
-/// One panel's content.
-private struct DrawerPane: View {
-    @Environment(AppState.self) private var state
-    let item: DrawerItem
-    let isLast: Bool
-
-    var body: some View {
-        switch item.kind {
-        case .pr(let n):
-            if let pr = state.pullRequest(n) { PRDrawer(pr: pr, drawerID: item.id, isLast: isLast) }
-            else { missing("Pull request \(Theme.prNumber(n)) isn't loaded. It may be closed or in another repository.") }
-        case .run(let id):
-            if let run = state.jobRun(id) { RunDrawer(run: run, drawerID: item.id, isLast: isLast) }
-            else { missing("That run was deleted.") }
-        }
-    }
-
-    private func missing(_ text: String) -> some View {
-        VStack(spacing: 12) {
-            HStack { Spacer(); IconButton(symbol: "xmark", help: "Close") { state.closeDrawer(item.id) } }.padding(10)
-            Text(text).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).multilineTextAlignment(.center).padding(24)
-            Spacer()
-        }.background(Theme.background)
-    }
-}
-
-/// Close button for a panel. Escape closes the one on the far right, so it peels them off one at a time.
+/// Close button for a view. Escape closes the view on screen.
 struct DrawerClose: View {
     @Environment(AppState.self) private var state
     let id: UUID
     let isLast: Bool
     var body: some View {
-        let b = IconButton(symbol: "xmark", help: isLast ? "Close (Esc)" : "Close this panel") { state.closeDrawer(id) }
-        HStack(spacing: 6) {
-            if isLast {
-                IconButton(symbol: state.drawerDocked ? "rectangle.on.rectangle" : "sidebar.right", help: state.drawerDocked ? "Float over the page (⇧⌘\\)" : "Dock beside the page (⇧⌘\\)") {
-                    withAnimation(.snappy(duration: 0.22)) { state.drawerDocked.toggle() }
-                }
-                IconButton(symbol: "eye.slash", help: "Hide the drawer, keep its panels (⌘\\)") { state.toggleDrawer() }
-            }
-            if isLast && state.drawers.count > 1 {
-                IconButton(symbol: "rectangle.stack.badge.minus", help: "Close all \(state.drawers.count) panels") { state.closeAllDrawers() }
-            }
-            if isLast { b.keyboardShortcut(.cancelAction) } else { b }
-        }
+        IconButton(symbol: "xmark", help: "Close this view (Esc)") { state.closeDrawer(id) }.keyboardShortcut(.cancelAction)
     }
 }
 
@@ -143,7 +38,7 @@ struct RunDrawer: View {
                     Button { state.openPR(n, from: drawerID) } label: { Label(Theme.prNumber(n), systemImage: "arrow.triangle.pull") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)).help("Open the pull request")
                 }
-                Button { state.selectedJobID = live.id; state.section = .jobs; state.closeAllDrawers() } label: { Image(systemName: "arrow.up.forward.square") }
+                Button { state.selectedJobID = live.id; state.section = .jobs } label: { Image(systemName: "arrow.up.forward.square") }
                     .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).help("Open in Runs")
                 DrawerClose(id: drawerID, isLast: isLast)
             }
@@ -236,36 +131,5 @@ struct RelatedBar: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(g.title == "May conflict" ? Theme.warning.opacity(0.35) : Theme.input))
             .contentShape(Rectangle())
         }.buttonStyle(.plain).help("\(Theme.prNumber(r.number)) \(title)" + (r.files.map { " shares \($0) file\($0 == 1 ? "" : "s") with this PR" } ?? ""))
-    }
-}
-
-/// The grab bar on the drawer's left edge: a visible grip that lights up on hover, with a generous hit area and the resize cursor.
-struct DrawerHandle: View {
-    var help = ""
-    let drag: (CGFloat) -> Void           // total horizontal drag so far; negative is leftwards
-    let end: () -> Void
-    let reset: () -> Void
-    @State private var hover = false
-    @State private var dragging = false
-
-    var body: some View {
-        ZStack {
-            Rectangle().fill(hover || dragging ? Theme.primary.opacity(0.7) : Theme.line).frame(width: hover || dragging ? 2 : 1)
-            Capsule().fill(hover || dragging ? Theme.primary : Theme.faint.opacity(0.7)).frame(width: 4, height: 34)
-        }
-        .frame(width: 14).frame(maxHeight: .infinity).contentShape(Rectangle())
-        .padding(.horizontal, -3)                                           // overlap the neighbours so the visible line stays one point wide
-        .onHover { inside in
-            hover = inside
-            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-        }
-        .onTapGesture(count: 2) { reset() }
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { v in dragging = true; drag(v.translation.width) }
-                .onEnded { _ in dragging = false; end() }
-        )
-        .help(help)
-        .onDisappear { if hover { NSCursor.pop(); hover = false } }
     }
 }

@@ -61,7 +61,7 @@ struct RiskCard: View {
                             .font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("FILE SIGNALS · \(r.score)").font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+                        Text("File signals · \(r.score)").font(.scaled(size: 11.5, weight: .medium)).foregroundStyle(Theme.faint)
                         ForEach(r.signals, id: \.title) { s in
                             HStack(alignment: .top, spacing: 8) {
                                 Text(verbatim: (s.points > 0 ? "+" : s.points < 0 ? "−" : "") + String(abs(s.points)))
@@ -118,13 +118,16 @@ struct RiskCard: View {
                 }
                 if !a.affected.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("AFFECTED").font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+                        Text("Affected").font(.scaled(size: 11.5, weight: .medium)).foregroundStyle(Theme.faint)
                         ForEach(a.affected, id: \.self) { Text(verbatim: $0).font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.head) }
                     }
                 }
-                Text(verbatim: [a.model.map { $0.replacingOccurrences(of: "claude-", with: "") }, a.costUSD.map { String(format: "$%.2f", $0) },
-                                a.scannedAt.formatted(.relative(presentation: .named)), a.truncated ? "diff truncated" : nil]
-                    .compactMap { $0 }.joined(separator: " · ")).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)
+                HStack(spacing: 6) {
+                    if let m = a.model { ModelLabel(model: m, size: 12, font: .scaled(size: 11.5)) }
+                    Text(verbatim: [a.costUSD.map { String(format: "$%.2f", $0) },
+                                    a.scannedAt.formatted(.relative(presentation: .named)), a.truncated ? "diff truncated" : nil]
+                        .compactMap { $0 }.joined(separator: " · ")).font(.scaled(size: 11.5))
+                }.foregroundStyle(Theme.faint)
             }
             Divider().overlay(Theme.lineMuted)
         } else {

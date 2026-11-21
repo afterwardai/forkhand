@@ -92,6 +92,13 @@ public enum Shell {
     /// The returned output still holds everything that was printed.
     public static func stream(_ exe: String, _ args: [String], cwd: URL, stdin: String? = nil, timeout: TimeInterval = 300,
                               env extra: [String: String] = [:], onLine: @escaping @Sendable (String) -> Void) async -> Output {
+        // Cancelling the task that waits on this ends the process, so a run can be stopped.
+        let box = ProcessBox()
+        return await withTaskCancellationHandler { await streamUncancelled(exe, args, cwd: cwd, stdin: stdin, timeout: timeout, env: extra, box: box, onLine: onLine) } onCancel: { box.cancel() }
+    }
+
+    private static func streamUncancelled(_ exe: String, _ args: [String], cwd: URL, stdin: String?, timeout: TimeInterval,
+                                          env extra: [String: String], box: ProcessBox, onLine: @escaping @Sendable (String) -> Void) async -> Output {
         await withCheckedContinuation { cont in
             DispatchQueue.global(qos: .utility).async {
                 let p = Process()
@@ -107,6 +114,7 @@ public enum Shell {
                 let inp = Pipe(), out = Pipe(), err = Pipe()
                 p.standardInput = inp; p.standardOutput = out; p.standardError = err
                 do { try p.run() } catch { cont.resume(returning: Output(status: 127, stdout: "", stderr: "\(error.localizedDescription)", timedOut: false)); return }
+                box.set(p)
                 var timedOut = false
                 let killer = DispatchWorkItem { timedOut = true; p.terminate() }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
@@ -138,4 +146,13 @@ public enum Shell {
             }
         }
     }
+}
+
+/// Holds a running process so that cancelling can end it, whichever happens first: the process starting or the cancel arriving.
+final class ProcessBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var process: Process?
+    private var cancelled = false
+    func set(_ p: Process) { lock.lock(); process = p; let c = cancelled; lock.unlock(); if c { p.terminate() } }
+    func cancel() { lock.lock(); cancelled = true; let p = process; lock.unlock(); p?.terminate() }
 }

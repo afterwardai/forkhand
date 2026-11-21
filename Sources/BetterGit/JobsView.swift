@@ -99,7 +99,7 @@ struct JobsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: r.title).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     if let pr = state.prSummary(for: r) {
-                        Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail)
+                        Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail).opensPR(pr.number)
                     }
                     FlowLayout(spacing: 6) {
                         switch r.status {
@@ -191,86 +191,158 @@ struct JobsView: View {
 struct JobResultView: View {
     @Environment(AppState.self) private var state
     let run: JobRun
+    /// Fills the window with what the run produced: no header, no conversation beside it.
+    var full = false
     @State private var showPreviewPost = false
     @State private var showTextPost = false
     @State private var showReviewPost = false
     @State private var copied = false
-    enum Tab: Hashable { case result, conversation, replay, thread }
-    /// The task's thread gets a tab once there is more to it than one attempt: a question, an answer, or a second try.
-    private func tabItems(_ live: JobRun) -> [(Tab, String)] {
-        var items: [(Tab, String)] = [(.result, live.status == .failed ? "Error" : "Result"), (.conversation, "Conversation · \(live.events.count)"), (.replay, "Replay")]
+    /// The run page is a workspace: the conversation with the agent on the left, and on the right what it produced. In a narrow window the
+    /// conversation becomes the first tab instead of a column.
+    enum Tab: Hashable { case chat, result, changes, commits, replay, thread, session }
+    private func tabItems(_ live: JobRun, wide: Bool) -> [(Tab, String)] {
+        var items: [(Tab, String)] = wide ? [] : [(.chat, "Chat")]
+        items.append((.result, live.status == .failed ? "Error" : live.status == .awaitingApproval ? "Plan" : "Result"))
+        let info = state.worktreeInfo[live.id]
+        if live.writes || live.prNumber != nil { items.append((.changes, "Changes" + ((info?.commits.count ?? 0) + (info?.dirty.count ?? 0) > 0 ? " ·" : ""))) }
+        if live.writes || live.prNumber != nil { items.append((.commits, "Commits" + (info.map { $0.commits.isEmpty ? "" : " \($0.commits.count)" } ?? ""))) }
+        if !live.events.isEmpty && live.status != .running { items.append((.replay, "Replay")) }
+        // The task's thread gets a tab once there is more to it than one attempt: a question, an answer, or a second try.
         if let t = state.task(forRun: live.id), t.runIDs.count > 1 || t.thread.contains(where: { $0.kind == .question || $0.kind == .answer }) { items.append((.thread, "Task · \(t.thread.count)")) }
+        items.append((.session, "Session"))
         return items
     }
     enum Format: Hashable { case report, text }
     @State private var format: Format = .report
-    @State private var tab: Tab = Snapshot.view == "jobsfx-live" ? .conversation : .result
+    @State private var tab: Tab = .result
+    @State private var picked = false
+    @AppStorage("runChatWidth") private var chatWidth = 0.0
 
     var body: some View {
         let live = state.jobRun(run.id) ?? run
         VStack(spacing: 0) {
-            header(live)
-            if live.status != .running && !live.events.isEmpty {
-                HStack(spacing: 12) {
-                    SegmentedTabs(items: tabItems(live), selection: $tab)
-                    // A result that is a page can also be read as text, to copy or post.
-                    if live.status == .done, live.text != nil, tab == .result {
-                        SegmentedTabs(items: [(Format.report, "Report"), (Format.text, "Text")], selection: $format)
-                    }
-                }.padding(.vertical, 8).padding(.horizontal, 12)
+            if !full {
+                header(live)
+                metaStrip(live)
+                Rectangle().fill(Theme.line).frame(height: 1)
             }
-            metaStrip(live)
-            Rectangle().fill(Theme.line).frame(height: 1)
-            if let held = state.task(forRun: live.id), held.state == .blocked, held.hold == .needsInput, held.lastRun == live.id { QuestionBar(task: held) }
-            if live.status == .done, live.writes, live.worktree != nil { WorktreeBar(run: live) }
-            if live.status == .done, !live.denials.isEmpty { ApprovalBar(run: live) }
-            if live.status == .running || tab == .conversation { JobConversationView(run: live) }
-            else if tab == .replay && !live.events.isEmpty { ReplayView(run: live) }
-            else if tab == .thread, let t = state.task(forRun: live.id) {
-                PageScroll {
-                    VStack(alignment: .leading, spacing: 0) {
-                        TaskThreadList(task: t)
-                        let others = t.runIDs.filter { $0 != live.id }.compactMap { state.jobRun($0) }
-                        if !others.isEmpty {
-                            HStack(spacing: 8) {
-                                Text("Other attempts").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
-                                ForEach(others) { r in Button(r.startedAt.formatted(.relative(presentation: .named))) { state.selectedJobID = r.id }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)) }
-                            }.padding(.horizontal, 18).padding(.vertical, 10)
-                        }
-                    }.padding(.vertical, 8).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
+            GeometryReader { g in
+                let wide = full || g.size.width >= 880
+                let items = tabItems(live, wide: wide)
+                let current = items.contains { $0.0 == tab } ? tab : (items.first?.0 ?? .result)
+                if full {
+                    side(live, items: items, current: current)
+                } else if wide {
+                    let w = Binding<Double>(get: { chatWidth > 0 ? min(chatWidth, Double(g.size.width) - 380) : Double(max(400, g.size.width * 0.42)) }, set: { chatWidth = $0 })
+                    HStack(spacing: 0) {
+                        chat(live).frame(width: CGFloat(w.wrappedValue))
+                        ResizeHandle(width: w, range: 340...max(360, Double(g.size.width) - 380), direction: 1, reset: Double(max(400, g.size.width * 0.42)))
+                        side(live, items: items, current: current)
+                    }
+                } else {
+                    side(live, items: items, current: current)
                 }
             }
-            else {
-            switch live.status {
-            case .running: EmptyView()
-            case .queued:
-                VStack(spacing: 12) {
-                    Image(systemName: "clock").font(.scaled(size: 24)).foregroundStyle(Theme.dim)
-                    Text("Every agent slot is busy. This starts when one is free.").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
-                    Button("Cancel") { state.cancelQueued(live.id) }.buttonStyle(PrimerButtonStyle())
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .awaitingApproval:
-                PlanApprovalView(run: live)
-            case .failed:
-                VStack(spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 24)).foregroundStyle(Theme.warn)
-                    Text(verbatim: live.error ?? "The job failed.").font(.scaled(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
-                    HStack {
-                        Button("Settings") { state.section = .settings }.buttonStyle(PrimerButtonStyle())
-                        Button { rerun(live) } label: { Label("Run again", systemImage: "arrow.clockwise") }.buttonStyle(PrimerButtonStyle(accent: true))
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .done:
-                if live.isHTML, format == .text, let text = live.text { TextResult(text: text) }
-                else if live.isHTML, let html = live.output { WebPreview(html: html) }
-                else { PageScroll { MarkdownView(text: live.output ?? "").padding(24).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity) } }
-            }
-            }
-            if live.status == .done { RunChat(run: live) }
         }
+        // A job that changes code opens on what it changed; the others on what they said.
+        .onAppear { if !picked { picked = true; if let t = Snapshot.runTab { tab = t } else if let t = state.fullRunTab, full { tab = t } else if live.writes, live.worktree != nil, live.status == .done { tab = .changes } } }
+        .onChange(of: tab) { _, t in if !full { state.fullRunTab = t } }
         .sheet(isPresented: $showPreviewPost) { PostPreviewSheet(run: live) }
         .sheet(isPresented: $showTextPost) { PostTextSheet(run: live) }
         .sheet(isPresented: $showReviewPost) { ReviewPostSheet(run: live) }
+    }
+
+    /// The conversation: what was asked, each step the agent took, anything it needs from you, then your follow-ups and a place to write one.
+    private func chat(_ live: JobRun) -> some View {
+        VStack(spacing: 0) {
+            if live.status == .queued {
+                VStack(spacing: 10) {
+                    Image(systemName: "clock").font(.scaled(size: 22)).foregroundStyle(Theme.dim)
+                    Text("Every agent slot is busy. This starts when one is free.").font(Theme.Font.body).foregroundStyle(Theme.dim)
+                    Button("Cancel") { state.cancelQueued(live.id) }.buttonStyle(PrimerButtonStyle())
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                JobConversationView(run: live, opening: RunBrief.text(live, pr: state.prSummary(for: live)), chatKey: AppState.chatKey(run: live.id))
+            }
+            if live.external != nil, live.status == .running { ExternalBar(run: live) }
+            if let held = state.task(forRun: live.id), held.state == .blocked, held.hold == .needsInput, held.lastRun == live.id { QuestionBar(task: held) }
+            if live.status == .done, !live.denials.isEmpty { ApprovalBar(run: live) }
+            // The box is there while the agent works too, so it can be stopped from it.
+            if live.status != .queued { RunChat(run: live) }
+        }
+        .background(Theme.background)
+    }
+
+    private func side(_ live: JobRun, items: [(Tab, String)], current: Tab) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                SegmentedTabs(items: items, selection: $tab)
+                // A result that is a page can also be read as text, to copy or post.
+                if live.status == .done, live.text != nil, current == .result { SegmentedTabs(items: [(Format.report, "Report"), (Format.text, "Text")], selection: $format) }
+                Spacer(minLength: 0)
+                if full {
+                    Text(verbatim: live.title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+                    Button { state.fullRun = nil } label: { Label("Exit full view", systemImage: "arrow.down.right.and.arrow.up.left") }
+                        .buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)).keyboardShortcut(.cancelAction).help("Back to the run (Esc)")
+                } else {
+                    Button { state.fullRun = live.id } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(size: 11, weight: .semibold)) }
+                        .buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("View this in full")
+                }
+            }.padding(.vertical, 8).padding(.horizontal, 12).padding(.leading, full ? 72 : 0)     // clear of the window's close buttons
+            Rectangle().fill(Theme.lineMuted).frame(height: 1)
+            Group {
+                switch current {
+                case .chat: chat(live)
+                case .result: result(live)
+                case .changes: RunChangesPane(run: live)
+                case .commits: RunCommitsPane(run: live)
+                case .replay: ReplayView(run: live)
+                case .session: RunSessionPane(run: live)
+                case .thread:
+                    if let t = state.task(forRun: live.id) {
+                        PageScroll {
+                            VStack(alignment: .leading, spacing: 0) {
+                                TaskThreadList(task: t)
+                                let others = t.runIDs.filter { $0 != live.id }.compactMap { state.jobRun($0) }
+                                if !others.isEmpty {
+                                    HStack(spacing: 8) {
+                                        Text("Other attempts").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
+                                        ForEach(others) { r in Button(r.startedAt.formatted(.relative(presentation: .named))) { state.selectedJobID = r.id }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)) }
+                                    }.padding(.horizontal, 18).padding(.vertical, 10)
+                                }
+                            }.padding(.vertical, 8).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Theme.card)
+    }
+
+    /// What the run produced: its report or text, the plan waiting for approval, or why it failed.
+    @ViewBuilder private func result(_ live: JobRun) -> some View {
+        switch live.status {
+        case .running, .queued:
+            VStack(spacing: 10) {
+                if live.status == .running { ProgressView().controlSize(.small) }
+                Text(live.status == .running ? "The result appears here when the agent finishes." : "Waiting for a free agent.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .awaitingApproval:
+            PlanApprovalView(run: live)
+        case .failed:
+            VStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 24)).foregroundStyle(Theme.warn)
+                Text(verbatim: live.error ?? "The job failed.").font(.scaled(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
+                HStack {
+                    Button("Settings") { state.section = .settings }.buttonStyle(PrimerButtonStyle())
+                    Button { rerun(live) } label: { Label("Run again", systemImage: "arrow.clockwise") }.buttonStyle(PrimerButtonStyle(accent: true))
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .done:
+            if live.isHTML, format == .text, let text = live.text { TextResult(text: text) }
+            else if live.isHTML, let html = live.output { WebPreview(html: html) }
+            else { PageScroll { MarkdownView(text: live.output ?? "").padding(24).frame(maxWidth: 800, alignment: .leading).frame(maxWidth: .infinity) } }
+        }
     }
 
     /// What this run was given and what it has used, in one line each.
@@ -280,7 +352,12 @@ struct JobResultView: View {
         let lanes = Set(r.events.compactMap(\.lane)).sorted()
         return FlowLayout(spacing: 22) {
             meta("Agents", lanes.isEmpty ? "One agent" : lanes.joined(separator: " and ") + ", in parallel")
-            if let m = r.model { meta("Model", m.replacingOccurrences(of: "claude-", with: "")) }
+            if let m = r.model {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Model").font(.scaled(size: 11)).foregroundStyle(Theme.faint)
+                    ModelLabel(model: m, size: 13, font: .scaled(size: 12)).foregroundStyle(Theme.dim)
+                }
+            }
             meta("Cost", (r.costUSD.map { String(format: "$%.2f", $0) } ?? "–") + (budget.map { String(format: " of $%.2f budget", $0) } ?? ""))
             meta("Time", ReplayClock.format(end.timeIntervalSince(r.startedAt)))
             meta("Tools", r.writes ? "Read, search, edit, run checks" : "Read and search only")
@@ -298,7 +375,7 @@ struct JobResultView: View {
         let titleBlock = VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: r.title).font(.scaled(size: 15, weight: .semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             FlowLayout(spacing: 10) {
-                if let m = r.model { Text(verbatim: m.replacingOccurrences(of: "claude-", with: "")) }
+                if let m = r.model { ModelLabel(model: m, size: 13, font: .scaled(size: 12)) }
                 if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit() }
                 ForEach(Array(r.posts.enumerated()), id: \.offset) { _, p in
                     PostedLink(url: state.postLink(p, pr: r.prNumber), label: "Posted \(p.kind)") {
@@ -338,8 +415,8 @@ struct JobResultView: View {
             Text(verbatim: "−\(pr.deletions)").foregroundStyle(Theme.bad)
         }.font(.scaled(size: 12.5).monospacedDigit())
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { title.lineLimit(1); Spacer(minLength: 8); facts.fixedSize() }
-            VStack(alignment: .leading, spacing: 6) { title.lineLimit(2).fixedSize(horizontal: false, vertical: true); facts }
+            HStack(spacing: 10) { title.lineLimit(1).opensPR(pr.number, before: { state.fullRun = nil }); Spacer(minLength: 8); facts.fixedSize() }
+            VStack(alignment: .leading, spacing: 6) { title.lineLimit(2).fixedSize(horizontal: false, vertical: true).opensPR(pr.number, before: { state.fullRun = nil }); facts }
         }
     }
 
@@ -517,62 +594,17 @@ struct WebPreview: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {}
 }
 
-/// Just enough Markdown for the reports: headings, bullets, code blocks, and inline formatting inside paragraphs.
-struct MarkdownView: View {
-    let text: String
-
-    private struct Block: Identifiable { let id: Int; let kind: Kind; let text: String
-        enum Kind { case h1, h2, h3, bullet, code, para } }
-
-    private var blocks: [Block] {
-        var out: [Block] = []; var code: [String]? = nil
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init) {
-            if raw.hasPrefix("```") {
-                if let c = code { out.append(Block(id: out.count, kind: .code, text: c.joined(separator: "\n"))); code = nil } else { code = [] }
-                continue
-            }
-            if code != nil { code!.append(raw); continue }
-            let t = raw.trimmingCharacters(in: .whitespaces)
-            if t.isEmpty { continue }
-            if t.hasPrefix("### ") { out.append(Block(id: out.count, kind: .h3, text: String(t.dropFirst(4)))) }
-            else if t.hasPrefix("## ") { out.append(Block(id: out.count, kind: .h2, text: String(t.dropFirst(3)))) }
-            else if t.hasPrefix("# ") { out.append(Block(id: out.count, kind: .h1, text: String(t.dropFirst(2)))) }
-            else if t.hasPrefix("- ") || t.hasPrefix("* ") { out.append(Block(id: out.count, kind: .bullet, text: String(t.dropFirst(2)))) }
-            else { out.append(Block(id: out.count, kind: .para, text: t)) }
-        }
-        if let c = code { out.append(Block(id: out.count, kind: .code, text: c.joined(separator: "\n"))) }
-        return out
-    }
-
-    private func inline(_ s: String) -> Text {
-        if let a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) { return Text(a) }
-        return Text(verbatim: s)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(blocks) { b in
-                switch b.kind {
-                case .h1: inline(b.text).font(.scaled(size: 20, weight: .semibold)).padding(.top, 6)
-                case .h2: inline(b.text).font(.scaled(size: 17, weight: .semibold)).padding(.top, 10)
-                case .h3: inline(b.text).font(.scaled(size: 14.5, weight: .semibold)).padding(.top, 4)
-                case .bullet: HStack(alignment: .top, spacing: 8) { Text("•").foregroundStyle(Theme.faint); inline(b.text).font(.scaled(size: 13)) }
-                case .code: Text(verbatim: b.text).font(.scaled(size: 12, design: .monospaced)).padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6))
-                case .para: inline(b.text).font(.scaled(size: 13)).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }.textSelection(.enabled)
-    }
-}
-
-
 // MARK: The agent's conversation
 
 /// Everything the agent says and does, in order, live while it runs: its commentary, each file it reads and search it makes,
 /// and what comes back. For a review, the two agents are told apart by a label.
 struct JobConversationView: View {
+    @Environment(AppState.self) private var state
     let run: JobRun
+    /// What the run was asked, shown as the first message of the thread.
+    var opening: String? = nil
+    /// When set, the follow-up messages you and the agent exchange about this run come after its steps, in the same thread.
+    var chatKey: String? = nil
     /// For replay: show only what had happened this many seconds into the run.
     var upTo: TimeInterval? = nil
     @State private var expanded: Set<String> = []
@@ -582,21 +614,25 @@ struct JobConversationView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if run.status == .running { liveBar }
-            if events.isEmpty {
+            if run.status == .running, run.external == nil { liveBar }
+            if events.isEmpty && run.status == .running {
                 VStack(spacing: 10) {
                     ProgressView()
                     Text("Starting the agent…").foregroundStyle(Theme.dim)
                     Text("The first steps appear here as soon as it begins.").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if Snapshot.active {
-                VStack(alignment: .leading, spacing: 0) { rows }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                VStack(alignment: .leading, spacing: 0) { openingBubble; rows; followUps }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 ScrollViewReader { proxy in
-                    ScrollView { LazyVStack(alignment: .leading, spacing: 0) { rows }.padding(.vertical, 8) }
+                    ScrollView { LazyVStack(alignment: .leading, spacing: 0) { openingBubble; rows; followUps; Color.clear.frame(height: 1).id("thread-end") }.padding(.vertical, 8) }
                         .onChange(of: events.count) { _, _ in
                             if run.status == .running || upTo != nil, let last = events.last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) } }
                         }
+                        // A new message, or the agent starting or finishing a reply, brings the end of the thread into view.
+                        .onChange(of: chatKey.map { state.thread($0).messages.count } ?? 0) { _, _ in withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("thread-end", anchor: .bottom) } }
+                        .onChange(of: chatKey.flatMap { state.chatBusy[$0] } == nil) { _, _ in proxy.scrollTo("thread-end", anchor: .bottom) }
+                        .onAppear { if chatKey.map({ !state.thread($0).messages.isEmpty }) ?? false { proxy.scrollTo("thread-end", anchor: .bottom) } }
                 }
             }
         }
@@ -619,8 +655,35 @@ struct JobConversationView: View {
         }
     }
 
+    @ViewBuilder private var openingBubble: some View {
+        if let opening, upTo == nil {
+            HStack {
+                Spacer(minLength: 40)
+                Text(verbatim: opening).font(Theme.Font.body).foregroundStyle(Theme.foreground)
+                    .padding(.horizontal, 12).padding(.vertical, 9).background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }.padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder private var followUps: some View {
+        if let chatKey, upTo == nil, !state.thread(chatKey).messages.isEmpty || state.chatBusy[chatKey] != nil {
+            HStack(spacing: 8) {
+                Rectangle().fill(Theme.lineMuted).frame(height: 1)
+                Text("Follow-up").font(Theme.Font.caption).foregroundStyle(Theme.faint).fixedSize()
+                Rectangle().fill(Theme.lineMuted).frame(height: 1)
+            }.padding(.horizontal, 14).padding(.vertical, 10)
+            ChatMessages(key: chatKey, subject: { RunChat.subject(run) }, pr: run.prNumber.flatMap { state.pullRequest($0) }, runID: run.id)
+                .padding(.horizontal, 14).padding(.bottom, 10)
+        }
+    }
+
     @ViewBuilder private var rows: some View {
         ForEach(events) { e in row(e).id(e.id) }
+        // The message being written right now, word by word, until it lands above as a step.
+        if upTo == nil, run.status == .running, let live = state.runLive[run.id], !live.text.isEmpty || !live.thinking.isEmpty {
+            LiveReplyView(live: live, showSteps: false).padding(.horizontal, 16).padding(.vertical, 6).id("live")
+        }
     }
 
     @ViewBuilder private func row(_ e: JobEvent) -> some View {
@@ -636,12 +699,29 @@ struct JobConversationView: View {
                 case .started:
                     Text(verbatim: e.text).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
                 case .said:
-                    VStack(alignment: .leading, spacing: 4) {
-                        MarkdownView(text: expanded.contains(e.id) || e.characters == 0 ? e.text : String(e.text.prefix(600)) + (e.text.count > 600 ? "…" : ""))
-                            .font(.scaled(size: 13))
-                        if e.characters > 0 { Text(verbatim: "\(e.characters) characters").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
-                        if e.text.count > 600 { expandButton(e) }
+                    let plain = JobStream.readable(e.text)
+                    if plain != e.text, !expanded.contains(e.id) {
+                        // A result written as data is named, not printed; the page it becomes is on the right.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: plain).font(.scaled(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                            Button("Show the data") { expanded.insert(e.id) }.buttonStyle(.plain).font(.scaled(size: 11.5)).foregroundStyle(Theme.accent)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            MarkdownView(text: expanded.contains(e.id) || e.characters == 0 ? e.text : String(e.text.prefix(600)) + (e.text.count > 600 ? "…" : ""))
+                                .font(.scaled(size: 13))
+                            if e.characters > 0 { Text(verbatim: "\(e.characters) characters").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
+                            if e.text.count > 600 { expandButton(e) }
+                        }
                     }
+                case .thought:
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: expanded.contains(e.id) ? e.text : String(e.text.prefix(280)) + (e.text.count > 280 ? "…" : ""))
+                            .font(.scaled(size: 12.5)).italic().foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        if e.text.count > 280 { expandButton(e) }
+                    }
+                case .partial:
+                    EmptyView()
                 case .tool:
                     Text(verbatim: e.text).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.text).lineLimit(2).truncationMode(.middle)
                 case .toolResult:
@@ -671,6 +751,8 @@ struct JobConversationView: View {
         switch e.kind {
         case .started: Image(systemName: "play.circle").foregroundStyle(Theme.dim)
         case .said: Image(systemName: "sparkle").foregroundStyle(Theme.accent)
+        case .thought: Image(systemName: "brain").foregroundStyle(Theme.faint)
+        case .partial: EmptyView()
         case .tool:
             Image(systemName: e.title == "Read" ? "doc.text" : e.title == "Grep" ? "magnifyingglass" : e.title == "Glob" ? "folder" : e.title == "Bash" ? "terminal" : "wrench")
                 .foregroundStyle(Theme.dim)

@@ -69,6 +69,7 @@ public enum WikiSite {
     static func attr(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "'", with: "&#39;").replacingOccurrences(of: "<", with: "&lt;") }
 
     static func article(_ p: WikiPage, index: Int, pages: [WikiPage]) -> String {
+        if p.markdown != nil { return deepArticle(p, index: index, pages: pages) }
         let id = slug(p.title)
         var h = "<article class=\"pg\" data-id=\"\(id)\" data-group=\"\(e(p.group))\" hidden><header class=\"hero\">"
         if !p.group.isEmpty { h += "<p class=\"crumb\">\(e(p.group))</p>" }
@@ -128,13 +129,13 @@ public enum WikiSite {
             nav += "<a href=\"#\(slug(p.title))\" data-go=\"\(slug(p.title))\" data-title=\"\(e(p.title.lowercased()))\">\(e(p.title))</a>"
         }
         let when = date.formatted(.dateTime.day().month(.abbreviated).year())
-        var h = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\(e(repo)) wiki</title><style>\(css)</style></head><body>"
+        var h = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\(e(repo)) wiki</title><style>\(css)\(deepCSS)</style></head><body>"
         h += "<div class=\"shell\"><aside class=\"side\"><div class=\"brand\"><b>\(e(repo))</b><span>Wiki · \(pages.count) pages</span></div>"
         h += "<div class=\"search\"><input id=\"q\" type=\"search\" placeholder=\"Search the wiki\" autocomplete=\"off\" aria-label=\"Search the wiki\"><kbd>/</kbd></div>"
         h += "<nav id=\"nav\">\(nav)</nav><p class=\"made\">Written from the code on \(e(when))\(model.map { " by \(e($0.replacingOccurrences(of: "cc.anthropic/", with: "")))" } ?? "").</p></aside>"
         h += "<main class=\"main\"><div id=\"results\" hidden></div><div id=\"pages\">"
         for (i, p) in pages.enumerated() { h += article(p, index: i, pages: pages) }
-        h += "</div></main><aside class=\"rail\" id=\"rail\" aria-label=\"On this page\"></aside></div><script>\(js)</script></body></html>"
+        h += "</div></main><aside class=\"rail\" id=\"rail\" aria-label=\"On this page\"></aside></div><script>\(mermaidJS)\(js)</script>\(pages.contains { ($0.markdown ?? "").contains("```mermaid") } ? "<script src=\"https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js\" onload=\"window.__mm(document.querySelector('.pg:not([hidden])'))\" onerror=\"window.__mmFailed=1;window.__mm(document.querySelector('.pg:not([hidden])'))\"></script>" : "")</body></html>"
         return h
     }
 
@@ -218,7 +219,7 @@ public enum WikiSite {
       pages.forEach(function(p){p.hidden=p.getAttribute('data-id')!==id});
       links.forEach(function(a){a.classList.toggle('on',a.getAttribute('data-go')===id)});
       if(!quiet){try{history.replaceState(null,'','#'+id)}catch(e){}}
-      window.scrollTo(0,0);buildRail(pages.filter(function(p){return p.getAttribute('data-id')===id})[0]);
+      window.scrollTo(0,0);var shown=pages.filter(function(p){return p.getAttribute('data-id')===id})[0];buildRail(shown);if(window.__mm)window.__mm(shown);
     }
     function buildRail(p){
       var t=$('.toc',p),items=[];try{items=JSON.parse(t.textContent)}catch(e){}

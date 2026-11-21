@@ -86,6 +86,8 @@ public struct JobContext: Sendable {
     public var report: PRReportFacts?
     public var failing: [String] = []           // names of the failing checks, for Fix CI
     public var feedback = ""                    // the unresolved review threads, for Resolve feedback
+    /// Where the pull request stands, as the app read it when the run started: checks, mergeability, review, open threads, clashes.
+    public var status = ""
     public var task = ""                        // what to build, for Implement
     public init() {}
 }
@@ -104,6 +106,10 @@ public enum JobPrompts {
     static func header(_ c: JobContext) -> String {
         var s = "PR #\(c.number.map(String.init) ?? "?"): \(c.title)\nInto \(c.base) from \(c.head)\n"
         if !c.commits.isEmpty { s += "\nCommits:\n" + c.commits.prefix(40).map { "- \($0)" }.joined(separator: "\n") + "\n" }
+        if !c.status.isEmpty {
+            s += "\nPull request status, read by the app when this run started (trust it over a guess, and say so if what you find disagrees):\n\(c.status)\n"
+            s += "For the live state you may run: gh pr view, gh pr checks, gh pr diff, gh run list, gh run view (add --log-failed for a failing job's log).\n"
+        }
         if !c.body.isEmpty { s += "\nPR description:\n\(String(c.body.prefix(3000)))\n" }
         return s
     }
@@ -273,7 +279,9 @@ public enum JobOutput {
 
 /// One step of what the agent did, for following a run live: what it said, which tools it used, and what came back.
 public struct JobEvent: Codable, Sendable, Hashable, Identifiable {
-    public enum Kind: String, Codable, Sendable { case started, said, tool, toolResult }
+    /// `thought` is the model's reasoning before it speaks or acts. `partial` is a piece of text still being written (its title says whether
+        /// it is "text" or "thinking"); it is shown while it arrives and never kept, because the whole message follows as `said` or `thought`.
+        public enum Kind: String, Codable, Sendable { case started, said, tool, toolResult, thought, partial }
     public var id = UUID().uuidString
     public var kind: Kind
     public var at: Date = .now
@@ -354,12 +362,23 @@ public enum JobStream {
                     guard !t.isEmpty else { return nil }
                     let (text, full) = clip(t, maxText)
                     return JobEvent(kind: .said, lane: lane, title: "Agent", text: text, characters: full, at: now)
+                case "thinking":
+                    let t = ((b["thinking"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty else { return nil }
+                    let (text, full) = clip(t, maxText)
+                    return JobEvent(kind: .thought, lane: lane, title: "Thinking", text: text, characters: full, at: now)
                 case "tool_use":
                     let name = (b["name"] as? String) ?? "tool"
                     return JobEvent(kind: .tool, lane: lane, title: name, text: summarize(tool: name, input: (b["input"] as? [String: Any]) ?? [:]), at: now)
                 default: return nil
                 }
             }
+        case "stream_event":
+            // With --include-partial-messages: the words as they are written, before the whole message arrives.
+            guard let ev = o["event"] as? [String: Any], ev["type"] as? String == "content_block_delta", let d = ev["delta"] as? [String: Any] else { return [] }
+            if d["type"] as? String == "text_delta", let t = d["text"] as? String, !t.isEmpty { return [JobEvent(kind: .partial, lane: lane, title: "text", text: t, at: now)] }
+            if d["type"] as? String == "thinking_delta", let t = d["thinking"] as? String, !t.isEmpty { return [JobEvent(kind: .partial, lane: lane, title: "thinking", text: t, at: now)] }
+            return []
         case "user":
             let blocks = ((o["message"] as? [String: Any])?["content"] as? [[String: Any]]) ?? []
             return blocks.compactMap { b -> JobEvent? in
@@ -372,6 +391,22 @@ public enum JobStream {
             }
         default: return []
         }
+    }
+
+    /// What an agent said, fit to show in a thread. A reply that is data (a report's JSON) is named by its headline instead of printed raw.
+    public static func readable(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("{") || t.hasPrefix("```json") || t.hasPrefix("[{") else { return text }
+        // The text may be cut short, so it is searched, not parsed.
+        for key in ["headline", "summary", "title"] {
+            if let r = t.range(of: "\"\(key)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", options: .regularExpression) {
+                let m = String(t[r]); if let q = m.range(of: ":") {
+                    let v = m[q.upperBound...].trimmingCharacters(in: .whitespaces).dropFirst().dropLast()
+                    return "Wrote the result as data. " + v.replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\n", with: " ")
+                }
+            }
+        }
+        return "Wrote the result as data."
     }
 
     public static func final(fromLine line: String) -> Final? {
@@ -433,8 +468,10 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
     public var review: ReviewRecord?        // for a review: the findings, so they can be posted on the lines they are about
     public var denials: [PermissionDenial] = []   // what the agent was refused for want of approval, waiting for a decision
     public var grants = JobGrants.none      // what the person allowed this run to do beyond the defaults
+    public var agent: AgentChoice?          // the account and model chosen for this run; nil means the one in Settings
+    public var external: ExternalRun?       // set when the work happens in another tool on this Mac
 
-    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, base, pushTo, taskID, custom, note, text, review, denials, grants }
+    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, base, pushTo, taskID, custom, note, text, review, denials, grants, agent, external }
 
     /// Runs saved by an older version, without a conversation or posts, still load.
     public init(from d: Decoder) throws {
@@ -457,6 +494,8 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
         review = try? c.decodeIfPresent(ReviewRecord.self, forKey: .review)
         denials = (try? c.decodeIfPresent([PermissionDenial].self, forKey: .denials)) ?? []
         grants = (try? c.decodeIfPresent(JobGrants.self, forKey: .grants)) ?? .none
+        agent = try? c.decodeIfPresent(AgentChoice.self, forKey: .agent)
+        external = try? c.decodeIfPresent(ExternalRun.self, forKey: .external)
     }
 
     public init(kind: JobKind, prNumber: Int?, title: String) {
@@ -517,10 +556,12 @@ public enum JobRunner {
         guard provider.ready else { throw AgentScanError.noKey }
         var env = provider.environment
         if provider.kind == .endpoint { env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = String(kind.maxOutputTokens) }
-        let gitReadOnly = ["Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git ls-files:*)", "Bash(git blame:*)", "Bash(git shortlog:*)"]
+        let gitReadOnly = ["Bash(git log:*)", "Bash(git diff:*)", "Bash(git show:*)", "Bash(git ls-files:*)", "Bash(git blame:*)", "Bash(git shortlog:*)", "Bash(git status:*)", "Bash(git merge-base:*)",
+                           // Reading a pull request's live state on GitHub. None of these can change anything.
+                           "Bash(gh pr view:*)", "Bash(gh pr checks:*)", "Bash(gh pr diff:*)", "Bash(gh pr list:*)", "Bash(gh run list:*)", "Bash(gh run view:*)"]
         let editing = ["Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)", "Bash(git restore:*)", "Bash(swift build:*)", "Bash(swift test:*)", "Bash(cargo:*)", "Bash(npm test:*)",
                        "Bash(npm run:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(make:*)", "Bash(go test:*)", "Bash(pytest:*)", "Bash(python -m pytest:*)", "Bash(gh run view:*)", "Bash(gh pr checks:*)"]
-        let args = ["-p", prompt.instructions, "--output-format", "stream-json", "--verbose", "--tools", write ? "Read,Grep,Glob,Edit,Write,Bash" : "Read,Grep,Glob,Bash",
+        let args = ["-p", prompt.instructions, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", write ? "Read,Grep,Glob,Edit,Write,Bash" : "Read,Grep,Glob,Bash",
                     "--allowedTools"] + gitReadOnly + (write ? editing + ["Edit", "Write"] : []) + grants.allow
                     + (grants.yolo ? ["--permission-mode", "bypassPermissions"] : []) + ["--setting-sources", "project,local", "--no-session-persistence", "--disable-slash-commands",
                     "--model", provider.modelFlag, "--max-budget-usd", String(format: "%.2f", budgetUSD)]
@@ -607,7 +648,11 @@ public enum JobRunner {
         case .implement, .fixCI, .resolveFeedback, .custom:
             throw AgentScanError.failed("This job runs through its own steps.")
         case .wiki:
-            let built = try await WikiBuilder.build(repo: repo, repoName: repoName, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)
+            // Citations link to the code as it is at this commit, when the repository is on GitHub.
+            let remote = (await Shell.capture("git", ["remote", "get-url", "origin"], cwd: repo, timeout: 10)).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            let sha = (await Shell.capture("git", ["rev-parse", "HEAD"], cwd: repo, timeout: 10)).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            let base = GitHubClient.slug(fromRemote: remote).flatMap { sha.isEmpty ? nil : "https://github.com/\($0)/blob/\(sha)/" }
+            let built = try await WikiBuilder.buildDeep(repo: repo, repoName: repoName, provider: provider, budgetUSD: budgetUSD, sourceBase: base, onEvent: onEvent)
             return (WikiPages.encode(built.pages), nil, nil, built.model, built.cost)
         case .improveArchitecture:
             let r = try await run(n(JobPrompts.architecture(repoName: repoName)), kind: kind, repo: repo, provider: provider, budgetUSD: budgetUSD, onEvent: onEvent)

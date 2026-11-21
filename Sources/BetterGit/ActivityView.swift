@@ -504,7 +504,7 @@ private struct Meter: View {
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(hex: 0x6E7681, opacity: 0.3))
+                Capsule().fill(Color(hex: 0x6A737D, opacity: 0.3))
                 Capsule().fill(color).frame(width: max(3, g.size.width * min(max(value, 0), 1)))
             }
         }.frame(height: 6)
@@ -660,7 +660,7 @@ private struct AgentInvolvement: View {
                 if top.isEmpty { Text("No model names in the commit messages.").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint) }
                 ForEach(top, id: \.model) { m in
                     HStack(spacing: 10) {
-                        Text(verbatim: m.model).font(.scaled(size: 12.5)).lineLimit(1).frame(width: 150, alignment: .leading)
+                        HStack(spacing: 6) { ModelIcon(model: m.model, size: 13); Text(verbatim: m.model).font(.scaled(size: 12.5)).lineLimit(1) }.frame(width: 150, alignment: .leading)
                         GeometryReader { g in
                             Capsule().fill(Theme.done.opacity(0.85)).frame(width: max(4, g.size.width * CGFloat(Double(m.commits) / topMax)))
                         }.frame(height: 6)

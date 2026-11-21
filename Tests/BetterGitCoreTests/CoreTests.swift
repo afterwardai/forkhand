@@ -1901,9 +1901,9 @@ final class JobStreamTests: XCTestCase {
         XCTAssertEqual(start[0].kind, .started)
 
         let step = ev(#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"hmm"},{"type":"text","text":"I'll read the handler."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"rs/mcp/mod.rs"}},{"type":"tool_use","id":"t2","name":"Grep","input":{"pattern":"TenantContext","path":"rs/"}}]}}"#, lane: "Standards")
-        XCTAssertEqual(step.map(\.kind), [.said, .tool, .tool])                                                                // thinking is skipped
-        XCTAssertEqual(step.map(\.text), ["I'll read the handler.", "rs/mcp/mod.rs", "\"TenantContext\" in rs/"])
-        XCTAssertEqual(step[1].title, "Read")
+        XCTAssertEqual(step.map(\.kind), [.thought, .said, .tool, .tool])                                                      // thinking is a step of its own
+        XCTAssertEqual(step.map(\.text), ["hmm", "I'll read the handler.", "rs/mcp/mod.rs", "\"TenantContext\" in rs/"])
+        XCTAssertEqual(step[2].title, "Read")
         XCTAssertEqual(step[0].lane, "Standards")
         XCTAssertEqual(step[0].at, t)
 
@@ -2988,5 +2988,490 @@ final class BoardMirrorTests: XCTestCase {
         XCTAssertEqual(BoardCommand.taskID(fromOutput: #"{"status":"ok","data":{"message":{"id":"812"}}}"#), "812")
         XCTAssertEqual(BoardCommand.taskID(fromOutput: #"{"id":813}"#), "813")
         XCTAssertTrue(BoardCommand.failure("Error: Not logged in. Run vercel login", "").contains("vercel login"))
+    }
+}
+
+final class WorkBoardTests: XCTestCase {
+    func pr(_ n: Int, _ author: String, draft: Bool = false, review: PullRequest.Review = .required, checks: PullRequest.Checks = .passing, reviewers: [String] = [], mergeable: PullRequest.Mergeable = .mergeable) -> PullRequest {
+        PullRequest(number: n, title: "PR \(n)", head: "h\(n)", base: "main", author: author, isDraft: draft, review: review, checks: checks, reviewers: reviewers, mergeable: mergeable)
+    }
+    func test_onePullRequestIsOneCardWithItsTasksOnIt() {
+        var fix = FactoryTask(title: "Resolve feedback · #1", job: "resolveFeedback", prNumber: 1, brief: .init(what: "x"))
+        var solo = FactoryTask(title: "Implement · limiter", job: "implement", brief: .init(what: "x"))
+        let timer = { var t = FactoryTask(title: "Check CI", job: "follow-up", prNumber: 1, brief: .init(what: "x")); t.followUp = .init(action: "check-ci", due: .now); return t }()
+        var all = [fix, solo, timer]
+        TaskBoard.claim(fix.id, run: "r", in: &all); TaskBoard.claim(solo.id, run: "r2", in: &all)
+        TaskBoard.block(solo.id, .needsInput, question: "100 or 500?", in: &all)
+        fix = all[0]; solo = all[1]
+        let m = WorkBoard.build(prs: [pr(1, "Me"), pr(2, "bob", draft: true), pr(3, "bob", reviewers: ["me"]), pr(4, "amy", review: .approved)], tasks: all, me: "me", scope: .team, risk: [:])
+        XCTAssertEqual(m.teamCount, 5)                                                  // four pull requests and one task with none; the timer is not a card
+        let one = m.lanes[.review]!.flatMap(\.items).first { $0.id == "pr:1" }!
+        XCTAssertEqual(one.tasks.map(\.id), [fix.id]); XCTAssertTrue(one.working); XCTAssertTrue(one.mine)
+        XCTAssertEqual(m.lanes[.building]!.map(\.title), ["Agents on it", "Drafts"])
+        XCTAssertEqual(m.lanes[.building]![0].items.map(\.id), ["task:\(solo.id)"])
+        XCTAssertEqual(m.count(.ready), 1)
+        // What waits for you comes first: the agent's question, then the review you were asked for.
+        XCTAssertEqual(m.needsYou.map(\.id), ["task:\(solo.id)", "pr:3"])
+        XCTAssertEqual(m.needsYou[0].attention, .question(task: solo.id, text: "100 or 500?")); XCTAssertEqual(m.needsYou[1].attention, .reviewRequested)
+    }
+    func test_mineHidesOtherPeoplesWorkButNotWhatWaitsForYou() {
+        let prs = [pr(1, "me", review: .changesRequested), pr(2, "bob"), pr(3, "bob", draft: true), pr(5, "me", checks: .failing), pr(6, "me", mergeable: .conflicting)]
+        let mine = WorkBoard.build(prs: prs, tasks: [], me: "me", scope: .mine, risk: [:])
+        XCTAssertEqual(mine.mineCount, 3); XCTAssertEqual(mine.teamCount, 5)
+        XCTAssertEqual(Set(mine.lanes.values.flatMap { $0 }.flatMap(\.items).map(\.id)), ["pr:1", "pr:5", "pr:6"])
+        XCTAssertEqual(mine.needsYou.map { $0.attention!.label }, ["Changes requested", "Checks failing", "Conflicts"])
+        XCTAssertEqual(mine.lanes[.review]!.map(\.title), ["Changes requested"]); XCTAssertEqual(mine.lanes[.checks]!.map(\.title), ["Failing or conflicting"])
+        // Without knowing who you are, nothing is "yours", and nobody else's red build is your problem.
+        let anon = WorkBoard.build(prs: prs, tasks: [], me: nil, scope: .team, risk: [:])
+        XCTAssertTrue(anon.needsYou.isEmpty); XCTAssertEqual(anon.mineCount, 0)
+    }
+    func test_longListsFoldAndFinishedTasksAgeOut() {
+        let drafts = (1...12).map { pr($0, "bob", draft: true) }
+        let m = WorkBoard.build(prs: drafts, tasks: [], me: "me", scope: .team, risk: [5: .high])
+        XCTAssertTrue(m.lanes[.building]![0].folded); XCTAssertEqual(m.lanes[.building]![0].items.first?.id, "pr:5")       // riskiest first
+        var done = FactoryTask(title: "Wiki", job: "wiki", brief: .init(what: "x")); var all = [done]
+        TaskBoard.claim(done.id, run: "r", in: &all); TaskBoard.complete(done.id, result: "ok", in: &all, at: Date(timeIntervalSince1970: 1000)); done = all[0]
+        XCTAssertEqual(WorkBoard.build(prs: [], tasks: all, me: "me", scope: .mine, risk: [:], now: Date(timeIntervalSince1970: 2000)).lanes[.building]?.first?.title, "Finished today")
+        XCTAssertEqual(WorkBoard.build(prs: [], tasks: all, me: "me", scope: .mine, risk: [:], now: Date(timeIntervalSince1970: 200_000)).teamCount, 0)
+    }
+}
+
+final class WikiDeepTests: XCTestCase {
+    func test_structureIsReadGroundedAndGapFilled() throws {
+        let json = #"""
+        {"title":"Demo","description":"A router.","sections":[{"title":"Architecture","pages":["p1"]}],
+         "pages":[{"id":"p1","title":"Overview","description":"What it is.","importance":"HIGH","relevant_files":["rs/router/src/main.rs","src/lib.rs","ghost.rs","./README.md"],"related_pages":["p2"]},
+                  {"id":"p2","title":"Order flow","description":"A request end to end.","section":"Core","files":["rs/router/src/main.rs"]},
+                  {"id":"p1","title":"Duplicate id"},{"title":""}]}
+        """#
+        var s = try WikiStructure.parse("```json\n" + json + "\n```")
+        XCTAssertEqual(s.pages.map(\.title), ["Overview", "Order flow"]); XCTAssertEqual(s.sections, ["Architecture", "Core"])
+        XCTAssertEqual(s.pages[0].section, "Architecture"); XCTAssertEqual(s.pages[0].importance, "high"); XCTAssertEqual(s.pages[1].importance, "medium")
+        let files = ["rs/router/src/main.rs", "rs/book/src/lib.rs", "rs/book/src/book.rs", "rs/book/src/x.rs", "README.md", "rs/tiny/a.rs", "rs/tiny/b.rs"]
+        XCTAssertEqual(s.ground(in: files), 1)                                                        // ghost.rs doesn't exist
+        XCTAssertEqual(s.pages[0].files, ["rs/router/src/main.rs", "rs/book/src/lib.rs", "README.md"])   // "src/lib.rs" resolved to the one file it can mean
+        var inv = RepoInventory(); inv.allFiles = files
+        inv.modules = [.init(name: "router", path: "rs/router", kind: "Rust crate", files: ["rs/router/src/main.rs"], lines: 900, deps: [], entry: [], tests: [], areas: []),
+                       .init(name: "ledger", path: "rs/ledger", kind: "Rust crate", files: ["rs/ledger/a.rs", "rs/ledger/b.rs"], lines: 800, deps: [], entry: ["rs/ledger/a.rs"], tests: [], areas: []),
+                       .init(name: "tiny", path: "rs/tiny", kind: "Rust crate", files: ["rs/tiny/a.rs", "rs/tiny/b.rs"], lines: 40, deps: [], entry: [], tests: [], areas: [])]
+        XCTAssertEqual(s.fillGaps(inv), ["ledger", "tiny"])                                           // the plan used nothing from these two
+        XCTAssertEqual(s.pages.suffix(2).map(\.title), ["ledger", "Smaller packages"]); XCTAssertEqual(s.sections.last, "More packages")
+        XCTAssertEqual(s.pages[2].files.first, "rs/ledger/a.rs")
+        XCTAssertTrue(s.fillGaps(inv).isEmpty)                                                        // nothing left to fill
+        XCTAssertThrowsError(try WikiStructure.parse("no json")); XCTAssertThrowsError(try WikiStructure.parse(#"{"pages":[]}"#))
+    }
+    func test_citationsAreCheckedAgainstTheRepository() {
+        let md = "```markdown\n<details>\n<summary>Relevant source files</summary>\n- a\n</details>\n\n# Order flow\n\nThe router quotes.\n\nSources: [rs/router/src/main.rs:10-20](), [main.rs:5](), [ghost.rs:1-2](), [rs/router/src/main.rs:900-950]()\n\nNothing real.\n\nSources: [nope.rs]()\n```"
+        let files = ["rs/router/src/main.rs", "rs/book/src/lib.rs"]
+        let r = WikiMarkdown.process(md, files: files, lineCount: { files.contains($0) ? 100 : nil })
+        XCTAssertFalse(r.markdown.contains("<details>")); XCTAssertTrue(r.markdown.hasPrefix("# Order flow"))
+        XCTAssertEqual(r.sources, [.init(path: "rs/router/src/main.rs", start: 10, end: 20), .init(path: "rs/router/src/main.rs", start: 5), .init(path: "rs/router/src/main.rs")])
+        XCTAssertEqual(r.dropped, 3)                                                                  // the missing file twice, and the lines past the end
+        XCTAssertTrue(r.markdown.contains("[rs/router/src/main.rs:10-20](), [rs/router/src/main.rs:5]()")); XCTAssertFalse(r.markdown.contains("ghost")); XCTAssertFalse(r.markdown.contains("nope"))
+        XCTAssertFalse(r.markdown.contains("Sources: \n"))
+        let tidy = WikiMarkdown.process("Sources: [ghost.rs:1](), [rs/book/src/lib.rs:2](), [ghost.rs:3]()", files: files, lineCount: { files.contains($0) ? 100 : nil })
+        XCTAssertEqual(tidy.markdown, "Sources: [rs/book/src/lib.rs:2]()")
+    }
+    func test_markdownPagesRenderWithDiagramsTablesAndCitations() {
+        var p = WikiPage(group: "Architecture", title: "Order flow")
+        p.sections = []; p.about = "A request end to end."; p.sourceBase = "https://github.com/o/r/blob/abc/"
+        p.markdown = "# Order flow\n\nThe **router** calls `match()`. See [Glossary](#glossary).\n\n## Steps\n\n```mermaid\nflowchart TD\n  A[\"Buyer <b>\"] --> B[Router]\n```\n\nSources: [rs/router/src/main.rs:10-20](), [rs/book/src/lib.rs]()\n\n| Part | Job |\n| --- | --- |\n| `router` | quotes <script> |\n\n- one\n- two\n\n```rust\nfn main() {}\n```\n\n[bad](javascript:alert(1)) and [site](https://example.com)."
+        p.sources = [.init(path: "rs/router/src/main.rs", start: 10, end: 20), .init(path: "rs/book/src/lib.rs")]
+        p.files = [.init(path: "rs/router/src/main.rs", role: "")]
+        let g = WikiPage(group: "", title: "Glossary", summary: "Words.")
+        let html = WikiSite.html(repo: "demo", pages: [p, g], model: nil)
+        XCTAssertTrue(html.contains("<pre class=\"mermaid\">flowchart TD") && html.contains("mermaid.min.js"))
+        XCTAssertTrue(html.contains("href=\"https://github.com/o/r/blob/abc/rs/router/src/main.rs#L10-L20\"") && html.contains("class=\"src\""))
+        XCTAssertTrue(html.contains("<th>Part</th>") && html.contains("<td><code>router</code></td>") && html.contains("data-lang=\"rust\""))
+        XCTAssertTrue(html.contains("data-go=\"glossary\">Glossary</a>") && html.contains("<strong>router</strong>") && html.contains("<code>match()</code>"))
+        XCTAssertFalse(html.contains("<script> |") || html.contains("Buyer <b>") || html.contains("href=\"javascript"))   // what an agent wrote is never markup
+        XCTAssertTrue(html.contains("href=\"https://example.com\"") && html.contains("id=\"order-flow-h1\""))
+        XCTAssertEqual(html.components(separatedBy: ">Order flow</h1>").count, 2)                     // the title is shown once
+        // It survives being saved, and pages saved before this still load.
+        XCTAssertEqual(WikiPages.decode(WikiPages.encode([p, g])), [p, g])
+        XCTAssertEqual(p.body, p.markdown)
+        XCTAssertFalse(WikiSite.html(repo: "demo", pages: [g], model: nil).contains("mermaid.min.js"))
+    }
+    func test_promptsAskForStructureThenCitedPages() {
+        var inv = RepoInventory(); inv.allFiles = ["a/b/c.rs", "a/d.rs", "README.md"]
+        let sp = JobPrompts.wikiStructure(repoName: "demo", inv: inv, comprehensive: true).instructions
+        XCTAssertTrue(sp.contains("relevant_files") && sp.contains("a/  (2 files)") && sp.contains("8 to 12 pages") && sp.contains("System Architecture"))
+        XCTAssertTrue(JobPrompts.wikiStructure(repoName: "demo", inv: inv, comprehensive: false).instructions.contains("4 to 6 pages"))
+        let page = WikiStructure.Page(id: "p1", title: "Order flow", about: "End to end.", importance: "high", files: ["a/d.rs"], related: [], section: "")
+        let other = WikiStructure.Page(id: "p2", title: "Glossary", about: "Words.", importance: "low", files: [], related: [], section: "")
+        var st = WikiStructure(); st.pages = [page, other]
+        let pp = JobPrompts.wikiPage(repoName: "demo", page: page, structure: st).instructions
+        XCTAssertTrue(pp.contains("# Order flow") && pp.contains("- a/d.rs") && pp.contains("Sources: [") && pp.contains("flowchart TD") && pp.contains("- Glossary: Words.") && pp.contains("at least 5"))
+    }
+}
+
+final class AgentContextTests: XCTestCase {
+    func test_statusBriefSaysWhatAnAgentWouldOtherwiseMiss() {
+        let pr = PullRequest(number: 3557, title: "fix", head: "loc/x402-price-floor", base: "main", author: "loc", review: .required, checks: .passing, mergeable: .conflicting)
+        var fb = FeedbackSummary(); fb.requested = ["inference-devs"]; fb.unresolved = 2
+        let s = PRStatusBrief.text(pr: pr, failing: [], feedback: fb, clashes: "#3627 (rs/x402.rs)")
+        XCTAssertTrue(s.contains("CONFLICTS with main") && s.contains("all reported checks pass") && s.contains("waiting on inference-devs") && s.contains("2 open comment threads") && s.contains("#3627"))
+        let red = PullRequest(number: 1, title: "t", head: "h", base: "main", author: "a", isDraft: true, checks: .failing)
+        let f = PRStatusBrief.text(pr: red, failing: [FailingCheck(name: "rust-test", url: URL(string: "https://x/1"))], feedback: nil, clashes: "")
+        XCTAssertTrue(f.contains("FAILING: rust-test (https://x/1)") && f.contains("draft") && f.contains("GitHub hasn't said yet"))
+        var c = JobContext(); c.number = 1; c.title = "t"; c.status = f
+        XCTAssertTrue(JobPrompts.header(c).contains("Pull request status") && JobPrompts.header(c).contains("gh pr checks"))
+        c.status = ""; XCTAssertFalse(JobPrompts.header(c).contains("Pull request status"))
+        c.head = "h"
+        XCTAssertTrue(JobPrompts.fixCI(c, runID: "r").instructions.contains("gh run list --branch h") && JobPrompts.fixCI(c, runID: "r").instructions.contains("A conflict is not something to fix here"))
+    }
+    func test_aStreamStopsWhenItsTaskIsCancelled() async {
+        let started = Date()
+        let t = Task { await Shell.stream("sleep", ["30"], cwd: FileManager.default.temporaryDirectory, timeout: 60) { _ in } }
+        try? await Task.sleep(for: .milliseconds(300))
+        t.cancel()
+        let out = await t.value
+        XCTAssertTrue(Date().timeIntervalSince(started) < 10); XCTAssertFalse(out.status == 0); XCTAssertFalse(out.timedOut)
+    }
+}
+
+final class AgentChoiceTests: XCTestCase {
+    let base = ScanProvider(kind: .endpoint, origin: "https://router.example", model: "liquid.auto", apiKey: "", modelPrefix: "cc.anthropic/", capUSD: 0.75, retention: .none)
+
+    func testLiquidKeepsTheEndpointRules() {
+        let p = AgentChoice(source: .liquid, model: "claude-sonnet-4-5").provider(base: base, liquidKey: "sk-l", openCodeKey: "sk-o")
+        XCTAssertEqual(p.environment["ANTHROPIC_BASE_URL"], "https://router.example")
+        XCTAssertEqual(p.environment["ANTHROPIC_AUTH_TOKEN"], "sk-l")
+        XCTAssertEqual(p.modelFlag, "cc.anthropic/claude-sonnet-4-5")
+        XCTAssertTrue(p.environment["ANTHROPIC_CUSTOM_HEADERS"]?.contains("x-architect-retention: none") ?? false)
+        XCTAssertTrue(p.ready)
+    }
+
+    func testClaudeAccountSendsNoKeyAndTheChosenModel() {
+        let p = AgentChoice(source: .claude, model: "opus").provider(base: base, liquidKey: "sk-l", openCodeKey: "sk-o")
+        XCTAssertTrue(p.environment.isEmpty)
+        XCTAssertEqual(p.modelFlag, "opus")
+        XCTAssertTrue(p.ready)
+        // A model the account can't name falls back, as before.
+        XCTAssertEqual(ScanProvider(kind: .claude, model: "liquid.auto").modelFlag, "sonnet")
+    }
+
+    func testOpenCodeUsesItsOwnAddressAndKeyWithoutExchangeHeaders() {
+        let p = AgentChoice(source: .opencode, model: "claude-opus-4-5").provider(base: base, liquidKey: "sk-l", openCodeKey: "sk-o")
+        XCTAssertEqual(p.environment["ANTHROPIC_BASE_URL"], "https://opencode.ai/zen")
+        XCTAssertEqual(p.environment["ANTHROPIC_AUTH_TOKEN"], "sk-o")
+        XCTAssertEqual(p.modelFlag, "claude-opus-4-5")
+        XCTAssertNil(p.environment["ANTHROPIC_CUSTOM_HEADERS"])
+        XCTAssertFalse(AgentChoice(source: .opencode, model: "claude-opus-4-5").provider(base: base, liquidKey: "sk-l", openCodeKey: "").ready)
+        XCTAssertTrue(AgentChoice.openCodeUsable("claude-haiku-4-5"))
+        XCTAssertFalse(AgentChoice.openCodeUsable("gpt-5"))
+    }
+
+    func testARunRemembersItsChoiceAndOldRunsStillLoad() throws {
+        var run = JobRun(kind: .custom, prNumber: 4, title: "Chat")
+        run.agent = AgentChoice(source: .claude, model: "haiku")
+        let data = try JSONEncoder().encode(run)
+        XCTAssertEqual(try JSONDecoder().decode(JobRun.self, from: data).agent, run.agent)
+        var obj = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        obj["agent"] = nil
+        let old = try JSONDecoder().decode(JobRun.self, from: JSONSerialization.data(withJSONObject: obj))
+        XCTAssertNil(old.agent)
+        XCTAssertEqual(AgentChoice.short("cc.anthropic/claude-sonnet-4-5"), "sonnet-4-5")
+    }
+}
+
+final class PRActionTests: XCTestCase {
+    func testEachActionIsOneGhCommand() {
+        XCTAssertEqual(PRAction.approve("").arguments(number: 7), ["pr", "review", "7", "--approve"])
+        XCTAssertNil(PRAction.approve("  ").stdin)
+        XCTAssertEqual(PRAction.approve("lgtm").arguments(number: 7), ["pr", "review", "7", "--approve", "--body-file", "-"])
+        XCTAssertEqual(PRAction.requestChanges("fix x").arguments(number: 7), ["pr", "review", "7", "--request-changes", "--body-file", "-"])
+        XCTAssertEqual(PRAction.requestChanges("fix x").stdin, "fix x")
+        XCTAssertEqual(PRAction.comment("hi").arguments(number: 7), ["pr", "comment", "7", "--body-file", "-"])
+        XCTAssertEqual(PRAction.ready.arguments(number: 7), ["pr", "ready", "7"])
+        XCTAssertEqual(PRAction.draft.arguments(number: 7), ["pr", "ready", "7", "--undo"])
+        XCTAssertEqual(PRAction.close.arguments(number: 7), ["pr", "close", "7"])
+        XCTAssertEqual(PRAction.reopen.arguments(number: 7), ["pr", "reopen", "7"])
+        XCTAssertEqual(PRAction.updateBranch(rebase: true).arguments(number: 7), ["pr", "update-branch", "7", "--rebase"])
+    }
+
+    func testMergeMethodsAndTheQueue() {
+        XCTAssertEqual(PRAction.merge(.squash, auto: false).arguments(number: 7), ["pr", "merge", "7", "--squash"])
+        XCTAssertEqual(PRAction.merge(.rebase, auto: true).arguments(number: 7), ["pr", "merge", "7", "--rebase", "--auto"])
+        // No method: the repository's merge queue decides.
+        XCTAssertEqual(PRAction.merge(nil, auto: false).arguments(number: 7), ["pr", "merge", "7"])
+    }
+
+    func testEmptyTextIsRefusedAndReviewersAreParsed() {
+        XCTAssertFalse(PRAction.requestChanges(" \n").valid)
+        XCTAssertFalse(PRAction.comment("").valid)
+        XCTAssertTrue(PRAction.approve("").valid)
+        XCTAssertFalse(PRAction.requestReview([]).valid)
+        XCTAssertEqual(PRAction.reviewers(from: "ann, @bob  cy"), ["ann", "bob", "cy"])
+        XCTAssertEqual(PRAction.requestReview(["ann", "bob"]).arguments(number: 7), ["pr", "edit", "7", "--add-reviewer", "ann,bob"])
+    }
+}
+
+final class ModelMakerTests: XCTestCase {
+    func testAModelIsMatchedToItsMaker() {
+        XCTAssertEqual(ModelMaker.of("claude-sonnet-4-5"), .claude)
+        XCTAssertEqual(ModelMaker.of("sonnet-5-5"), .claude)
+        XCTAssertEqual(ModelMaker.of("opus"), .claude)
+        XCTAssertEqual(ModelMaker.of("gpt-5.1-codex"), .openai)
+        XCTAssertEqual(ModelMaker.of("o3-mini"), .openai)
+        XCTAssertEqual(ModelMaker.of("openai/o4-mini"), .openai)
+        XCTAssertEqual(ModelMaker.of("gemini-2.5-pro"), .gemini)
+        XCTAssertEqual(ModelMaker.of("meta-llama/llama-3.3-70b"), .meta)
+        XCTAssertEqual(ModelMaker.of("deepseek-v3"), .deepseek)
+        XCTAssertEqual(ModelMaker.of("qwen3-coder"), .qwen)
+        XCTAssertEqual(ModelMaker.of("moonshotai/kimi-k2"), .kimi)
+        XCTAssertEqual(ModelMaker.of("glm-4.6"), .zai)
+        XCTAssertEqual(ModelMaker.of("grok-code-fast-1"), .grok)
+        XCTAssertEqual(ModelMaker.of("liquid.auto"), .liquid)
+    }
+
+    func testTheRoutingPrefixIsNotTheMaker() {
+        XCTAssertEqual(ModelMaker.of("cc.anthropic/gpt-5"), .openai)
+        XCTAssertEqual(ModelMaker.of("cc.anthropic/liquid.auto"), .liquid)
+        XCTAssertEqual(ModelMaker.of("cc.anthropic/sonnet-5-5"), .claude)
+        XCTAssertNil(ModelMaker.of("cc.anthropic/"))
+        XCTAssertNil(ModelMaker.of("some-unknown-model"))
+        XCTAssertNil(ModelMaker.of("oracle"))
+    }
+}
+
+final class ShiftLogTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    func span(_ id: String, _ startAgo: Double, _ minutes: Double) -> RunSpan {
+        let s = now.addingTimeInterval(-startAgo * 3600)
+        return RunSpan(id: id, title: id, kind: .reviewPR, start: s, end: s.addingTimeInterval(minutes * 60))
+    }
+
+    func testRunsThatOverlapGoOnDifferentLanes() {
+        let lanes = ShiftLog.lanes([span("a", 5, 30), span("b", 4.9, 10), span("c", 4, 5)], count: 4)
+        XCTAssertEqual(lanes[0].map(\.id), ["a", "c"])
+        XCTAssertEqual(lanes[1].map(\.id), ["b"])
+        XCTAssertTrue(lanes[2].isEmpty)
+    }
+
+    func testMoreRunsThanLanesShareTheLaneThatFreesFirst() {
+        let lanes = ShiftLog.lanes([span("a", 5, 60), span("b", 5, 10), span("c", 4.95, 5)], count: 2)
+        XCTAssertEqual(lanes[0].map(\.id), ["a"])
+        XCTAssertEqual(lanes[1].map(\.id), ["b", "c"])
+        XCTAssertEqual(ShiftLog.lanes([span("a", 1, 1)], count: 0).count, 1)
+    }
+
+    func testSpansComeFromRunsInTheWindow() {
+        var old = JobRun(kind: .reviewPR, prNumber: 1, title: "old"); old.startedAt = now.addingTimeInterval(-30 * 3600); old.finishedAt = now.addingTimeInterval(-29 * 3600); old.status = .done
+        var done = JobRun(kind: .fixCI, prNumber: 2, title: "done"); done.startedAt = now.addingTimeInterval(-7200); done.finishedAt = now.addingTimeInterval(-6600); done.status = .failed
+        var live = JobRun(kind: .reviewPR, prNumber: 3, title: "live"); live.startedAt = now.addingTimeInterval(-300); live.status = .running
+        live.posts = [JobRun.Post(kind: "review", url: nil)]
+        var queued = JobRun(kind: .reviewPR, prNumber: 4, title: "queued"); queued.startedAt = now.addingTimeInterval(-60); queued.status = .queued
+        let spans = ShiftLog.spans([old, done, live, queued], now: now)
+        XCTAssertEqual(spans.map(\.title), ["done", "live"])
+        XCTAssertTrue(spans[0].failed)
+        XCTAssertTrue(spans[1].live)
+        XCTAssertTrue(spans[1].posted)
+        XCTAssertEqual(spans[1].end, now)
+    }
+
+    func testPlacementIsAFractionOfTheDay() {
+        let p = ShiftLog.place(span("a", 12, 72), now: now)
+        XCTAssertEqual(p.x, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(p.width, 0.05, accuracy: 0.0001)
+        let edge = ShiftLog.place(span("b", 0.5, 120), now: now)
+        XCTAssertEqual(edge.x + edge.width, 1, accuracy: 0.0001)
+    }
+}
+
+final class NextJobsTests: XCTestCase {
+    func p(_ n: Int, author: String = "tin", draft: Bool = false, review: PullRequest.Review = .none, checks: PullRequest.Checks = .none, reviewers: [String] = [], ago: Double = 0) -> PullRequest {
+        PullRequest(number: n, title: "t\(n)", head: "h\(n)", base: "main", author: author, isDraft: draft, review: review, checks: checks, reviewers: reviewers,
+                    updatedAt: Date(timeIntervalSince1970: 1_800_000_000 - ago))
+    }
+
+    func testRedChecksComeFirstThenFeedbackThenReviewsAskedOfYou() {
+        let prs = [p(1, ago: 50), p(2, checks: .failing, ago: 40), p(3, author: "ann", reviewers: ["Tin"], ago: 30), p(4, ago: 20)]
+        let out = NextJobs.suggest(prs: prs, unresolved: [4: 2], me: "tin", skip: [])
+        XCTAssertEqual(out.map(\.id), ["fixCI:2", "resolveFeedback:4", "reviewPR:3", "reviewPR:1"])
+        XCTAssertEqual(out[1].why, "2 comment threads are open")
+        XCTAssertEqual(out[2].why, "You were asked to review it")
+    }
+
+    func testWhatAlreadyRanIsSkippedAndAPullRequestIsSuggestedOnce() {
+        let prs = [p(2, checks: .failing), p(5, author: "ann", draft: true, reviewers: ["tin"]), p(6, author: "ann")]
+        let out = NextJobs.suggest(prs: prs, unresolved: [2: 1], me: "tin", skip: ["fixCI:2"])
+        XCTAssertEqual(out.map(\.id), ["resolveFeedback:2"])
+        XCTAssertTrue(NextJobs.suggest(prs: prs, unresolved: [:], me: nil, skip: []).isEmpty)
+        XCTAssertEqual(NextJobs.suggest(prs: (1...9).map { p($0, checks: .failing) }, unresolved: [:], me: "tin", skip: [], limit: 3).count, 3)
+    }
+}
+
+final class HarnessTests: XCTestCase {
+    func testOnlyInstalledToolsAreOffered() {
+        let found = Harness.detect(hasCommand: { $0 == "claude" }, hasApp: { $0 == "Cursor" })
+        XCTAssertEqual(found.map(\.id), ["claude", "cursor"])
+        XCTAssertTrue(Harness.detect(hasCommand: { _ in false }, hasApp: { _ in false }).isEmpty)
+    }
+
+    func testTheScriptNeverLetsTheShellReadTheTask() {
+        let s = Harness.named("opencode")!.script(dir: "/tmp/it's here", promptFile: "/tmp/p.txt", doneFile: "/tmp/d")!
+        XCTAssertTrue(s.contains("cd '/tmp/it'\\''s here' || exit 1"))
+        XCTAssertTrue(s.contains("TASK=\"$(cat '/tmp/p.txt')\""))
+        XCTAssertTrue(s.contains("opencode --prompt \"$TASK\""))
+        XCTAssertTrue(s.contains("echo $? > '/tmp/d'"))
+        XCTAssertTrue(Harness.named("claude")!.script(dir: "/a", promptFile: "/p", doneFile: "/d")!.contains("\nclaude \"$TASK\"\n"))
+        XCTAssertNil(Harness.named("cursor")!.script(dir: "/a", promptFile: "/p", doneFile: "/d"))
+    }
+
+    func testThePromptSaysWhereItIsAndWhatNotToDo() {
+        let pr = PRSummary(number: 7, title: "Add a cap", author: "ann", head: "ann/cap", base: "main", additions: 1, deletions: 0, url: nil)
+        let w = HandOff.prompt(task: " Fix the clamp \n", pr: pr, worktree: true)
+        XCTAssertTrue(w.hasPrefix("Fix the clamp\n\n"))
+        XCTAssertTrue(w.contains("pull request #7"))
+        XCTAssertTrue(w.contains("Do not push."))
+        XCTAssertTrue(HandOff.prompt(task: "Why?", pr: nil, worktree: false).contains("do not change files"))
+    }
+
+    func testOnlyNewCommitsAreReportedAndHandedOffWorkTakesNoSlot() throws {
+        XCTAssertEqual(HandOff.news(commits: ["c3", "c2", "c1"], seen: 1), ["c3", "c2"])
+        XCTAssertTrue(HandOff.news(commits: ["c1"], seen: 1).isEmpty)
+        var mine = JobRun(kind: .reviewPR, prNumber: 1, title: "a")
+        var theirs = JobRun(kind: .custom, prNumber: 1, title: "b")
+        theirs.external = ExternalRun(tool: "cursor", dir: "/x", style: .app, doneFile: nil)
+        mine.status = .running; theirs.status = .running
+        XCTAssertEqual(RunLedger.running([mine, theirs]).map(\.title), ["a"])
+        let back = try JSONDecoder().decode(JobRun.self, from: JSONEncoder().encode(theirs))
+        XCTAssertEqual(back.external, theirs.external)
+    }
+}
+
+final class MarkdownBlocksTests: XCTestCase {
+    func kinds(_ s: String) -> [MarkdownBlock.Kind] { MarkdownBlocks.parse(s).map(\.kind) }
+
+    func testHeadingsGoSixDeepAndAHashWithoutASpaceIsText() {
+        let b = MarkdownBlocks.parse("# A\n#### architecture\n###### deep ##\n#3557 floor\n####### seven")
+        XCTAssertEqual(b.map(\.kind), [.heading(1), .heading(4), .heading(6), .para])
+        XCTAssertEqual(b[1].text, "architecture")
+        XCTAssertEqual(b[2].text, "deep")
+        XCTAssertEqual(b[3].text, "#3557 floor ####### seven")
+    }
+
+    func testAMermaidFenceIsADiagramAndOtherFencesAreCode() {
+        let b = MarkdownBlocks.parse("```mermaid\nflowchart LR\n  A --> B\n```\n```rust\nfn a() {}\n```\n~~~\nplain\n~~~")
+        XCTAssertEqual(b.map(\.kind), [.mermaid, .code(language: "rust"), .code(language: "")])
+        XCTAssertEqual(b[0].text, "flowchart LR\n  A --> B")
+        XCTAssertEqual(MarkdownBlocks.parse("```mermaid\ngraph TD").map(\.kind), [.mermaid])
+    }
+
+    func testListsNestNumberAndTick() {
+        let b = MarkdownBlocks.parse("- one\n  - two\n    continued\n1. first\n2) second\n- [ ] todo\n- [x] done")
+        XCTAssertEqual(b.map(\.kind), [.bullet(level: 0), .bullet(level: 1), .numbered(level: 0, number: "1"), .numbered(level: 0, number: "2"), .task(level: 0, done: false), .task(level: 0, done: true)])
+        XCTAssertEqual(b[1].text, "two continued")
+    }
+
+    func testTablesQuotesRulesAndComments() {
+        let b = MarkdownBlocks.parse("<!-- fill this in\nplease -->\n| a | b |\n|---|:-:|\n| 1 | 2 |\n\n> quoted\n> more\n\n---\nline one\nline two")
+        XCTAssertEqual(b.map(\.kind), [.table(header: ["a", "b"], rows: [["1", "2"]]), .quote, .rule, .para])
+        XCTAssertEqual(b[1].text, "quoted more")
+        XCTAssertEqual(b[3].text, "line one line two")
+        XCTAssertEqual(kinds("| not a table |"), [.para])
+    }
+}
+
+final class TrailTests: XCTestCase {
+    func testOpeningOneThingFromAnotherGrowsThePath() {
+        var t = Trail("pipeline")
+        t.visit("pr1"); t.visit("run1"); t.visit("run1")
+        XCTAssertEqual(t.steps, ["pipeline", "pr1", "run1"])
+        XCTAssertEqual(t.current, "run1")
+        XCTAssertTrue(t.canGoBack)
+        XCTAssertFalse(t.canGoForward)
+    }
+
+    func testGoingBackKeepsWhatWasAheadUntilYouBranch() {
+        var t = Trail("pipeline")
+        t.visit("pr1"); t.visit("run1")
+        t.visit("pr1")
+        XCTAssertEqual(t.steps, ["pipeline", "pr1", "run1"])
+        XCTAssertEqual(t.index, 1)
+        XCTAssertEqual(t.neighbour(1), "run1")
+        t.visit("pr2")
+        XCTAssertEqual(t.steps, ["pipeline", "pr1", "pr2"])
+        XCTAssertEqual(t.current, "pr2")
+    }
+
+    func testASidebarPageStartsOverUnlessItIsTheStart() {
+        var t = Trail("pipeline")
+        t.visit("pr1")
+        t.restart(at: "pipeline")
+        XCTAssertEqual(t.steps, ["pipeline", "pr1"])
+        XCTAssertEqual(t.index, 0)
+        t.restart(at: "runs")
+        XCTAssertEqual(t.steps, ["runs"])
+        var empty = Trail<String>()
+        empty.visit("a")
+        XCTAssertEqual(empty.steps, ["a"])
+    }
+
+    func testClosingAPageStepsBackAlongThePath() {
+        var t = Trail("pipeline")
+        t.visit("pr1"); t.visit("run1")
+        XCTAssertEqual(t.remove("run1"), "pr1")
+        XCTAssertEqual(t.steps, ["pipeline", "pr1"])
+        t.visit("run2"); t.visit("pr1")
+        XCTAssertNil(t.remove("run2"))
+        XCTAssertEqual(t.current, "pr1")
+        XCTAssertNil(t.remove("nothing"))
+        XCTAssertEqual(t.remove("pr1"), "pipeline")
+    }
+
+    func testALongPathShowsItsStartAndWhereYouAre() {
+        var t = Trail(0)
+        for i in 1...9 { t.visit(i) }
+        XCTAssertEqual(t.shown(limit: 6), [0, nil, 5, 6, 7, 8, 9])
+        t.visit(4)
+        XCTAssertEqual(t.shown(limit: 6), [0, nil, 2, 3, 4, 5, 6, nil])
+        t.visit(0)
+        XCTAssertEqual(t.shown(limit: 6), [0, 1, 2, 3, 4, 5, nil])
+        XCTAssertEqual(Trail(1).shown(), [0])
+    }
+}
+
+final class StreamingTests: XCTestCase {
+    func testWordsArriveInPiecesAndThinkingIsItsOwnStep() {
+        let text = #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}}"#
+        let think = #"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"hmm"}}}"#
+        let other = #"{"type":"stream_event","event":{"type":"message_start"}}"#
+        XCTAssertEqual(JobStream.events(fromLine: text, lane: nil).map { "\($0.kind.rawValue):\($0.title):\($0.text)" }, ["partial:text:Hel"])
+        XCTAssertEqual(JobStream.events(fromLine: think, lane: nil).map { "\($0.kind.rawValue):\($0.title):\($0.text)" }, ["partial:thinking:hmm"])
+        XCTAssertTrue(JobStream.events(fromLine: other, lane: nil).isEmpty)
+        let whole = #"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Check the clamp first."},{"type":"text","text":"Done."}]}}"#
+        XCTAssertEqual(JobStream.events(fromLine: whole, lane: nil).map(\.kind), [.thought, .said])
+    }
+
+    func testALiveReplyGrowsThenSettlesIntoSteps() {
+        var live = LiveReply()
+        live.take(JobEvent(kind: .partial, lane: nil, title: "thinking", text: "Let me "))
+        live.take(JobEvent(kind: .partial, lane: nil, title: "thinking", text: "look."))
+        XCTAssertEqual(live.thinking, "Let me look.")
+        XCTAssertEqual(live.status, "Thinking…")
+        live.take(JobEvent(kind: .thought, lane: nil, title: "Thinking", text: "Let me look."))
+        XCTAssertEqual(live.thinking, "")
+        live.take(JobEvent(kind: .tool, lane: nil, title: "Read", text: "a.rs"))
+        XCTAssertEqual(live.status, "Read a.rs")
+        live.take(JobEvent(kind: .partial, lane: nil, title: "text", text: "The cap"))
+        XCTAssertEqual(live.status, "Writing…")
+        live.take(JobEvent(kind: .said, lane: nil, title: "Agent", text: "The cap is clamped late."))
+        XCTAssertEqual(live.text, "")
+        XCTAssertEqual(live.steps.map(\.kind), [.thought, .tool, .said])
+        XCTAssertEqual(live.kept(final: "The cap is clamped late.").map(\.kind), [.thought, .tool])
+        var lean = LiveReply()
+        lean.take(JobEvent(kind: .said, lane: nil, title: "Agent", text: "x"), keepSteps: false)
+        XCTAssertTrue(lean.steps.isEmpty)
+    }
+
+    func testDataIsNamedNotPrinted() {
+        XCTAssertEqual(JobStream.readable("{\"headline\":\"The store can open a workspace.\",\"problem\":\"Before"), "Wrote the result as data. The store can open a workspace.")
+        XCTAssertEqual(JobStream.readable("{\"a\":1"), "Wrote the result as data.")
+        XCTAssertEqual(JobStream.readable("Plain words {not data}"), "Plain words {not data}")
+        let m = ChatMessage(role: .assistant, text: "hi", steps: [JobEvent(kind: .tool, lane: nil, title: "Read", text: "a")])
+        XCTAssertEqual(try? JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(m)).steps?.count, 1)
+        XCTAssertNil(try? JSONDecoder().decode(ChatMessage.self, from: Data(#"{"id":"1","role":"user","text":"q","at":0,"isError":false}"#.utf8)).steps)
     }
 }

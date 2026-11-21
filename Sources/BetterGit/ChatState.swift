@@ -24,19 +24,22 @@ extension AppState {
     }
 
     /// Sends a question. The reply arrives when the agent finishes; until then `chatBusy[key]` says what it is doing.
-    func sendChat(_ key: String, subject: ChatPrompts.Subject, pr: PullRequest?, question: String) {
+    func sendChat(_ key: String, subject: ChatPrompts.Subject, pr: PullRequest?, question: String, agent: AgentChoice? = nil) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, chatBusy[key] == nil, let repo else { return }
-        guard scanProvider.ready else { toast(.warning, "Add an API key first", "Agents need one in Settings."); return }
+        let provider = provider(for: chatAgents[key] ?? agent)
+        guard provider.ready else { toast(.warning, "Add an API key first", "This model's account needs one in Settings."); return }
         if spentToday >= factory.dailyUSD { toast(.warning, "Today's budget is spent", "Raise daily_usd in .factory/budgets.yml to keep chatting."); return }
         loadChats()
         var t = thread(key)
         let history = t.messages
-        t.messages.append(ChatMessage(role: .user, text: q))
-        chats[key] = t; chatBusy[key] = "Thinking…"; saveChats()
-        let provider = scanProvider, name = repoDisplayName
+        // A question left unanswered (the app was quit mid-reply) is asked again, not written twice.
+        if !(t.messages.last?.role == .user && t.messages.last?.text == q) { t.messages.append(ChatMessage(role: .user, text: q)) }
+        chats[key] = t; chatBusy[key] = "Thinking…"; chatLive[key] = LiveReply(); saveChats()
+        let name = repoDisplayName
         let budget = max(factoryHasBudgets ? factory.perRunUSD / 2 : agentScanBudget, 0.25)
-        Task {
+        chatTasks[key] = Task {
+            defer { chatTasks[key] = nil }
             var reply: ChatMessage
             do {
                 var ctx = JobContext()
@@ -44,25 +47,47 @@ extension AppState {
                     if let cached = chatContexts[pr.number] { ctx = cached }
                     else { ctx = try await GitHubClient(repoURL: repo.url).jobContext(number: pr.number); chatContexts[pr.number] = ctx }
                     ctx.riskSummary = riskSummary(pr.number); ctx.conflictSummary = conflictSummary(pr.number)
+                    ctx.status = await statusBrief(pr)
                 }
                 ctx.repoName = name
                 let prompt = ChatPrompts.prompt(subject: subject, context: ctx, history: history, question: q)
                 let r = try await JobRunner.run(prompt, kind: .custom, repo: repo.url, provider: provider, budgetUSD: budget) { e in
-                    guard e.kind == .tool else { return }
-                    Task { @MainActor in self.chatBusy[key] = String("\(e.title) \(e.text)".prefix(90)) }
+                    // Everything is passed on as it happens: thinking, each tool call, and the words of the answer as they are written.
+                    Task { @MainActor in
+                        guard self.chatBusy[key] != nil else { return }
+                        var live = self.chatLive[key] ?? LiveReply()
+                        live.take(e); self.chatLive[key] = live; self.chatBusy[key] = live.status
+                    }
                 }
-                reply = ChatMessage(role: .assistant, text: JobOutput.markdown(from: r.text), costUSD: r.cost, model: r.model)
+                let text = JobOutput.markdown(from: r.text)
+                await Task.yield()
+                reply = ChatMessage(role: .assistant, text: text, costUSD: r.cost, model: r.model, steps: chatLive[key]?.kept(final: r.text))
                 agentSpend += r.cost ?? 0
             } catch {
-                let msg = (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
+                let msg = stopped.remove(key) != nil ? "You stopped this reply." : (error as? AgentScanError)?.errorDescription ?? error.localizedDescription
                 reply = ChatMessage(role: .assistant, text: String(msg.split(separator: "\n").first ?? "The agent didn't answer."), isError: true)
             }
             var cur = thread(key); cur.messages.append(reply); chats[key] = cur
-            chatBusy[key] = nil; saveChats()
+            chatBusy[key] = nil; chatLive[key] = nil; saveChats()
         }
     }
 
     func clearChat(_ key: String) { chats[key] = nil; saveChats() }
+
+    /// Stops the reply being written.
+    func stopChat(_ key: String) {
+        guard let t = chatTasks[key] else { return }
+        stopped.insert(key); t.cancel()
+    }
+
+    /// Where a pull request stands right now, for an agent: checks (with the failing ones named), whether it merges, the review, open threads
+    /// and clashes. Uses the newest copy of the pull request the app has, and reads its failing checks if they haven't been read yet.
+    func statusBrief(_ pr: PullRequest) async -> String {
+        let live = pullRequest(pr.number) ?? pr
+        var failing = prDetails[pr.number]?.failing ?? []
+        if live.checks == .failing, failing.isEmpty, let repo, let d = try? await GitHubClient(repoURL: repo.url).detail(number: pr.number) { failing = d.failing }
+        return PRStatusBrief.text(pr: live, failing: failing, feedback: feedbackSummaries[pr.number], clashes: conflictSummary(pr.number))
+    }
 
     /// Replaces a finished job's result with an agent's revised version of it.
     func useAsResult(_ runID: String, text: String) {

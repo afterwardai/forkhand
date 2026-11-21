@@ -1,56 +1,6 @@
 import SwiftUI
 import BetterGitCore
 
-/// The board of tasks: what waits on something, what an agent can take, what one is doing, what is held for you, and what is finished.
-struct TaskBoardView: View {
-    @Environment(AppState.self) private var state
-    var body: some View {
-        let cols = TaskBoard.columns(state.tasks)
-        GeometryReader { g in
-            let row = HStack(alignment: .top, spacing: 12) {
-                ForEach(TaskBoard.Column.allCases) { c in column(c, cols[c] ?? []).frame(minWidth: 240) }
-            }.padding(.horizontal, 24).padding(.bottom, 20)
-            if Snapshot.active { row.frame(width: g.size.width, height: g.size.height, alignment: .top) }
-            else { ScrollView(.horizontal) { row.frame(minWidth: g.size.width, minHeight: g.size.height, maxHeight: g.size.height) } }
-        }
-        .sheet(item: Binding(get: { state.task(state.openTaskID) }, set: { state.openTaskID = $0?.id })) { t in TaskSheet(taskID: t.id) }
-        .onAppear { state.loadJobs() }
-    }
-
-    private func column(_ c: TaskBoard.Column, _ tasks: [FactoryTask]) -> some View {
-        let shown = c == .done ? Array(tasks.prefix(20)) : tasks
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 7) {
-                Image(systemName: icon(c)).font(.scaled(size: 12)).foregroundStyle(c == .needsYou && !tasks.isEmpty ? Theme.warning : Theme.dim)
-                Text(c.title).font(Theme.Font.headline).lineLimit(1).fixedSize().layoutPriority(1)
-                Counter(n: tasks.count)
-                Spacer(minLength: 4)
-                Text(c.hint).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
-            }.padding(.horizontal, 6).frame(height: 28)
-            PageScroll { VStack(alignment: .leading, spacing: 8) {
-                ForEach(shown) { t in TaskCard(task: t) }
-                if tasks.isEmpty { Text(empty(c)).font(Theme.Font.caption).foregroundStyle(Theme.faint).padding(.horizontal, 6).padding(.top, 2).fixedSize(horizontal: false, vertical: true) }
-            } }
-        }
-        .padding(8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.inset).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.lineMuted))
-    }
-
-    private func icon(_ c: TaskBoard.Column) -> String {
-        switch c { case .waiting: "hourglass"; case .ready: "tray"; case .running: "sparkles"; case .needsYou: "hand.raised"; case .done: "checkmark.circle" }
-    }
-    private func empty(_ c: TaskBoard.Column) -> String {
-        switch c {
-        case .waiting: "Tasks that start after another one, or on a timer, wait here."
-        case .ready: "Nothing is queued. Add a task and the next free agent takes it."
-        case .running: "No agent is working."
-        case .needsYou: "No questions or approvals are waiting."
-        case .done: "Nothing has finished yet."
-        }
-    }
-}
-
 struct TaskCard: View {
     @Environment(AppState.self) private var state
     let task: FactoryTask
@@ -62,7 +12,7 @@ struct TaskCard: View {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
                     stateChip
-                    if let n = task.prNumber { Text(Theme.prNumber(n)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }
+                    if let n = task.prNumber { Text(Theme.prNumber(n)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint).opensPR(n) }
                     Spacer(minLength: 4)
                     if task.runIDs.count > 1 { Text("attempt \(task.runIDs.count)").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
                 }
@@ -78,9 +28,7 @@ struct TaskCard: View {
                     Text(verbatim: last.text).font(Theme.Font.caption).foregroundStyle(last.kind == .failed ? Theme.danger : Theme.mutedForeground).lineLimit(2).multilineTextAlignment(.leading)
                 }
             }
-            .padding(11).frame(maxWidth: .infinity, alignment: .leading).background(Theme.panel)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row + 2))
-            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.row + 2).strokeBorder(task.state == .blocked ? Theme.warning.opacity(0.5) : Theme.line))
+            .laneCard(edge: task.state == .blocked ? Theme.warning : task.state == .claimed ? Theme.agent : task.state == .failed ? Theme.danger : Theme.border)
         }
         .buttonStyle(.plain)
         .contextMenu {

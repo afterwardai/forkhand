@@ -96,3 +96,20 @@ struct BoardSetupSheet: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) { Text(label).font(Theme.Font.bodyStrong).frame(width: 84, alignment: .leading); content() }
     }
 }
+
+/// The same thing as one small button, for a page header: whether tasks are shared on a board, and the way to change it.
+struct BoardShareButton: View {
+    @Environment(AppState.self) private var state
+    @State private var setup = false
+    var body: some View {
+        let link = state.board
+        Button { setup = true } label: {
+            Label(link.config.enabled ? "Shared" : "Share", systemImage: link.config.enabled ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
+                .foregroundStyle(link.config.enabled ? (link.lastError == nil ? Theme.success : Theme.warning) : Theme.mutedForeground)
+        }
+        .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .sm))
+        .help(link.config.enabled ? (link.lastError ?? link.identity ?? "Tasks are shared on a Vercel Board.") : "Tasks stay on this Mac. Share them on a Vercel Board so teammates and other agents see them.")
+        .sheet(isPresented: $setup) { BoardSetupSheet() }
+        .task(id: link.config) { if link.config.enabled, link.identity == nil, !Snapshot.active { await state.checkBoard() } }
+    }
+}

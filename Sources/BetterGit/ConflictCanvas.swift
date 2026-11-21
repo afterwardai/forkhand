@@ -227,13 +227,13 @@ struct ConflictInspector: View {
                 stat("\(real.count)", "pairs overlap"); stat("\(real.filter { $0.severity == .high }.count)", "high"); stat("\(real.filter { $0.severity == .medium }.count)", "medium")
             }
             if !hot.isEmpty {
-                Text("MOST ENTANGLED").font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+                Text("Most entangled").font(.scaled(size: 11.5, weight: .medium)).foregroundStyle(Theme.faint)
                 ForEach(Array(hot), id: \.key) { n, count in
                     if let pr = state.pullRequests.first(where: { $0.number == n }) {
                         Button { selected = n } label: {
                             HStack(spacing: 8) {
                                 Text(verbatim: "#\(n)").font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
-                                Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.text).lineLimit(1)
+                                Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.text).lineLimit(1).opensPR(n)
                                 Spacer(minLength: 6)
                                 Text(verbatim: "\(count)").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.faint)
                             }.contentShape(Rectangle())
@@ -277,7 +277,7 @@ struct ConflictInspector: View {
             Text(state.prDetails[pr.number] == nil ? "Its files haven't been read yet." : "No other open PR changes the same files.")
                 .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
         } else {
-            Text("MAY CONFLICT WITH · \(mine.count)").font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.faint).tracking(0.6)
+            Text("May conflict with · \(mine.count)").font(.scaled(size: 11.5, weight: .medium)).foregroundStyle(Theme.faint)
             ForEach(mine) { c in pair(c, me: pr.number) }
         }
     }

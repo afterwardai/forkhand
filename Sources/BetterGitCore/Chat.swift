@@ -9,9 +9,47 @@ public struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     public var costUSD: Double?
     public var model: String?
     public var isError: Bool
+    /// What the agent thought and did on the way to this reply.
+    public var steps: [JobEvent]?
 
-    public init(role: Role, text: String, at: Date = .now, costUSD: Double? = nil, model: String? = nil, isError: Bool = false) {
-        id = UUID().uuidString; self.role = role; self.text = text; self.at = at; self.costUSD = costUSD; self.model = model; self.isError = isError
+    public init(role: Role, text: String, at: Date = .now, costUSD: Double? = nil, model: String? = nil, isError: Bool = false, steps: [JobEvent]? = nil) {
+        id = UUID().uuidString; self.role = role; self.text = text; self.at = at; self.costUSD = costUSD; self.model = model; self.isError = isError; self.steps = steps
+    }
+}
+
+/// A reply while it is being written: the steps so far, and the words of the step in progress.
+public struct LiveReply: Sendable, Hashable {
+    public var steps: [JobEvent] = []
+    public var text = ""            // the answer being written
+    public var thinking = ""        // the reasoning being written
+    public static let maxSteps = 80
+    public init() {}
+
+    /// Takes one event from the stream. A piece of text grows what is being written; the whole message, when it arrives, replaces it as a step.
+    public mutating func take(_ e: JobEvent, keepSteps: Bool = true) {
+        switch e.kind {
+        case .partial:
+            if e.title == "thinking" { thinking += e.text } else { text += e.text }
+        case .said: text = ""; if keepSteps { add(e) }
+        case .thought: thinking = ""; if keepSteps { add(e) }
+        case .tool, .toolResult, .started: text = ""; thinking = ""; if keepSteps, e.kind != .started { add(e) }
+        }
+    }
+    private mutating func add(_ e: JobEvent) { if steps.count < Self.maxSteps { steps.append(e) } }
+
+    /// One line for what is happening now.
+    public var status: String {
+        if !text.isEmpty { return "Writing…" }
+        if !thinking.isEmpty { return "Thinking…" }
+        if let last = steps.last(where: { $0.kind == .tool }), steps.last?.kind != .said { return String("\(last.title) \(last.text)".prefix(90)) }
+        return "Thinking…"
+    }
+
+    /// The steps worth keeping with the finished reply: not the final words themselves, which are the reply.
+    public func kept(final: String) -> [JobEvent] {
+        var out = steps
+        if let last = out.last, last.kind == .said, final.hasPrefix(String(last.text.prefix(200))) { out.removeLast() }
+        return out
     }
 }
 

@@ -162,7 +162,7 @@ struct CodeReviewOverlay: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     PRIcon(color: pr.isDraft ? Theme.mutedForeground : Theme.success, size: 15)
-                    Text(verbatim: pr.title).font(Theme.Font.headline).lineLimit(1)
+                    Text(verbatim: pr.title).font(Theme.Font.headline).lineLimit(1).opensPR(pr.number, before: { state.fullReview = nil })
                     Text(verbatim: Theme.prNumber(pr.number)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
                     Text(verbatim: "+\(pr.additions)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.success)
                     Text(verbatim: "−\(pr.deletions)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.danger)

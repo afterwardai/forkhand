@@ -187,6 +187,7 @@ struct SettingsView: View {
             Button { state.scanModel = m.id } label: {
                 HStack(spacing: 10) {
                     Image(systemName: on ? "largecircle.fill.circle" : "circle").font(.scaled(size: 13)).foregroundStyle(on ? Theme.accent : Theme.faint)
+                    ModelIcon(model: m.id, size: 18)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: m.title).font(.scaled(size: 13, weight: on ? .semibold : .regular)).foregroundStyle(Theme.text).lineLimit(1)
                         if let sub = Self.subtitle(m) { Text(verbatim: sub).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint).lineLimit(1) }

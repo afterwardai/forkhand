@@ -112,6 +112,7 @@ struct TopBar: View {
                            enabled: state.repo != nil) { dismiss in BranchPicker(dismiss: dismiss) }
 
             Spacer(minLength: 8)
+            ViewsButton()
             if state.loading || state.prLoading { ProgressView().controlSize(.small).padding(.horizontal, 10) }
             FetchButton()
             PullPreviewButton()

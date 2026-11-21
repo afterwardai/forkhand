@@ -7,6 +7,10 @@ import BetterGitCore
 @MainActor
 enum Snapshot {
     nonisolated(unsafe) static var active = false
+    /// For snapshots of a pull request page: the tab to open on, and whether its Agent runs tab shows the new-chat page.
+    static var prTab: PRTab?
+    static var composing = false
+    static var runTab: JobResultView.Tab?
     nonisolated(unsafe) static var owner: String?
     nonisolated(unsafe) static var file: String?
     nonisolated(unsafe) static var view = ""
@@ -26,14 +30,15 @@ enum Snapshot {
             case "shell-owners": state.section = .owners; state.injectSamplePRs()
             case "shell-stacks": state.section = .owners; state.injectSamplePRs()
             case "shell-changes": state.section = .changes
-            case "shell-tasks", "shell-tasks-thread":
-                state.section = .pipeline; state.injectSamplePRs(); UserDefaults.standard.set("tasks", forKey: "pipelineMode"); injectTasks(state)
+            case "shell-tasks", "shell-tasks-thread", "shell-tasks-team":
+                state.section = .pipeline; state.injectSamplePRs(); state.githubUser = "ann"; injectTasks(state)
+                UserDefaults.standard.set(view == "shell-tasks" ? "mine" : "team", forKey: "pipelineScope")
                 if view == "shell-tasks-thread" { state.openTaskID = state.heldTasks.first?.id }
             case "shell-review", "shell-review-full", "shell-review-tree":
                 UserDefaults.standard.set(view == "shell-review-tree", forKey: "reviewFilesAsTree")
                 state.section = .pipeline; state.injectSamplePRs(); injectReview(state)
                 if view == "shell-review-full" || view == "shell-review-tree" { state.fullReview = FullReview(pr: 101, path: nil) } else { state.openPR(101) }
-            case "shell-drawer": state.section = .pipeline; state.injectSamplePRs(); injectFeedback(state); var rr = JobRun(kind: .visualizePR, prNumber: 101, title: "Visualize PR · #101"); rr.status = .done; rr.costUSD = 0.12; rr.model = "cc.anthropic/sonnet-5-5"; rr.finishedAt = .now; rr.output = "<html><body>x</body></html>"; rr.posts = [.init(kind: "preview", url: nil)]
+            case "shell-drawer", "shell-run", "shell-runs", "shell-newchat", "shell-session", "shell-full", "shell-pr": state.section = .pipeline; state.injectSamplePRs(); injectFeedback(state); var rr = JobRun(kind: .visualizePR, prNumber: 101, title: "Visualize PR · #101"); rr.status = .done; rr.costUSD = 0.12; rr.model = "cc.anthropic/sonnet-5-5"; rr.finishedAt = .now; rr.output = "<html><body>x</body></html>"; rr.posts = [.init(kind: "preview", url: nil)]
             rr.pr = PRSummary(number: 101, title: "refactor(router): read tenant visibility through a trait of buyer facts", author: "tin-chung-architect", head: "tin/tenant-book-facts", base: "main", additions: 167, deletions: 30, url: nil)
             rr.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "a.rs")]
             var wr = JobRun(kind: .resolveFeedback, prNumber: 101, title: "Resolve feedback · #101"); wr.status = .done; wr.costUSD = 0.34; wr.model = "cc.anthropic/sonnet-5-5"; wr.finishedAt = .now
@@ -53,6 +58,41 @@ enum Snapshot {
             state.chatBusy["pr:101"] = "Grep \"insert_into\" in rs/"
             state.chats["run:\(rr.id)"] = ChatThread(key: "run:\(rr.id)", messages: [ChatMessage(role: .user, text: "Make it shorter"), ChatMessage(role: .assistant, text: "Visibility rules now read through a `BuyerFacts` trait, so tests can use plain data.", costUSD: 0.03)])
             state.openPR(101); state.openRun(rr.id, from: state.drawers[0].id); state.openPR(102); state.customJobs = [JobTemplates.starters[0], JobTemplates.starters[4]]
+            if view == "shell-runs" || view == "shell-newchat" || view == "shell-session" {
+                state.harnesses = Harness.detect(hasCommand: { ["claude", "codex", "opencode"].contains($0) }, hasApp: { ["Cursor", "Conductor"].contains($0) })
+                var cr = JobRun(kind: .custom, prNumber: 101, title: "Why does the cap clamp differ from main?"); cr.status = .running; cr.task = "Why does the cap clamp differ from main?"
+                cr.custom = CustomJobInfo(AppState.chatTemplate(message: cr.task!, onPR: true, worktree: true)); cr.agent = AgentChoice(source: .claude, model: "opus"); cr.pr = rr.pr
+                cr.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "rs/ledger/src/schema.rs")]
+                var xr = JobRun(kind: .custom, prNumber: 101, title: "Tighten the cap clamp and add a test"); xr.status = .running; xr.task = xr.title; xr.pr = rr.pr
+                xr.custom = CustomJobInfo(JobTemplate(id: AppState.handOffTemplateID, name: "Cursor", icon: "arrow.up.forward.app", instructions: xr.title, canEdit: true))
+                xr.external = ExternalRun(tool: "cursor", dir: "/Users/me/.factory/worktrees/cursor-1a2b3c", style: .app, doneFile: nil, seen: 1)
+                xr.branch = "factory/cursor-1a2b3c"; xr.worktree = xr.external?.dir; xr.base = "abc12345"; xr.pushTo = "tin/tenant-book-facts"
+                xr.events = [JobEvent(kind: .started, lane: nil, title: "Cursor", text: "Opened on the folder. The task is on your clipboard: paste it into Cursor. This page updates when it commits."),
+                             JobEvent(kind: .tool, lane: nil, title: "Commit", text: "e483b93 fix: clamp the cap after the floor")]
+                state.worktreeInfo[xr.id] = wi
+                state.jobRuns = [cr, wr, rr]
+                if view == "shell-session" { state.jobRuns.insert(xr, at: 0); Snapshot.runTab = .session }
+                Snapshot.prTab = .runs; Snapshot.composing = view == "shell-newchat"
+                state.activeView = state.drawers.first { $0.kind == .pr(101) }?.id
+            }
+            if view == "shell-full" { state.fullRun = wr.id; state.fullRunTab = .result; state.activeView = nil }
+            if view == "shell-pr" { state.activeView = state.drawers.first { $0.kind == .pr(102) }?.id }
+            if view == "shell-run" {
+                let k = "run:\(wr.id)"
+                state.chats[k] = ChatThread(key: k, messages: [
+                    ChatMessage(role: .user, text: "Should the clamp move before the floor?", at: .now.addingTimeInterval(-240)),
+                    ChatMessage(role: .assistant, text: "Yes. The floor is applied after the clamp, so a cap below the floor is raised past it.", costUSD: 0.04, model: "cc.anthropic/sonnet-5-5",
+                                steps: [JobEvent(kind: .thought, lane: nil, title: "Thinking", text: "The question is about ordering. I should read where the cap and the floor are applied."),
+                                        JobEvent(kind: .tool, lane: nil, title: "Read", text: "rs/ledger/src/schema.rs"), JobEvent(kind: .tool, lane: nil, title: "Grep", text: "\"price_floor\" in rs/")]),
+                    ChatMessage(role: .user, text: "Was thinking if we should add the flag to the organization that is for agent")])
+                state.chatBusy[k] = "Writing…"
+                var live = LiveReply()
+                live.take(JobEvent(kind: .thought, lane: nil, title: "Thinking", text: "They want a marker on workspaces made by an agent payment."))
+                live.take(JobEvent(kind: .tool, lane: nil, title: "Grep", text: "\"create_organization\" in rs/"))
+                live.take(JobEvent(kind: .partial, lane: nil, title: "text", text: "A flag is reasonable. The workspace is already told apart by having **no member**, but that is"))
+                state.chatLive[k] = live
+            }
+            if view == "shell-run" { state.activeView = state.drawers.first { $0.kind == .run(wr.id) }?.id }
             default: state.section = .history
             }
         }
@@ -429,8 +469,18 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
         if st == .running { r.events = [JobEvent(kind: .tool, lane: nil, title: "Read", text: "rs/router-gateway/src/mcp/mod.rs")] }
         return r
     }
-    state.jobRuns = [run(.reviewPR, 3243, nil, .running, ago: 140), run(.riskScan, 3251, 0.11, .done, ago: 900), run(.visualizePR, 3243, 0.48, .done, ago: 2400),
-                     run(.reviewPR, 3240, 0.62, .done, ago: 5200), run(.riskScan, 3236, 0.09, .failed, ago: 7000)]
+    func past(_ k: JobKind, _ n: Int, _ cost: Double, hours: Double, minutes: Double, failed: Bool = false, posted: Bool = false) -> JobRun {
+        var r = JobRun(kind: k, prNumber: n, title: "\(k.title) · #\(n)")
+        r.status = failed ? .failed : .done; r.costUSD = cost; r.startedAt = .now.addingTimeInterval(-hours * 3600); r.finishedAt = r.startedAt.addingTimeInterval(minutes * 60)
+        r.model = "cc.anthropic/sonnet-5-5"; if failed { r.error = "The checks still fail after the fix." }
+        if posted { r.posts = [.init(kind: "preview", url: nil)] }
+        return r
+    }
+    var live = run(.reviewPR, 3243, nil, .running, ago: 140); live.model = "cc.anthropic/sonnet-5-5"
+    state.jobRuns = [live, past(.riskScan, 3251, 0.11, hours: 0.3, minutes: 3), past(.visualizePR, 3243, 0.48, hours: 0.7, minutes: 5, posted: true),
+                     past(.reviewPR, 3240, 0.62, hours: 0.72, minutes: 8, posted: true), past(.riskScan, 3236, 0.09, hours: 2, minutes: 3),
+                     past(.fixCI, 3236, 0.31, hours: 6, minutes: 14, failed: true), past(.riskScan, 3230, 0.1, hours: 14.1, minutes: 3), past(.riskScan, 3229, 0.1, hours: 14.1, minutes: 4),
+                     past(.reviewPR, 3229, 0.4, hours: 14.0, minutes: 9), past(.visualizePR, 3230, 0.3, hours: 21, minutes: 6, posted: true)]
     return AnyView(MissionControlView().environment(state).frame(maxHeight: .infinity, alignment: .top))
 }
 
