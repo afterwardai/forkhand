@@ -16,6 +16,8 @@ struct RunsOverview<Catalog: View>: View {
     @State private var split = Split.status
     @State private var status = Status.any
     @State private var kind = "all"
+    /// How many rows of the table are built. More are added as you reach the end.
+    @State private var loaded = JobStore.page
     @State private var sort = SortKey.started
     @State private var ascending = false
 
@@ -146,13 +148,15 @@ struct RunsOverview<Catalog: View>: View {
     }
 
     @ViewBuilder private var table: some View {
-        let rows = shown
+        let all = shown
+        // Only a page of rows is built; reaching the end of it builds the next.
+        let rows = Array(all.prefix(loaded))
         if rows.isEmpty {
             Text("No runs match.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(20)
         } else {
             let groups = Dictionary(grouping: rows) { cal.startOfDay(for: $0.startedAt) }
             let order = groups.keys.sorted(by: { ascending ? $0 < $1 : $0 > $1 })
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 if sort == .started {
                     ForEach(order, id: \.self) { day in
                         GroupRow(title: dayTitle(day))
@@ -160,6 +164,11 @@ struct RunsOverview<Catalog: View>: View {
                     }
                 } else {
                     ForEach(rows) { row($0) }
+                }
+                if loaded < all.count {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading more of \(all.count)…").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
+                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+                        .onAppear { loaded = JobStore.more(loaded: loaded, total: all.count) }
                 }
             }
         }

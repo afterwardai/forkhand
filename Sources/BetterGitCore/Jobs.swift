@@ -520,7 +520,25 @@ public struct CustomJobInfo: Codable, Sendable, Hashable {
 
 /// Runs are kept as one JSON file per repository, newest first, so a result can be reopened later and nothing is run twice by accident.
 public enum JobStore {
-    public static let keep = 60
+    /// How many runs are kept. The newest `fullEvents` keep every step for replay; older ones keep their result and their last steps.
+    public static let keep = 300
+    public static let fullEvents = 80
+    public static let oldEvents = 30
+
+    /// What is written to disk: the newest runs, with the step-by-step record of old ones cut down so the file stays small enough to save often.
+    public static func compact(_ runs: [JobRun]) -> [JobRun] {
+        let newest = Array(runs.sorted { $0.startedAt > $1.startedAt }.prefix(keep))
+        return newest.enumerated().map { i, r in
+            guard i >= fullEvents, r.events.count > oldEvents else { return r }
+            var r = r
+            r.events = Array(r.events.prefix(1)) + Array(r.events.suffix(oldEvents - 1))
+            return r
+        }
+    }
+
+    /// A list shown a page at a time: how many rows to show after the reader reaches the end of what is loaded.
+    public static let page = 50
+    public static func more(loaded: Int, total: Int) -> Int { min(max(loaded, 0) + page, max(total, 0)) }
 
     public static func fileURL(forRepoRoot root: String, base: URL? = nil) -> URL {
         let dir = base ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!.appendingPathComponent("BetterGit/jobs", isDirectory: true)
@@ -533,7 +551,8 @@ public enum JobStore {
         // A run that was in flight when the app quit can never finish.
         return ((try? dec.decode([JobRun].self, from: data)) ?? []).map { r in
             var r = r
-            if r.status == .running || r.status == .queued { r.status = .failed; r.error = "The app closed before this finished."; r.finishedAt = r.finishedAt ?? .now }
+            // Work handed to another tool carries on without the app, so it is still running.
+            if (r.status == .running && r.external == nil) || r.status == .queued { r.status = .failed; r.error = "The app closed before this finished."; r.finishedAt = r.finishedAt ?? .now }
             return r
         }
     }
@@ -541,8 +560,7 @@ public enum JobStore {
     public static func save(_ runs: [JobRun], to url: URL) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
-        let trimmed = Array(runs.sorted { $0.startedAt > $1.startedAt }.prefix(keep))
-        if let data = try? enc.encode(trimmed) { try? data.write(to: url, options: .atomic) }
+        if let data = try? enc.encode(compact(runs)) { try? data.write(to: url, options: .atomic) }
     }
 }
 

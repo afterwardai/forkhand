@@ -37,6 +37,8 @@ struct JobsView: View {
     @State private var pickedPR: Int?
     @State private var filter: RunFilter = .all
     @State private var taskText = ""
+    /// How many rows of the list are built. More are added as you reach the end.
+    @State private var loaded = JobStore.page
 
     enum RunFilter: String, CaseIterable, Identifiable {
         case all = "All", running = "Running", needsYou = "Needs you", failed = "Failed"
@@ -86,43 +88,22 @@ struct JobsView: View {
                 Text("No runs match.").font(.scaled(size: 13)).foregroundStyle(Theme.dim).padding(13).frame(maxWidth: .infinity, alignment: .leading)
                 Spacer()
             } else {
-                SnapScroll(spacing: 0) { ForEach(shown) { runRow($0) } }
+                SnapScroll(spacing: 0) {
+                    ForEach(shown.prefix(loaded)) { r in
+                        RunListRow(model: .init(r, pr: state.prSummary(for: r), selected: state.selectedJobID == r.id)).equatable()
+                    }
+                    if loaded < shown.count {
+                        // Reaching this row loads the next page.
+                        HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading more of \(shown.count)…").font(.scaled(size: 12)).foregroundStyle(Theme.faint) }
+                            .frame(maxWidth: .infinity).padding(.vertical, 10)
+                            .onAppear { loaded = JobStore.more(loaded: loaded, total: shown.count) }
+                    }
+                }
+                .onChange(of: filter) { _, _ in loaded = JobStore.page }
             }
         }.background(Theme.panel)
     }
 
-    private func runRow(_ r: JobRun) -> some View {
-        let selected = state.selectedJobID == r.id
-        return Button { state.selectedJobID = r.id } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: r.title).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    if let pr = state.prSummary(for: r) {
-                        Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail).opensPR(pr.number)
-                    }
-                    FlowLayout(spacing: 6) {
-                        switch r.status {
-                        case .running: Chip(text: "Running", tone: .agent, dot: true)
-                        case .done: Chip(text: "Done", tone: .good)
-                        case .failed: Chip(text: "Failed", tone: .bad)
-                        case .queued: Chip(text: "Queued", tone: .neutral)
-                        case .awaitingApproval: Chip(text: "Needs approval", tone: .warn, dot: true)
-                        }
-                        if let p = r.posts.last { PostChip(post: p, pr: r.prNumber) }
-                        Text(verbatim: r.startedAt.formatted(.relative(presentation: .named))).lineLimit(1).fixedSize()
-                        if let c = r.costUSD { Text(verbatim: String(format: "$%.2f", c)).monospacedDigit().lineLimit(1).fixedSize() }
-                    }.font(.scaled(size: 12)).foregroundStyle(Theme.dim)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? Theme.rowSelected : Color.clear)
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-        .contextMenu { Button("Delete run", role: .destructive) { state.deleteRun(r.id) } }
-    }
 
     // MARK: nothing selected: what can be run
 

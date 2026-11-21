@@ -1674,7 +1674,7 @@ final class JobTests: XCTestCase {
         XCTAssertEqual(back[1].output, "<html></html>")
         XCTAssertEqual(back[1].posts.first?.url, "https://x")
         XCTAssertEqual(JobStore.load(from: dir.appendingPathComponent("none.json")).count, 0)
-        let many = (0..<80).map { i -> JobRun in var r = JobRun(kind: .reviewPR, prNumber: i, title: "t"); r.startedAt = Date(timeIntervalSince1970: Double(i)); r.status = .done; return r }
+        let many = (0..<(JobStore.keep + 20)).map { i -> JobRun in var r = JobRun(kind: .reviewPR, prNumber: i, title: "t"); r.startedAt = Date(timeIntervalSince1970: Double(i)); r.status = .done; return r }
         JobStore.save(many, to: url)
         XCTAssertEqual(JobStore.load(from: url).count, JobStore.keep)
     }
@@ -3566,5 +3566,42 @@ final class ResolveConflictsTests: XCTestCase {
         let out = NextJobs.suggest(prs: prs, unresolved: [:], me: "tin", skip: [])
         XCTAssertEqual(out.map(\.id), ["resolveConflicts:2", "fixCI:1"])
         XCTAssertEqual(out[0].why, "It no longer merges into main")
+    }
+}
+
+final class RunHistoryTests: XCTestCase {
+    func run(_ i: Int, events: Int) -> JobRun {
+        var r = JobRun(kind: .reviewPR, prNumber: i, title: "r\(i)")
+        r.startedAt = Date(timeIntervalSince1970: 1_800_000_000 - Double(i) * 60); r.status = .done
+        r.events = (0..<events).map { JobEvent(kind: $0 == 0 ? .started : .tool, lane: nil, title: "t", text: "\($0)") }
+        return r
+    }
+
+    func testOldRunsKeepTheirResultAndTheirLastSteps() {
+        let runs = (0..<(JobStore.keep + 20)).map { run($0, events: 100) }
+        let kept = JobStore.compact(runs.shuffled())
+        XCTAssertEqual(kept.count, JobStore.keep)
+        XCTAssertEqual(kept.first?.title, "r0")                                   // newest first
+        XCTAssertEqual(kept[JobStore.fullEvents - 1].events.count, 100)           // recent runs replay in full
+        let old = kept[JobStore.fullEvents]
+        XCTAssertEqual(old.events.count, JobStore.oldEvents)
+        XCTAssertEqual(old.events.first?.kind, .started)
+        XCTAssertEqual(old.events.last?.text, "99")
+        XCTAssertEqual(JobStore.compact([run(1, events: 3)])[0].events.count, 3)
+    }
+
+    func testAListLoadsAPageAtATimeAndWorkInAnotherToolSurvivesARestart() throws {
+        XCTAssertEqual(JobStore.more(loaded: 50, total: 230), 100)
+        XCTAssertEqual(JobStore.more(loaded: 200, total: 230), 230)
+        XCTAssertEqual(JobStore.more(loaded: 50, total: 20), 20)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("bg-runs-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var mine = run(1, events: 1); mine.status = .running
+        var theirs = run(2, events: 1); theirs.status = .running
+        theirs.external = ExternalRun(tool: "cursor", dir: "/x", style: .app, doneFile: nil)
+        JobStore.save([mine, theirs], to: url)
+        let back = JobStore.load(from: url)
+        XCTAssertEqual(back.first { $0.title == "r1" }?.status, .failed)
+        XCTAssertEqual(back.first { $0.title == "r2" }?.status, .running)
     }
 }

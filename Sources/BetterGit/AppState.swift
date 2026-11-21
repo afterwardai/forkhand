@@ -748,7 +748,13 @@ final class AppState {
     var runningCount: Int { RunLedger.running(jobRuns).count }
     var queuedRuns: [JobRun] { jobRuns.filter { $0.status == .queued }.sorted { $0.startedAt < $1.startedAt } }
 
-    private func saveJobs() { if let url = jobsURL { JobStore.save(jobRuns, to: url) } }
+    /// Runs are written off the main thread, one save after another in order, so a long history never stalls the window.
+    private static let jobSaves = DispatchQueue(label: "co.architect.bettergit.jobs", qos: .utility)
+    private func saveJobs() {
+        guard let url = jobsURL else { return }
+        let runs = jobRuns
+        Self.jobSaves.async { JobStore.save(runs, to: url) }
+    }
     /// Adds a run that this app does not drive itself (work handed to another tool).
     func insertRun(_ r: JobRun) { loadJobs(); jobRuns.insert(r, at: 0); saveJobs() }
 

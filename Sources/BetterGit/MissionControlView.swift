@@ -89,11 +89,14 @@ struct MissionControlView: View {
             ForEach(items.prefix(6)) { item in
                 let tier = item.pr.flatMap { state.prRisks[$0.number]?.tier }
                 let gates = item.pr.map { state.gateHits($0.number) } ?? []
+                // What an agent can fix is started from here, and the row then shows how that run is going. You stay on this page.
+                let fix: JobKind? = item.pr == nil ? nil : item.kind == .ciFailing ? .fixCI : item.kind == .conflicts ? .resolveConflicts : nil
+                let run = fix.flatMap { k in item.pr.flatMap { recentRun(k, pr: $0.number) } }
                 needRow(tag: tag(item, tier), tagColor: color(item.kind), title: item.title,
                         detail: gates.first.map { "\($0.name): \($0.note). " + item.detail } ?? item.detail,
-                        action: (item.kind == .ciFailing || item.kind == .conflicts) && item.pr != nil ? "Fix with agent" : "Open", pr: item.pr?.number) {
-                    if item.kind == .ciFailing, let pr = item.pr { state.runJob(.fixCI, pr: pr); state.section = .jobs }
-                    else if item.kind == .conflicts, let pr = item.pr { state.runJob(.resolveConflicts, pr: pr); state.section = .jobs } else if let pr = item.pr { state.openPR(pr.number) } else { state.section = .inbox }
+                        action: fix != nil ? "Fix with agent" : "Open", pr: item.pr?.number, run: run) {
+                    if let fix, let pr = item.pr { state.runJob(fix, pr: pr) }
+                    else if let pr = item.pr { state.openPR(pr.number) } else { state.section = .inbox }
                 }
             }
             if items.count > 6 {
@@ -112,7 +115,37 @@ struct MissionControlView: View {
         return item.kind == .changesRequested ? "Sent back" : "Review"
     }
 
-    private func needRow(tag: String, tagColor: Color, title: String, detail: String, action: String, pr: Int? = nil, perform: @escaping () -> Void) -> some View {
+    /// The latest run of a job on a pull request, if it is under way or finished in the last day. Older ones don't speak for the row any more.
+    private func recentRun(_ kind: JobKind, pr: Int) -> JobRun? {
+        guard let r = state.latestRun(of: .builtin(kind), pr: pr) else { return nil }
+        return r.status == .running || r.status == .queued || Date().timeIntervalSince(r.finishedAt ?? r.startedAt) < 86_400 ? r : nil
+    }
+
+    /// How the run started from a row is going, in the place where its button was.
+    @ViewBuilder private func runStatus(_ r: JobRun, again: @escaping () -> Void) -> some View {
+        switch r.status {
+        case .running:
+            Button { state.openRun(r.id) } label: {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small).tint(Theme.agent)
+                    Text("Working").foregroundStyle(Theme.agent)
+                    Text(r.startedAt, style: .timer).monospacedDigit().foregroundStyle(Theme.agent)
+                }.font(.scaled(size: 12.5, weight: .medium))
+            }.buttonStyle(.plain).help("An agent is on it. Click to watch.")
+            Button("Stop") { state.stopRun(r.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
+        case .queued:
+            Text("Queued").font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.dim).help("Starts when an agent slot is free")
+            Button("Cancel") { state.cancelQueued(r.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
+        case .done, .awaitingApproval:
+            Label("Done", systemImage: "checkmark").font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.good)
+            Button("View result") { state.openRun(r.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+        case .failed:
+            Label("Failed", systemImage: "xmark").font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.bad).help(r.error ?? "The run failed.")
+            Button("Try again", action: again).buttonStyle(PrimerButtonStyle(variant: .agent, size: .sm))
+        }
+    }
+
+    private func needRow(tag: String, tagColor: Color, title: String, detail: String, action: String, pr: Int? = nil, run: JobRun? = nil, perform: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             HStack(spacing: 7) {
                 Circle().fill(tagColor).frame(width: 7, height: 7)
@@ -123,7 +156,12 @@ struct MissionControlView: View {
                 Text(detail).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
             }
             Spacer(minLength: 8)
-            Button(action, action: perform).buttonStyle(PrimerButtonStyle(variant: action == "Fix with agent" ? .agent : .outline, size: .sm)).lineLimit(1).fixedSize()
+            if let run { HStack(spacing: 8) { runStatus(run, again: perform) }.lineLimit(1).fixedSize() }
+            else {
+                Button(action, action: perform).buttonStyle(PrimerButtonStyle(variant: action == "Fix with agent" ? .agent : .outline, size: .sm)).lineLimit(1).fixedSize()
+                    .disabled(action == "Fix with agent" && !state.scanProvider.ready)
+                    .help(action == "Fix with agent" ? (state.scanProvider.ready ? "Starts an agent on it. You stay on this page." : "Add an API key in Settings first") : "")
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
