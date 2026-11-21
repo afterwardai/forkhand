@@ -30,7 +30,7 @@ private struct SheetFrame<Content: View>: View {
 private struct Warning: View {
     let text: String
     var body: some View {
-        Label { Text(verbatim: text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+        Label { Text(verbatim: text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true) }
             .font(.scaled(size: 12.5)).foregroundStyle(Theme.warn).labelStyle(.titleAndIcon)
     }
 }

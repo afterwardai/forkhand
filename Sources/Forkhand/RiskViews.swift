@@ -12,9 +12,9 @@ struct RiskLabel: View {
     var body: some View {
         if let r = risk {
             HStack(spacing: 5) {
-                Circle().fill(r.tier.color).frame(width: 6, height: 6)
+                Circle().fill(r.tier.color).frame(width: 6, height: 6).accessibilityHidden(true)
                 Text(r.tier.title).foregroundStyle(r.tier == .low ? Theme.dim : Theme.text)
-                if r.agent != nil { Image(systemName: "sparkle").font(.scaled(size: 8)).foregroundStyle(Theme.faint) }
+                if r.agent != nil { Image(systemName: "sparkle").font(.scaled(size: 8)).foregroundStyle(Theme.faint).accessibilityLabel("Read by an agent") }
                 else if !r.unknown.isEmpty { Text("?").foregroundStyle(Theme.faint) }
             }
             .font(.scaled(size: 12)).fixedSize()
@@ -48,7 +48,7 @@ struct RiskCard: View {
         let running = state.agentScanning.contains(number)
         if let r = risk {
             Box(title: "Risk", trailing: AnyView(HStack(spacing: 6) {
-                Circle().fill(r.tier.color).frame(width: 7, height: 7)
+                Circle().fill(r.tier.color).frame(width: 7, height: 7).accessibilityHidden(true)
                 Text(r.tier.title).font(.scaled(size: 12.5, weight: .semibold))
             })) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -93,7 +93,7 @@ struct RiskCard: View {
         if let a = r.agent {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    Image(systemName: "sparkle").font(.scaled(size: 11)).foregroundStyle(Theme.dim)
+                    Image(systemName: "sparkle").font(.scaled(size: 11)).foregroundStyle(Theme.dim).accessibilityHidden(true)
                     Text("Read by an agent").font(.scaled(size: 12.5, weight: .semibold))
                     Spacer(minLength: 8)
                     if let at = a.postedAt {
@@ -172,7 +172,7 @@ struct RiskCard: View {
 
     private func row(icon: String, color: Color, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon).foregroundStyle(color).font(.scaled(size: 12)).frame(width: 16)
+            Image(systemName: icon).foregroundStyle(color).font(.scaled(size: 12)).frame(width: 16).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.scaled(size: 12.5, weight: .semibold))
                 Text(verbatim: detail).font(.scaled(size: 12)).foregroundStyle(Theme.dim)

@@ -93,7 +93,7 @@ struct AgentPicker: View {
         } label: {
             HStack(spacing: 5) {
                 // A menu label draws an image at its own size, so the mark used here is one already scaled.
-                if let maker = ModelMaker.of(selection.model), let img = ModelIcon.menuImage(maker) { Image(nsImage: img) } else { Image(systemName: "cpu").font(.scaled(size: 10)) }
+                if let maker = ModelMaker.of(selection.model), let img = ModelIcon.menuImage(maker) { Image(nsImage: img) } else { Image(systemName: "cpu").font(.scaled(size: 10)).accessibilityHidden(true) }
                 Text(verbatim: selection.short).font(Theme.Font.mono).lineLimit(1)
             }
         }

@@ -12,7 +12,7 @@ struct PullPreviewButton: View {
             HStack(spacing: 4) {
                 Group {
                     if state.pulling { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "arrow.down").font(.scaled(size: 14, weight: .medium)) }
+                    else { Image(systemName: "arrow.down").font(.scaled(size: 14, weight: .medium)).accessibilityHidden(true) }
                 }.frame(width: 16, height: 16)
                 if state.behind > 0 && !state.pulling { Counter(n: state.behind) }
             }
@@ -20,7 +20,7 @@ struct PullPreviewButton: View {
         }
         .buttonStyle(ChromeButtonStyle(active: open))
         .disabled(state.repo == nil || state.pulling)
-        .help(state.pulling ? "Pulling…" : (state.behind > 0 ? "Preview and pull \(state.behind) commit\(state.behind == 1 ? "" : "s")" : "Check for new commits"))
+        .help(state.pulling ? "Pulling…" : (state.behind > 0 ? "Preview and pull \(state.behind) commit\(state.behind == 1 ? "" : "s")" : "Check for new commits")).accessibilityLabel(state.pulling ? "Pulling…" : "Preview and pull").accessibilityValue(state.behind > 0 && !state.pulling ? "\(state.behind) behind" : "")
         .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
         .popover(isPresented: $open, arrowEdge: .bottom) { PullPreviewView { open = false } }
     }
@@ -86,7 +86,7 @@ struct PullPreviewView: View {
             if p.totalCommits > 0 { commitList(p) }
         } else if state.pullPreviewLoaded && !state.pullPreviewChecking {
             VStack(spacing: 8) {
-                Image(systemName: "link.badge.plus").font(.scaled(size: 22)).foregroundStyle(Theme.dim)
+                Image(systemName: "link.badge.plus").font(.scaled(size: 22)).foregroundStyle(Theme.dim).accessibilityHidden(true)
                 Text("This branch isn't linked to a remote branch").font(.scaled(size: 13, weight: .semibold))
                 Text("Push it first to publish it. After that you can pull its new commits here.")
                     .font(.scaled(size: 12)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
@@ -99,7 +99,7 @@ struct PullPreviewView: View {
 
     private func upToDate(_ p: PullPreview) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "checkmark.circle.fill").font(.scaled(size: 20)).foregroundStyle(Theme.good)
+            Image(systemName: "checkmark.circle.fill").font(.scaled(size: 20)).foregroundStyle(Theme.good).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("You're up to date").font(.scaled(size: 13, weight: .semibold))
                 Text(verbatim: "Nothing new on \(p.upstream).").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
@@ -143,7 +143,7 @@ struct PullPreviewView: View {
                     Text(verbatim: c.name).lineLimit(1)
                     if c.attribution.isAgentInvolved {
                         Image(systemName: "sparkle").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done)
-                            .help(c.attribution.model ?? c.attribution.agent?.rawValue ?? "Agent-assisted")
+                            .help(c.attribution.model ?? c.attribution.agent?.rawValue ?? "Agent-assisted").accessibilityLabel(c.attribution.model ?? c.attribution.agent?.rawValue ?? "Agent-assisted")
                     }
                     Text(verbatim: Fmt.ago(c.date))
                     Text(verbatim: String(c.hash.prefix(7))).font(.scaled(size: 11, design: .monospaced)).foregroundStyle(Theme.faint)
@@ -163,7 +163,7 @@ struct PullPreviewView: View {
 
     private func notice(_ icon: String, _ color: Color, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon).foregroundStyle(color)
+            Image(systemName: icon).foregroundStyle(color).accessibilityHidden(true)
             Text(text).font(.scaled(size: 12.5)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)

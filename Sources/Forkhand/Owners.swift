@@ -120,11 +120,11 @@ struct OwnerList: View {
         return Button { selected = name } label: {
             HStack(spacing: 8) {
                 if let name { Avatar(login: name, size: 20) }
-                else { Image(systemName: "person.2.fill").font(.scaled(size: 11)).foregroundStyle(Theme.dim).frame(width: 20, height: 20) }
+                else { Image(systemName: "person.2.fill").font(.scaled(size: 11)).foregroundStyle(Theme.dim).frame(width: 20, height: 20).accessibilityHidden(true) }
                 Text(verbatim: title).font(.scaled(size: 13, weight: isSelected ? .semibold : .regular))
                     .foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                if blocked > 0 { Circle().fill(Theme.bad).frame(width: 7, height: 7).help("\(blocked) blocked") }
+                if blocked > 0 { Circle().fill(Theme.bad).frame(width: 7, height: 7).accessibilityLabel("\(blocked) blocked").help("\(blocked) blocked") }
                 Counter(n: count)
             }
             .padding(.horizontal, 8).frame(height: 31)
@@ -221,13 +221,13 @@ struct OwnerDetail: View {
                     Button("Everyone") { selected = nil }
                     Divider()
                     ForEach(groups) { g in Button("\(g.owner) (\(g.prCount))") { selected = g.owner } }
-                } label: { Image(systemName: "person.2") }
+                } label: { Image(systemName: "person.2").accessibilityLabel("Choose owner") }
                 .menuStyle(.borderlessButton).fixedSize()
             }
             Spacer()
             scanMenu
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint).accessibilityHidden(true)
                 TextField("Filter, or paste a PR link", text: $query).textFieldStyle(.plain).frame(width: 200)
                     .onChange(of: query) { _, v in
                         // A whole GitHub link pasted here opens that pull request in the drawer.
@@ -235,7 +235,7 @@ struct OwnerDetail: View {
                     }
                     .onSubmit { if let link = PRLinkParser.parse(query) { query = ""; Task { await state.openPullRequest(link) } } }
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear filter") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
                 }
             }
             .padding(.horizontal, 10).frame(height: 27)
@@ -377,7 +377,7 @@ struct OwnerDetail: View {
         } label: {
             HStack(spacing: 3) {
                 Text(title)
-                if sort == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.scaled(size: 8, weight: .bold)) }
+                if sort == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.scaled(size: 8, weight: .bold)).accessibilityLabel(ascending ? "Sorted ascending" : "Sorted descending") }
             }
             .foregroundStyle(sort == key ? Theme.text : Theme.dim)
         }
@@ -480,12 +480,12 @@ struct OwnerDetail: View {
             } label: {
                 Group {
                     if scanning { ProgressView().controlSize(.mini) }
-                    else { Image(systemName: scanned ? "sparkles" : "sparkle") }
+                    else { Image(systemName: scanned ? "sparkles" : "sparkle").accessibilityHidden(true) }
                 }.frame(width: 26, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(scanned ? Theme.accent : Theme.dim).disabled(scanning)
-            .help(scanning ? "An agent is reading this PR" : scanned ? "Scanned. Open the result" : "Request a risk scan from an agent")
-            Button { state.openPR(pr.number) } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()) }
+            .help(scanning ? "An agent is reading this PR" : scanned ? "Scanned. Open the result" : "Request a risk scan from an agent").accessibilityLabel(scanning ? "An agent is reading this PR" : scanned ? "Scanned. Open the result" : "Request a risk scan from an agent")
+            Button { state.openPR(pr.number) } label: { Image(systemName: "eye").accessibilityLabel("Preview this pull request").frame(width: 26, height: 26).contentShape(Rectangle()) }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Preview this pull request")
             PRShip(pr: pr, style: .menu)
         }.frame(width: 90, alignment: .trailing)
@@ -505,9 +505,9 @@ struct OwnerDetail: View {
 
     @ViewBuilder private func checksCell(_ pr: PullRequest) -> some View {
         switch pr.checks {
-        case .passing: Image(systemName: "checkmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.good).help("All checks passed")
-        case .failing: Image(systemName: "xmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.bad).help("Some checks failed")
-        case .pending: Image(systemName: "circle.fill").font(.scaled(size: 8)).foregroundStyle(Theme.warn).help("Checks are running")
+        case .passing: Image(systemName: "checkmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.good).accessibilityLabel("All checks passed").help("All checks passed")
+        case .failing: Image(systemName: "xmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.bad).accessibilityLabel("Some checks failed").help("Some checks failed")
+        case .pending: Image(systemName: "circle.fill").font(.scaled(size: 8)).foregroundStyle(Theme.warn).accessibilityLabel("Checks are running").help("Checks are running")
         case .none: Text("—").foregroundStyle(Theme.faint)
         }
     }

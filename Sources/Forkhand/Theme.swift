@@ -142,7 +142,7 @@ struct Pill: View {
     var icon: String? = nil      // kept for call sites; the dot carries the colour
     var body: some View {
         HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 6, height: 6)
+            Circle().fill(color).frame(width: 6, height: 6).accessibilityHidden(true)
             Text(verbatim: text).lineLimit(1)
         }
         .font(Theme.Font.caption)
@@ -164,8 +164,8 @@ struct Chip: View {
     private var shape: AnyShape { capsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: Theme.Radius.chip)) }
     var body: some View {
         HStack(spacing: 5) {
-            if dot { Circle().fill(tone.color).frame(width: 6, height: 6) }
-            if let icon { Image(systemName: icon).font(.scaled(size: capsule ? 11 : 9, weight: .semibold)) }
+            if dot { Circle().fill(tone.color).frame(width: 6, height: 6).accessibilityHidden(true) }
+            if let icon { Image(systemName: icon).font(.scaled(size: capsule ? 11 : 9, weight: .semibold)).accessibilityHidden(true) }
             Text(verbatim: text).lineLimit(1)
         }
         .font(capsule ? .scaled(size: 13, weight: .medium) : Theme.Font.micro)
@@ -219,7 +219,7 @@ struct IconButton: View {
     @State private var hover = false
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.scaled(size: 11, weight: .medium)).foregroundStyle(hover ? Theme.text : Theme.dim)
+            Image(systemName: symbol).font(.scaled(size: 11, weight: .medium)).foregroundStyle(hover ? Theme.text : Theme.dim).accessibilityLabel(help)
                 .frame(width: 26, height: 26)
                 .background(hover ? Theme.accentFill : Color.clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         }.buttonStyle(.plain).onHover { hover = $0 }.help(help)
@@ -237,7 +237,7 @@ struct KPITile<Extra: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                if let icon { Image(systemName: icon).font(.scaled(size: 11)).foregroundStyle(Theme.faint) }
+                if let icon { Image(systemName: icon).font(.scaled(size: 11)).foregroundStyle(Theme.faint).accessibilityHidden(true) }
                 Text(label).font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(1)
             }
             Text(value).font(Theme.Font.display).tracking(-0.4).foregroundStyle(tone).lineLimit(1).minimumScaleFactor(0.6)

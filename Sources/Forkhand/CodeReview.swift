@@ -97,8 +97,8 @@ struct ReviewFileList: View {
             let open = !collapsed.contains(r.path)
             return AnyView(Button { if open { collapsed.insert(r.path) } else { collapsed.remove(r.path) } } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint).frame(width: 10)
-                    Image(systemName: open ? "folder.fill" : "folder").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground)
+                    Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint).frame(width: 10).accessibilityHidden(true)
+                    Image(systemName: open ? "folder.fill" : "folder").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
                     Text(verbatim: r.name).font(.scaled(size: 12, weight: .medium)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.head)
                     Spacer(minLength: 4)
                     if !open { Text("\(r.fileCount)").foregroundStyle(Theme.faint) }
@@ -113,7 +113,7 @@ struct ReviewFileList: View {
         return AnyView(Button { focused = true; pick(r.path) } label: {
             HStack(spacing: 6) {
                 Color.clear.frame(width: 10)
-                Image(systemName: "doc.text").font(.scaled(size: 11)).foregroundStyle(Theme.faint)
+                Image(systemName: "doc.text").font(.scaled(size: 11)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                 Text(verbatim: r.name).font(.scaled(size: 12)).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 RiskMeter(score: r.score).frame(width: 22)

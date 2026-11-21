@@ -67,7 +67,7 @@ struct PRShip: View {
             case .bar:
                 if let work {
                     HStack(spacing: 10) {
-                        Image(systemName: "laptopcomputer").foregroundStyle(Theme.warning)
+                        Image(systemName: "laptopcomputer").foregroundStyle(Theme.warning).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("This Mac has work GitHub doesn't").font(Theme.Font.bodyStrong)
                             Text(verbatim: (work.summary ?? "") + (work.path.map { " in " + ($0 as NSString).abbreviatingWithTildeInPath } ?? "")).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(2)
@@ -91,7 +91,7 @@ struct PRShip: View {
                         Button("Merge when ready (squash)") { state.perform(.merge(.squash, auto: true), on: pr) }
                         Button("Add to the merge queue") { confirmQueue = true }
                     }
-                } label: { Image(systemName: "ellipsis").frame(width: 26, height: 26).contentShape(Rectangle()) }
+                } label: { Image(systemName: "ellipsis").frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("Commit, push, merge or queue this pull request") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().foregroundStyle(Theme.dim).disabled(busy)
                 .help("Commit, push, merge or queue this pull request")
             }

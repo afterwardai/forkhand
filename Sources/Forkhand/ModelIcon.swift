@@ -35,7 +35,7 @@ struct ModelIcon: View {
                 .clipShape(RoundedRectangle(cornerRadius: size * 0.24))
                 .help(maker.title)
         } else {
-            Image(systemName: "cpu").font(.system(size: size * 0.78)).foregroundStyle(Theme.faint).frame(width: size, height: size)
+            Image(systemName: "cpu").font(.system(size: size * 0.78)).foregroundStyle(Theme.faint).frame(width: size, height: size).accessibilityHidden(true)
         }
     }
 }

@@ -102,14 +102,14 @@ struct ChangesView: View {
             Menu {
                 ForEach(Kind.allCases) { k in Button { kind = k } label: { if kind == k { Label(k.rawValue, systemImage: "checkmark") } else { Text(k.rawValue) } } }
             } label: {
-                Image(systemName: kind == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill").font(.scaled(size: 12))
+                Image(systemName: kind == .all ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill").font(.scaled(size: 12)).accessibilityLabel("Filter changes")
                     .foregroundStyle(kind == .all ? Theme.mutedForeground : Theme.info).frame(width: 32, height: Theme.Control.md)
                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
             }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Filter the list")
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground)
+                Image(systemName: "magnifyingglass").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
                 TextField("Filter", text: $query).textFieldStyle(.plain).font(Theme.Font.body)
-                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.faint) }
+                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear filter") }.buttonStyle(.plain).foregroundStyle(Theme.faint) }
             }
             .padding(.horizontal, 10).frame(height: Theme.Control.md)
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
@@ -181,11 +181,11 @@ struct ChangesView: View {
             Rectangle().fill(Theme.line).frame(height: 1)
             Button { state.showStashes = true } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "tray.2").font(.scaled(size: 13)).foregroundStyle(Theme.warning)
+                    Image(systemName: "tray.2").font(.scaled(size: 13)).foregroundStyle(Theme.warning).accessibilityHidden(true)
                     Text("Stashed Changes").font(Theme.Font.bodyStrong)
                     Counter(n: state.stashList.count)
                     Spacer()
-                    Image(systemName: "chevron.right").font(.scaled(size: 11, weight: .semibold)).foregroundStyle(Theme.mutedForeground)
+                    Image(systemName: "chevron.right").font(.scaled(size: 11, weight: .semibold)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
                 }.padding(.horizontal, 14).frame(height: 36).contentShape(Rectangle())
             }.buttonStyle(.plain)
         }
@@ -210,12 +210,12 @@ struct ChangesView: View {
                         if state.commitDescription.isEmpty { Text("Description").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 11).padding(.vertical, 11).allowsHitTesting(false) }
                     }
                 HStack(spacing: 8) {
-                    Button { showCoAuthor.toggle() } label: { Image(systemName: "person.badge.plus").font(.scaled(size: 12)) }
+                    Button { showCoAuthor.toggle() } label: { Image(systemName: "person.badge.plus").font(.scaled(size: 12)).accessibilityLabel("Add co-authors") }
                         .buttonStyle(.plain).foregroundStyle(state.coAuthors.isEmpty ? Theme.mutedForeground : Theme.info).help("Add co-authors")
                         .popover(isPresented: $showCoAuthor) { coAuthorPopover }
                     ForEach(state.coAuthors, id: \.self) { c in
                         HStack(spacing: 4) { Text(c.components(separatedBy: " <").first ?? c).font(Theme.Font.caption)
-                            Button { state.coAuthors.removeAll { $0 == c } } label: { Image(systemName: "xmark").font(.scaled(size: 8, weight: .bold)) }.buttonStyle(.plain) }
+                            Button { state.coAuthors.removeAll { $0 == c } } label: { Image(systemName: "xmark").font(.scaled(size: 8, weight: .bold)).accessibilityLabel("Remove co-author") }.buttonStyle(.plain) }
                             .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.muted, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
                     }
                     Spacer()
@@ -225,7 +225,7 @@ struct ChangesView: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
             if let rules = state.branchRules[branch], rules > 0 {
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning)
+                    Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).accessibilityHidden(true)
                     Text("\(rules) rule\(rules == 1 ? "" : "s") apply to the branch **\(branch)**. Pushing may be blocked unless you can bypass them. Proceed with caution.")
                         .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
                 }
@@ -285,10 +285,10 @@ struct FileCheck: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 4).fill(state == .none ? Color.clear : Theme.primary)
                 RoundedRectangle(cornerRadius: 4).strokeBorder(state == .none ? Theme.input : Theme.primary, lineWidth: 1)
-                if state == .all { Image(systemName: "checkmark").font(.scaled(size: 9, weight: .bold)).foregroundStyle(.white) }
-                if state == .some { Image(systemName: "minus").font(.scaled(size: 9, weight: .bold)).foregroundStyle(.white) }
+                if state == .all { Image(systemName: "checkmark").font(.scaled(size: 9, weight: .bold)).foregroundStyle(.white).accessibilityHidden(true) }
+                if state == .some { Image(systemName: "minus").font(.scaled(size: 9, weight: .bold)).foregroundStyle(.white).accessibilityHidden(true) }
             }.frame(width: 16, height: 16).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(state == .none ? "Include in the commit" : "Leave out of the commit")
+        }.buttonStyle(.plain).help(state == .none ? "Include in the commit" : "Leave out of the commit").accessibilityLabel("Include in the commit").accessibilityValue(state == .all ? "Included" : state == .some ? "Partly included" : "Not included")
     }
 }
 
@@ -307,7 +307,7 @@ struct StatusGlyph: View {
             .frame(width: 18, height: 18)
             .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color.opacity(0.4)))
-            .help(code == "A" ? "New file" : code == "D" ? "Deleted" : code == "R" ? "Renamed" : "Modified")
+            .help(code == "A" ? "New file" : code == "D" ? "Deleted" : code == "R" ? "Renamed" : "Modified").accessibilityLabel(code == "A" ? "New file" : code == "D" ? "Deleted" : code == "R" ? "Renamed" : "Modified")
     }
 }
 

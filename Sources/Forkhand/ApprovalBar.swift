@@ -15,7 +15,7 @@ struct ApprovalBar: View {
         let n = run.denials.count
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.warn)
+                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.warn).accessibilityHidden(true)
                 Text(n == 1 ? "The agent needs your approval to run this" : "The agent needs your approval to run these \(n) commands").font(Theme.Font.body.weight(.semibold))
             }
             Text("It ran without anyone to ask, so these were refused and it stopped short. Approve them to run the job again with them allowed.")

@@ -72,10 +72,10 @@ struct PRPage: View {
                     .font(.scaled(size: compact ? 17 : 22, weight: .semibold)).lineLimit(compact ? 3 : 2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 Spacer(minLength: 12)
                 if let u = pr.url ?? state.prURL(pr.number) {
-                    if compact { Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square").font(.scaled(size: 11)) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("View on GitHub") }
+                    if compact { Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square").font(.scaled(size: 11)).accessibilityLabel("View on GitHub") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("View on GitHub") }
                     else { Button { NSWorkspace.shared.open(u) } label: { Label("View on GitHub", systemImage: "arrow.up.right.square") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)) }
                 }
-                if embedded { Button { state.openPR(pr.number) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(size: 11)) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("Open this pull request as a full page") }
+                if embedded { Button { state.openPR(pr.number) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(size: 11)).accessibilityLabel("Open this pull request as a full page") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("Open this pull request as a full page") }
                 else { DrawerClose(id: viewID, isLast: true) }
             }
             FlowLayout(spacing: 8) {
@@ -87,7 +87,7 @@ struct PRPage: View {
                 }
                 HStack(spacing: 6) {
                     branch(pr.base)
-                    Image(systemName: "arrow.left").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                    Image(systemName: "arrow.left").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                     branch(pr.head)
                 }
                 HStack(spacing: 6) {
@@ -192,7 +192,7 @@ struct PRPage: View {
         }()
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.scaled(size: 16)).foregroundStyle(color).frame(width: 34, height: 34).background(color.opacity(0.14), in: Circle())
+                Image(systemName: icon).font(.scaled(size: 16)).foregroundStyle(color).frame(width: 34, height: 34).background(color.opacity(0.14), in: Circle()).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(Theme.Font.headline)
                     Text(sub).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
@@ -228,7 +228,7 @@ struct PRPage: View {
                     Text(label).font(Theme.Font.bodyStrong)
                     Text(verbatim: value).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                     Spacer(minLength: 4)
-                    if action != nil { Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint) }
+                    if action != nil { Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true) }
                 }
                 ThinBar(value: fill, tone: color, height: 5)
             }
@@ -261,7 +261,7 @@ struct PRPage: View {
                         Text(verbatim: who).font(Theme.Font.bodyStrong).lineLimit(1)
                         Spacer(minLength: 4)
                         Circle().fill(st == .approved ? Theme.success : st == .changesRequested ? Theme.danger : st == .requested ? Theme.warning : Theme.faint).frame(width: 8, height: 8)
-                            .help(st == .approved ? "Approved" : st == .changesRequested ? "Asked for changes" : st == .requested ? "Review requested" : "Commented")
+                            .help(st == .approved ? "Approved" : st == .changesRequested ? "Asked for changes" : st == .requested ? "Review requested" : "Commented").accessibilityLabel(st == .approved ? "Approved" : st == .changesRequested ? "Asked for changes" : st == .requested ? "Review requested" : "Commented")
                     }
                 }
             }
@@ -293,7 +293,7 @@ struct PRPage: View {
                 case .pending: ("Checks are still running.", Theme.warning); case .none: ("No checks were reported for this pull request.", Theme.mutedForeground)
                 }
                 HStack(spacing: 10) {
-                    Circle().fill(color).frame(width: 8, height: 8)
+                    Circle().fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
                     Text(text).font(Theme.Font.headline)
                     Spacer()
                     if pr.checks == .failing { Button { if let id = state.runJob(.fixCI, pr: pr) { state.openRun(id) } } label: { Label("Fix CI with an agent", systemImage: "sparkles") }.buttonStyle(PrimerButtonStyle(variant: .agent, size: .sm)).disabled(!state.scanProvider.ready) }
@@ -317,10 +317,10 @@ struct ViewsButton: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 7) {
-                Image(systemName: "square.on.square").font(.scaled(size: 13, weight: .medium))
+                Image(systemName: "square.on.square").font(.scaled(size: 13, weight: .medium)).accessibilityHidden(true)
                 Text("Views").font(.scaled(size: 13, weight: .medium))
                 if !state.drawers.isEmpty { Counter(n: state.drawers.count) }
-                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
             }
             .foregroundStyle(state.activeView != nil ? Theme.foreground : Theme.mutedForeground)
             .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
@@ -376,7 +376,7 @@ struct ViewsButton: View {
         let pr = state.pullRequest(n)
         return Button { state.openPR(n); open = false } label: {
             HStack(spacing: 10) {
-                Image(systemName: "arrow.triangle.pull").font(.scaled(size: 12)).foregroundStyle(Theme.faint).frame(width: 18)
+                Image(systemName: "arrow.triangle.pull").font(.scaled(size: 12)).foregroundStyle(Theme.faint).frame(width: 18).accessibilityHidden(true)
                 Text(verbatim: Theme.prNumber(n) + " " + (pr?.title ?? "Pull request")).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                 Spacer(minLength: 4)
                 Text("Open").font(Theme.Font.caption).foregroundStyle(Theme.info)
@@ -404,7 +404,7 @@ struct ViewsButton: View {
         return HStack(spacing: 10) {
             Button { state.activeView = item.id; open = false } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(tint).frame(width: 18)
+                    Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(tint).frame(width: 18).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.foreground).lineLimit(1)
                         Text(verbatim: sub).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
@@ -412,7 +412,7 @@ struct ViewsButton: View {
                     Spacer(minLength: 4)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Button { state.closeDrawer(item.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
+            Button { state.closeDrawer(item.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .semibold)).accessibilityLabel("Remove from Views").foregroundStyle(Theme.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("Remove from Views")
         }
         .padding(.leading, nested ? 34 : 12).padding(.trailing, 8).frame(height: nested ? 40 : 44)

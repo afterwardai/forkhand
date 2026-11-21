@@ -57,13 +57,13 @@ struct TrailBar: View {
     var body: some View {
         let trail = state.trail
         HStack(spacing: 2) {
-            Button { state.trailBack() } label: { Image(systemName: "chevron.left").font(.scaled(size: 10, weight: .semibold)) }
+            Button { state.trailBack() } label: { Image(systemName: "chevron.left").font(.scaled(size: 10, weight: .semibold)).accessibilityLabel("Back") }
                 .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).disabled(!trail.canGoBack).help("Back (⌘[)")
-            Button { state.trailForward() } label: { Image(systemName: "chevron.right").font(.scaled(size: 10, weight: .semibold)) }
+            Button { state.trailForward() } label: { Image(systemName: "chevron.right").font(.scaled(size: 10, weight: .semibold)).accessibilityLabel("Forward") }
                 .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).disabled(!trail.canGoForward).help("Forward (⌘])")
             Rectangle().fill(Theme.lineMuted).frame(width: 1, height: 14).padding(.horizontal, 6)
             ForEach(Array(trail.shown().enumerated()), id: \.offset) { pos, i in
-                if pos > 0 { Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .semibold)).foregroundStyle(Theme.faint).padding(.horizontal, 2) }
+                if pos > 0 { Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .semibold)).foregroundStyle(Theme.faint).padding(.horizontal, 2).accessibilityHidden(true) }
                 if let i { crumb(trail.steps[i], at: i, current: trail.index) }
                 else { Text("…").font(Theme.Font.caption).foregroundStyle(Theme.faint).help("Steps not shown. Use Back to reach them.") }
             }
@@ -79,7 +79,7 @@ struct TrailBar: View {
         let here = i == current, ahead = i > current
         return Button { state.go(to: step) } label: {
             HStack(spacing: 5) {
-                Image(systemName: label.icon).font(.scaled(size: 10))
+                Image(systemName: label.icon).font(.scaled(size: 10)).accessibilityHidden(true)
                 Text(verbatim: label.text).font(.scaled(size: 12, weight: here ? .semibold : .regular)).lineLimit(1).truncationMode(.tail)
             }
             .foregroundStyle(here ? Theme.foreground : ahead ? Theme.faint : Theme.mutedForeground)

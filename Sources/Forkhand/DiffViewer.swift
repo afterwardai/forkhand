@@ -203,7 +203,7 @@ struct DiffViewer: View {
 
     private func iconButton(_ icon: String, help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.dim).frame(width: 24, height: 24)
+            Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.dim).frame(width: 24, height: 24).accessibilityLabel(help)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(help)
     }
@@ -331,10 +331,10 @@ struct LineCheck: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 3.5).fill(state == .none ? Color.clear : Theme.primary)
                 RoundedRectangle(cornerRadius: 3.5).strokeBorder(state == .none ? Theme.input : Theme.primary, lineWidth: 1)
-                if state == .all { Image(systemName: "checkmark").font(.scaled(size: 8, weight: .bold)).foregroundStyle(.white) }
-                if state == .some { Image(systemName: "minus").font(.scaled(size: 8, weight: .bold)).foregroundStyle(.white) }
+                if state == .all { Image(systemName: "checkmark").font(.scaled(size: 8, weight: .bold)).foregroundStyle(.white).accessibilityHidden(true) }
+                if state == .some { Image(systemName: "minus").font(.scaled(size: 8, weight: .bold)).foregroundStyle(.white).accessibilityHidden(true) }
             }
             .frame(width: 14, height: 14).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(state == .none ? "Include this in the commit" : "Leave this out of the commit")
+        }.buttonStyle(.plain).help(state == .none ? "Include this in the commit" : "Leave this out of the commit").accessibilityLabel("Include this in the commit").accessibilityValue(state == .all ? "Included" : state == .some ? "Partly included" : "Not included")
     }
 }

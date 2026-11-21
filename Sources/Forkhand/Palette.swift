@@ -16,7 +16,7 @@ struct ToasterView: View {
                         if let d = t.detail { Text(d).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true) }
                     }
                     Spacer(minLength: 8)
-                    Button { state.dismissToast(t.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .medium)) }
+                    Button { state.dismissToast(t.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .medium)).accessibilityLabel("Dismiss") }
                         .buttonStyle(.plain).foregroundStyle(Theme.faint).help("Dismiss")
                 }
                 .padding(10).frame(width: 360, alignment: .leading)
@@ -32,10 +32,10 @@ struct ToasterView: View {
 
     @ViewBuilder private func icon(_ k: AppToast.Kind) -> some View {
         switch k {
-        case .success: Image(systemName: "checkmark.circle").foregroundStyle(Theme.success)
-        case .info: Image(systemName: "info.circle").foregroundStyle(Theme.info)
-        case .warning: Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning)
-        case .error: Image(systemName: "xmark.octagon").foregroundStyle(Theme.danger)
+        case .success: Image(systemName: "checkmark.circle").foregroundStyle(Theme.success).accessibilityLabel("Success")
+        case .info: Image(systemName: "info.circle").foregroundStyle(Theme.info).accessibilityLabel("Info")
+        case .warning: Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.warning).accessibilityLabel("Warning")
+        case .error: Image(systemName: "xmark.octagon").foregroundStyle(Theme.danger).accessibilityLabel("Error")
         case .loading: ProgressView().controlSize(.small).tint(Theme.agent)
         }
     }
@@ -90,7 +90,7 @@ struct CommandPalette: View {
             Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { state.showCommand = false }
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").font(.scaled(size: 13)).foregroundStyle(Theme.mutedForeground)
+                    Image(systemName: "magnifyingglass").font(.scaled(size: 13)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
                     TextField("Paste a pull request link, or type a command or page…", text: $query).textFieldStyle(.plain).font(.scaled(size: 14)).focused($focused)
                         .onSubmit { run(list) }
                     Kbd(keys: "esc")
@@ -128,7 +128,7 @@ struct CommandPalette: View {
 
     private func row(_ item: PaletteItem, active: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: item.icon).font(.scaled(size: 12)).foregroundStyle(Theme.mutedForeground).frame(width: 16)
+            Image(systemName: item.icon).font(.scaled(size: 12)).foregroundStyle(Theme.mutedForeground).frame(width: 16).accessibilityHidden(true)
             Text(item.title).font(Theme.Font.body).lineLimit(1)
             Spacer(minLength: 8)
             if let k = item.shortcut { Kbd(keys: k) }

@@ -31,7 +31,7 @@ struct RunListRow: View, Equatable {
         let r = model
         Button { state.selectedJobID = r.id } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2)
+                Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: r.title).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     if let t = r.prTitle {

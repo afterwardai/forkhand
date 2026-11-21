@@ -189,9 +189,9 @@ struct ConflictCanvasView: View {
 
     private var controls: some View {
         HStack(spacing: 2) {
-            Button { zoom = max(0.3, zoom / 1.25) } label: { Image(systemName: "minus") }
+            Button { zoom = max(0.3, zoom / 1.25) } label: { Image(systemName: "minus").accessibilityLabel("Zoom out") }
             Button { zoom = 1; pan = .zero } label: { Text("Fit").font(.scaled(size: 12)) }
-            Button { zoom = min(4, zoom * 1.25) } label: { Image(systemName: "plus") }
+            Button { zoom = min(4, zoom * 1.25) } label: { Image(systemName: "plus").accessibilityLabel("Zoom in") }
         }
         .buttonStyle(.plain).foregroundStyle(Theme.dim)
         .padding(.horizontal, 10).frame(height: 25)

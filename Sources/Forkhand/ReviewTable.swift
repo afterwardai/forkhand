@@ -97,13 +97,13 @@ struct ReviewTable: View {
 
     private var summary: some View {
         HStack(spacing: 14) {
-            Image(systemName: "tray.full").font(.scaled(size: 13)).foregroundStyle(Theme.good)
+            Image(systemName: "tray.full").font(.scaled(size: 13)).foregroundStyle(Theme.good).accessibilityHidden(true)
             Text("\(items.count) need\(items.count == 1 ? "s" : "") you").font(.scaled(size: 13, weight: .semibold))
             Spacer()
             ForEach(InboxKind.allCases, id: \.self) { k in
                 let n = InboxBuilder.members(of: k, in: items, me: state.githubUser).count
                 if n > 0, !narrow {
-                    HStack(spacing: 5) { Circle().fill(k.color).frame(width: 6, height: 6); Text(verbatim: "\(n) \(Self.title(k).lowercased())") }
+                    HStack(spacing: 5) { Circle().fill(k.color).frame(width: 6, height: 6).accessibilityHidden(true); Text(verbatim: "\(n) \(Self.title(k).lowercased())") }
                         .font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
                 }
             }
@@ -130,7 +130,7 @@ struct ReviewTable: View {
         let open = !collapsed.contains(kind)
         return Button { if open { collapsed.insert(kind) } else { collapsed.remove(kind) } } label: {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 12)
+                Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).rotationEffect(.degrees(open ? 90 : 0)).frame(width: 12).accessibilityHidden(true)
                 RoundedRectangle(cornerRadius: 2).fill(kind.color).frame(width: 8, height: 8)
                 Text(Self.title(kind)).font(.scaled(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(verbatim: "\(count)").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
@@ -236,9 +236,9 @@ struct ReviewTable: View {
                     .buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)).help("Open it to merge")
             case .unpushedWork, .idleChanges: EmptyView()
             } }
-            Button { state.openPR(pr.number) } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()) }
+            Button { state.openPR(pr.number) } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("Open this pull request") }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Open this pull request")
-            Button { state.dismiss(item) } label: { Image(systemName: "bell.slash").frame(width: 26, height: 26).contentShape(Rectangle()) }
+            Button { state.dismiss(item) } label: { Image(systemName: "bell.slash").frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("Dismiss until it changes") }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Dismiss until it changes")
         }.frame(width: actionsWidth, alignment: .trailing)
     }
@@ -247,7 +247,7 @@ struct ReviewTable: View {
         let isSelected = item.id == selectedID
         return HStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "cpu").font(.scaled(size: 13)).foregroundStyle(Theme.done).frame(width: 18).padding(.top, 2)
+                Image(systemName: "cpu").font(.scaled(size: 13)).foregroundStyle(Theme.done).frame(width: 18).padding(.top, 2).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(verbatim: item.title).font(.scaled(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     Text(verbatim: item.detail).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
@@ -260,9 +260,9 @@ struct ReviewTable: View {
                     Button { NSWorkspace.shared.open(URL(fileURLWithPath: path)) } label: { Label("Open folder", systemImage: "folder") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
                 }
-                Button { selectedID = item.id } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()) }
+                Button { selectedID = item.id } label: { Image(systemName: "eye").frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("See what is in it") }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim).help("See what is in it")
-                Button { state.dismiss(item) } label: { Image(systemName: "bell.slash").frame(width: 26, height: 26).contentShape(Rectangle()) }
+                Button { state.dismiss(item) } label: { Image(systemName: "bell.slash").frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("Dismiss until it changes") }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Dismiss until it changes")
             }.frame(width: actionsWidth, alignment: .trailing)
         }
@@ -290,9 +290,9 @@ enum PRCells {
 
     @MainActor @ViewBuilder static func checks(_ pr: PullRequest) -> some View {
         switch pr.checks {
-        case .passing: Image(systemName: "checkmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.good).help("All checks passed")
-        case .failing: Image(systemName: "xmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.bad).help("Some checks failed")
-        case .pending: Image(systemName: "circle.fill").font(.scaled(size: 8)).foregroundStyle(Theme.warn).help("Checks are running")
+        case .passing: Image(systemName: "checkmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.good).accessibilityLabel("All checks passed").help("All checks passed")
+        case .failing: Image(systemName: "xmark").font(.scaled(size: 12, weight: .bold)).foregroundStyle(Theme.bad).accessibilityLabel("Some checks failed").help("Some checks failed")
+        case .pending: Image(systemName: "circle.fill").font(.scaled(size: 8)).foregroundStyle(Theme.warn).accessibilityLabel("Checks are running").help("Checks are running")
         case .none: Text("—").foregroundStyle(Theme.faint)
         }
     }

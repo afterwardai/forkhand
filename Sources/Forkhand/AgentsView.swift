@@ -8,7 +8,7 @@ struct AgentTag: View {
     var assisted = false
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "sparkle").font(.scaled(size: 9))
+            Image(systemName: "sparkle").font(.scaled(size: 9)).accessibilityHidden(true)
             Text(verbatim: assisted ? "\(kind.rawValue) assisted" : kind.rawValue)
         }
         .font(.scaled(size: 12)).foregroundStyle(assisted ? Theme.faint : Theme.dim).fixedSize()
@@ -103,10 +103,10 @@ struct AgentsView: View {
     private var controls: some View {
         HStack(spacing: 10) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint).accessibilityHidden(true)
                 TextField("Filter worktrees", text: $query).textFieldStyle(.plain).frame(width: 150)
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear filter") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
                 }
             }
             .padding(.horizontal, 10).frame(height: 27)
@@ -159,7 +159,7 @@ struct AgentsView: View {
 
     private func cleanupBanner(_ removable: [FleetRow]) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark.seal.fill").font(.scaled(size: 20)).foregroundStyle(Theme.accent)
+            Image(systemName: "checkmark.seal.fill").font(.scaled(size: 20)).foregroundStyle(Theme.accent).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: "\(removable.count) worktree\(removable.count == 1 ? "" : "s") already landed").font(.scaled(size: 13.5, weight: .semibold))
                 Text("Their work is in \(state.fleetBase) through a merged pull request, and they have nothing uncommitted. Removing deletes the folders only; branches and commits stay.")
@@ -176,7 +176,7 @@ struct AgentsView: View {
 
     private func missingBanner(_ n: Int) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "folder.badge.questionmark").foregroundStyle(Theme.warn)
+            Image(systemName: "folder.badge.questionmark").foregroundStyle(Theme.warn).accessibilityHidden(true)
             Text(verbatim: "\(n) worktree record\(n == 1 ? "" : "s") point\(n == 1 ? "s" : "") to folders that no longer exist.").font(.scaled(size: 12.5))
             Spacer()
             Button("Clear records") { Task { await state.pruneMissingWorktrees() } }.buttonStyle(PrimerButtonStyle())
@@ -187,7 +187,7 @@ struct AgentsView: View {
 
     private func notice(_ text: String, _ color: Color) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color).accessibilityHidden(true)
             Text(text).font(.scaled(size: 12.5)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -206,7 +206,7 @@ struct AgentsView: View {
             VStack(spacing: 0) {
                 ForEach(shown) { o in
                     HStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 11)).foregroundStyle(o.isHot ? Theme.warn : Theme.faint)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 11)).foregroundStyle(o.isHot ? Theme.warn : Theme.faint).accessibilityHidden(true)
                         Text(verbatim: o.file).font(.scaled(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
                         Spacer(minLength: 8)
                         Text(verbatim: o.worktrees.prefix(3).joined(separator: ", ") + (o.worktrees.count > 3 ? " +\(o.worktrees.count - 3)" : ""))
@@ -278,7 +278,7 @@ struct AgentsView: View {
         Button { sort = key } label: {
             HStack(spacing: 3) {
                 Text(title)
-                if sort == key { Image(systemName: "arrow.down").font(.scaled(size: 8, weight: .bold)) }
+                if sort == key { Image(systemName: "arrow.down").font(.scaled(size: 8, weight: .bold)).accessibilityLabel("Sorted descending") }
             }.foregroundStyle(sort == key ? Theme.text : Theme.dim)
         }.buttonStyle(.plain)
     }
@@ -297,7 +297,7 @@ struct AgentsView: View {
                     if let k = e.agent { AgentTag(kind: k) }
                     else if let k = e.assistedBy { AgentTag(kind: k, assisted: true) }
                     if e.isMain { Pill(text: "main checkout", color: Theme.accent) }
-                    if e.isLocked { Image(systemName: "lock.fill").font(.scaled(size: 10)).foregroundStyle(Theme.dim) }
+                    if e.isLocked { Image(systemName: "lock.fill").font(.scaled(size: 10)).foregroundStyle(Theme.dim).accessibilityLabel("Locked") }
                 }
                 HStack(spacing: 8) {
                     if let b = e.branch { BranchRef(name: b) } else { Text("detached").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
@@ -315,7 +315,7 @@ struct AgentsView: View {
                     HStack(spacing: 8) {
                         if e.ahead > 0 { Text(verbatim: "↑\(e.ahead)") }
                         if e.behind > 0 { Text(verbatim: "↓\(e.behind)").foregroundStyle(Theme.faint) }
-                        if e.unpushed > 0 && r.status != .merged { Image(systemName: "icloud.slash").foregroundStyle(Theme.bad).help("\(e.unpushed) commits exist only here") }
+                        if e.unpushed > 0 && r.status != .merged { Image(systemName: "icloud.slash").foregroundStyle(Theme.bad).help("\(e.unpushed) commits exist only here").accessibilityLabel("\(e.unpushed) commits exist only here") }
                     }.foregroundStyle(Theme.dim)
                 }
                 .font(.scaled(size: 12).monospacedDigit()).frame(width: 120, alignment: .leading)
@@ -339,7 +339,7 @@ struct AgentsView: View {
         } else if let n = e.prLanded {
             HStack(spacing: 4) {
                 HoverLink(text: Theme.prNumber(n), url: state.prURL(n), font: .scaled(size: 12.5, design: .monospaced), color: Theme.done)
-                Image(systemName: "checkmark").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done)
+                Image(systemName: "checkmark").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done).accessibilityLabel("Merged")
             }.help("Merged")
         } else {
             Text("—").foregroundStyle(Theme.faint)
@@ -357,7 +357,7 @@ struct AgentsView: View {
                 Divider()
                 Button("Remove worktree…", role: .destructive) { targets = [e]; showRemove = true }
             }
-        } label: { Image(systemName: "ellipsis").foregroundStyle(Theme.dim).frame(width: 26, height: 26).contentShape(Rectangle()) }
+        } label: { Image(systemName: "ellipsis").foregroundStyle(Theme.dim).frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("More actions") }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
     }
 
@@ -395,7 +395,7 @@ private struct RemoveSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: "trash").font(.scaled(size: 17)).foregroundStyle(Theme.bad)
+                Image(systemName: "trash").font(.scaled(size: 17)).foregroundStyle(Theme.bad).accessibilityHidden(true)
                 Text(verbatim: "Remove \(targets.count) worktree\(targets.count == 1 ? "" : "s")?").font(.scaled(size: 15, weight: .semibold))
             }
             Text("Each one's work is already in the base branch through a merged pull request, and nothing in it is uncommitted. Only the worktree folders are deleted. Branches and commits stay in the repository.")

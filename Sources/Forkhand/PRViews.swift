@@ -25,9 +25,9 @@ struct PRBadges: View {
                 }
             }
             switch pr.checks {
-            case .passing: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good).help("Checks passing")
-            case .failing: Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.bad).help("Checks failing")
-            case .pending: Image(systemName: "clock.fill").foregroundStyle(Theme.warn).help("Checks running")
+            case .passing: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.good).accessibilityLabel("Checks passing").help("Checks passing")
+            case .failing: Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.bad).accessibilityLabel("Checks failing").help("Checks failing")
+            case .pending: Image(systemName: "clock.fill").foregroundStyle(Theme.warn).accessibilityLabel("Checks running").help("Checks running")
             case .none: EmptyView()
             }
         }
@@ -119,7 +119,7 @@ struct StackRow: View {
                         Group {
                             if showAuthor { Avatar(login: pr.author, size: 24, ring: color) }
                             else { Circle().fill(Theme.panel).frame(width: 14, height: 14)
-                                .overlay(Circle().strokeBorder(color, lineWidth: 2.5)) }
+                                .overlay(Circle().strokeBorder(color, lineWidth: 2.5)).accessibilityHidden(true) }
                         }.position(x: railX - 8, y: 28)
                     }
                 }
@@ -169,7 +169,7 @@ struct TrunkRow: View {
                             ctx.stroke(p, with: .color(Theme.faint.opacity(0.7)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         }
                         Circle().fill(Theme.panel).frame(width: 10, height: 10)
-                            .overlay(Circle().strokeBorder(Theme.dim, lineWidth: 2)).position(x: railX - 8, y: 17)
+                            .overlay(Circle().strokeBorder(Theme.dim, lineWidth: 2)).position(x: railX - 8, y: 17).accessibilityHidden(true)
                     }
                 }
             Text(name).font(.system(.caption, design: .monospaced).weight(.medium)).foregroundStyle(Theme.dim)

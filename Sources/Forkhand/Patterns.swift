@@ -46,7 +46,7 @@ struct ChartLegend: View {
         FlowLayout(spacing: 16) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                 HStack(spacing: 6) {
-                    Circle().fill(it.color).frame(width: 7, height: 7)
+                    Circle().fill(it.color).frame(width: 7, height: 7).accessibilityHidden(true)
                     Text(verbatim: it.name).font(.scaled(size: 12.5)).foregroundStyle(Theme.mutedForeground)
                 }
             }
@@ -120,7 +120,7 @@ struct FilterMenu<T: Hashable>: View {
         } label: {
             HStack(spacing: 8) {
                 Text(verbatim: options.first { $0.value == selection }?.title ?? "").font(.scaled(size: 13.5, weight: .medium)).foregroundStyle(Theme.foreground)
-                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.mutedForeground)
+                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
             }
             .padding(.horizontal, 12).frame(height: Theme.Control.lg)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
@@ -141,7 +141,7 @@ struct SortHeader: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Text(verbatim: title).font(.scaled(size: 13.5, weight: .regular))
-                Image(systemName: ascending && sorted ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill").font(.scaled(size: 6.5))
+                Image(systemName: ascending && sorted ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill").font(.scaled(size: 6.5)).accessibilityLabel(ascending ? "Sorted ascending" : "Sorted descending").accessibilityHidden(!sorted)
                     .opacity(sorted ? 1 : 0.7)
             }
             .foregroundStyle(sorted ? Theme.foreground : Theme.mutedForeground).contentShape(Rectangle())
@@ -171,7 +171,7 @@ struct IconTabs<T: Hashable>: View {
                 let on = it.value == selection
                 Button { selection = it.value } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: it.icon).font(.scaled(size: 13))
+                        Image(systemName: it.icon).font(.scaled(size: 13)).accessibilityHidden(true)
                         Text(verbatim: it.title).font(.scaled(size: 15, weight: .medium))
                     }
                     .foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
@@ -202,7 +202,7 @@ struct IdentityHeader<Tile: View>: View {
             if handle != nil || kind != nil {
                 HStack(spacing: 8) {
                     if let handle { Text(verbatim: handle) }
-                    if let kind { Text("·"); Image(systemName: kindIcon).font(.scaled(size: 12)); Text(verbatim: kind) }
+                    if let kind { Text("·"); Image(systemName: kindIcon).font(.scaled(size: 12)).accessibilityHidden(true); Text(verbatim: kind) }
                 }.font(.scaled(size: 14.5)).foregroundStyle(Theme.mutedForeground)
             }
             if let blurb { Text(verbatim: blurb).font(.scaled(size: 14.5)).foregroundStyle(Theme.mutedForeground).lineSpacing(4).fixedSize(horizontal: false, vertical: true) }

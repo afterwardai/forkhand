@@ -10,7 +10,7 @@ struct BoardStrip: View {
         let link = state.board
         HStack(spacing: 10) {
             Image(systemName: link.config.enabled ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                .font(.scaled(size: 12)).foregroundStyle(link.config.enabled ? (link.lastError == nil ? Theme.success : Theme.warning) : Theme.faint)
+                .font(.scaled(size: 12)).foregroundStyle(link.config.enabled ? (link.lastError == nil ? Theme.success : Theme.warning) : Theme.faint).accessibilityLabel(link.config.enabled ? (link.lastError == nil ? "Sharing to a board" : "Board sharing has an error") : "Not sharing to a board")
             if link.config.enabled {
                 Text(verbatim: link.identity.map { "Shared on a Vercel Board. \($0), channel \(link.config.channel)." } ?? "Sharing to a Vercel Board, channel \(link.config.channel).")
                     .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)

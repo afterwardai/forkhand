@@ -102,10 +102,10 @@ struct AgentGlyph: View {
     let status: AgentDesk.Status?
     var size: CGFloat = 30
     var body: some View {
-        Image(systemName: icon).font(.scaled(size: size * 0.45)).foregroundStyle(Theme.foreground)
+        Image(systemName: icon).font(.scaled(size: size * 0.45)).foregroundStyle(Theme.foreground).accessibilityHidden(true)
             .frame(width: size, height: size).background(Theme.secondary, in: RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: .bottomTrailing) {
-                if let status { Circle().fill(status.color).frame(width: 9, height: 9).overlay(Circle().strokeBorder(Theme.background, lineWidth: 2)).offset(x: 3, y: 3) }
+                if let status { Circle().fill(status.color).frame(width: 9, height: 9).overlay(Circle().strokeBorder(Theme.background, lineWidth: 2)).offset(x: 3, y: 3).accessibilityLabel(status.word) }
             }
     }
 }
@@ -351,7 +351,7 @@ struct AgentPanel: View {
             else {
                 FlowLayout(spacing: 5) {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                        HStack(spacing: 4) { Image(systemName: it.icon).font(.scaled(size: 9.5)); Text(verbatim: it.text).font(Theme.Font.caption).lineLimit(1) }
+                        HStack(spacing: 4) { Image(systemName: it.icon).font(.scaled(size: 9.5)).accessibilityHidden(true); Text(verbatim: it.text).font(Theme.Font.caption).lineLimit(1) }
                             .padding(.horizontal, 7).frame(height: 22).background(Theme.secondary, in: RoundedRectangle(cornerRadius: Theme.Radius.sm)).help(it.help)
                     }
                 }
@@ -586,7 +586,7 @@ struct AgentForm: View {
                     field("Mark") {
                         FlowLayout(spacing: 4) {
                             ForEach(AgentDraft.icons, id: \.self) { i in
-                                Button { draft.agent.icon = i } label: { Image(systemName: i).font(.scaled(size: 12)).frame(width: 28, height: 28).background(draft.agent.icon == i ? Theme.accentFill : Color.clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(.plain)
+                                Button { draft.agent.icon = i } label: { Image(systemName: i).accessibilityLabel("Icon \(i)").font(.scaled(size: 12)).frame(width: 28, height: 28).background(draft.agent.icon == i ? Theme.accentFill : Color.clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle()) }.buttonStyle(.plain)
                             }
                         }
                     }
@@ -632,7 +632,7 @@ struct AgentForm: View {
                     ForEach(rest.prefix(Snapshot.active ? 4 : 200)) { sk in
                         Button { draft.agent.skills = Self.toggled(sk.name, in: draft.agent.skills) } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Image(systemName: "plus").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
+                                Image(systemName: "plus").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                                 Text(verbatim: sk.name).font(Theme.Font.bodyStrong).lineLimit(1).fixedSize()
                                 Text(verbatim: sk.summary).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                                 Spacer(minLength: 0)
@@ -661,7 +661,7 @@ struct AgentForm: View {
     }
     private func pill(_ text: String, icon: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) { Image(systemName: icon).font(.scaled(size: 10)); Text(text).font(Theme.Font.caption) }
+            HStack(spacing: 5) { Image(systemName: icon).font(.scaled(size: 10)).accessibilityHidden(true); Text(text).font(Theme.Font.caption) }
                 .foregroundStyle(on ? Theme.foreground : Theme.mutedForeground).padding(.horizontal, 9).frame(height: 24)
                 .background(on ? Theme.info.opacity(0.15) : Color.clear, in: Capsule()).overlay(Capsule().strokeBorder(on ? Theme.info : Theme.line)).contentShape(Capsule())
         }.buttonStyle(.plain)

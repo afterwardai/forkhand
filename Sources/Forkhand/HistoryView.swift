@@ -145,7 +145,7 @@ extension HistoryView {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.branch").font(.scaled(size: 11))
+                    Image(systemName: "arrow.triangle.branch").font(.scaled(size: 11)).accessibilityHidden(true)
                     Text("Show").foregroundStyle(Theme.faint)
                     Text(verbatim: label).fontWeight(.medium).lineLimit(1)
                 }.font(.scaled(size: 12.5))
@@ -306,9 +306,9 @@ struct RefGutter: View {
                 let c = all[0]
                 HStack(spacing: 4) {
                     Image(systemName: c.kind == .tag ? "tag.fill" : (c.current ? "checkmark" : "arrow.triangle.branch"))
-                        .font(.scaled(size: 9, weight: .bold))
+                        .font(.scaled(size: 9, weight: .bold)).accessibilityHidden(true)
                     Text(c.name).lineLimit(1).truncationMode(.middle)
-                    if c.kind == .local && c.remote { Image(systemName: "cloud.fill").font(.scaled(size: 9)).opacity(0.7) }
+                    if c.kind == .local && c.remote { Image(systemName: "cloud.fill").font(.scaled(size: 9)).accessibilityLabel("Also on the remote").opacity(0.7) }
                 }
                 .font(.scaled(size: 11, weight: c.current ? .bold : .medium, design: .rounded))
                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -380,11 +380,11 @@ struct AttributionDot: View {
         switch role {
         case .human: EmptyView()
         case .assisted, .agent:
-            Image(systemName: "sparkles").font(.scaled(size: 7, weight: .bold)).foregroundStyle(.white)
+            Image(systemName: "sparkles").font(.scaled(size: 7, weight: .bold)).accessibilityLabel("Made with an agent").foregroundStyle(.white)
                 .frame(width: 12, height: 12).background(Theme.done, in: Circle())
                 .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 1.2))
         case .bot:
-            Image(systemName: "gearshape.fill").font(.scaled(size: 6.5)).foregroundStyle(.white)
+            Image(systemName: "gearshape.fill").font(.scaled(size: 6.5)).accessibilityLabel("Bot").foregroundStyle(.white)
                 .frame(width: 11, height: 11).background(Theme.faint, in: Circle())
                 .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 1.2))
         }

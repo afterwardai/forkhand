@@ -23,7 +23,7 @@ struct RunDrawer: View {
         let live = state.jobRun(run.id) ?? run
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: live.icon).font(.scaled(size: 13)).foregroundStyle(Theme.agent)
+                Image(systemName: live.icon).font(.scaled(size: 13)).foregroundStyle(Theme.agent).accessibilityHidden(true)
                 Text(live.label).font(Theme.Font.bodyStrong).lineLimit(1)
                 switch live.status {
                 case .running: Chip(text: "Running", tone: .agent, dot: true)
@@ -38,7 +38,7 @@ struct RunDrawer: View {
                     Button { state.openPR(n, from: drawerID) } label: { Label(Theme.prNumber(n), systemImage: "arrow.triangle.pull") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)).help("Open the pull request")
                 }
-                Button { state.selectedJobID = live.id; state.section = .jobs } label: { Image(systemName: "arrow.up.forward.square") }
+                Button { state.selectedJobID = live.id; state.section = .jobs } label: { Image(systemName: "arrow.up.forward.square").accessibilityLabel("Open in Runs") }
                     .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).help("Open in Runs")
                 DrawerClose(id: drawerID, isLast: isLast)
             }
@@ -89,7 +89,7 @@ struct RelatedBar: View {
             VStack(alignment: .leading, spacing: 8) {
                 Button { open.toggle() } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint)
+                        Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                         Text("Related").font(Theme.Font.bodyStrong)
                         Text("\(total)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
                         Text("open beside this one").font(Theme.Font.caption).foregroundStyle(Theme.faint)
@@ -99,7 +99,7 @@ struct RelatedBar: View {
                 if open {
                     ForEach(gs) { g in
                         VStack(alignment: .leading, spacing: 5) {
-                            Label { Text("\(g.title) · \(g.items.count)") } icon: { Image(systemName: g.icon) }
+                            Label { Text("\(g.title) · \(g.items.count)") } icon: { Image(systemName: g.icon).accessibilityHidden(true) }
                                 .font(Theme.Font.caption).foregroundStyle(g.tint)
                             let all = expanded.contains(g.title)
                             FlowLayout(spacing: 5) {

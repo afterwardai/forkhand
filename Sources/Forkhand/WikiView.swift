@@ -65,7 +65,7 @@ struct WikiView: View {
 
     private func empty(building: JobRun?) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: "books.vertical").font(.scaled(size: 28)).foregroundStyle(Theme.faint)
+            Image(systemName: "books.vertical").font(.scaled(size: 28)).foregroundStyle(Theme.faint).accessibilityHidden(true)
             Text(building != nil ? "An agent is reading the repository…" : "No wiki yet").font(.scaled(size: 14, weight: .medium))
             Text("It writes an overview, the architecture as a diagram you can click through, getting started, a glossary and a page for each package, as one web page with search. Plan and Implement runs read these pages first.")
                 .font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).multilineTextAlignment(.center).frame(maxWidth: 460)

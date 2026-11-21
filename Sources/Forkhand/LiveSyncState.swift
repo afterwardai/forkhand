@@ -139,7 +139,7 @@ struct LiveBadge: View {
             let ago = state.liveChecked[pr].map { max(0, Int(t.date.timeIntervalSince($0))) }
             Button { state.liveSync.toggle() } label: {
                 HStack(spacing: 5) {
-                    Circle().fill(on ? Theme.success : paused && state.liveSync ? Theme.warning : Theme.faint).frame(width: 7, height: 7)
+                    Circle().fill(on ? Theme.success : paused && state.liveSync ? Theme.warning : Theme.faint).frame(width: 7, height: 7).accessibilityHidden(true)
                     Text(!state.liveSync ? "Live off" : paused ? "Live paused" : ago.map { $0 < 2 ? "Live" : "Live · \($0)s ago" } ?? "Live").font(Theme.Font.caption.monospacedDigit())
                 }
                 .foregroundStyle(Theme.mutedForeground).padding(.horizontal, 8).frame(height: 23)

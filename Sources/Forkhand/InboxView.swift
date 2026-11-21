@@ -77,7 +77,7 @@ struct InboxView: View {
                 if !state.inboxDismissed.isEmpty {
                     Menu {
                         Button("Bring back \(state.inboxDismissed.count) dismissed") { state.restoreDismissed() }
-                    } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    } label: { Image(systemName: "ellipsis").accessibilityLabel("More actions") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 11)
@@ -209,7 +209,7 @@ struct PRDetailPane: View {
     @ViewBuilder private var why: some View {
         if let item {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: item.kind.icon).foregroundStyle(item.kind.color)
+                Image(systemName: item.kind.icon).foregroundStyle(item.kind.color).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.kind.title).font(.scaled(size: 13, weight: .semibold))
                     Text(verbatim: item.detail).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
@@ -259,7 +259,7 @@ struct PRDetailPane: View {
 
     private func errorBox(_ e: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warn).accessibilityHidden(true)
             Text(verbatim: e).font(.scaled(size: 12.5))
             Spacer()
             Button("Try again") { Task { await state.loadPRDetail(pr.number) } }.buttonStyle(PrimerButtonStyle())
@@ -271,7 +271,7 @@ struct PRDetailPane: View {
             VStack(spacing: 0) {
                 ForEach(f, id: \.name) { c in
                     HStack(spacing: 10) {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.bad)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.bad).accessibilityLabel("Failed")
                         HoverLink(text: c.name, url: c.url, font: .scaled(size: 13), color: Theme.text)
                         Spacer()
                     }
@@ -372,7 +372,7 @@ struct WorktreeDetailPane: View {
                     }
                 }
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: item.kind.icon).foregroundStyle(item.kind.color)
+                    Image(systemName: item.kind.icon).foregroundStyle(item.kind.color).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.kind.title).font(.scaled(size: 13, weight: .semibold))
                         Text(verbatim: item.detail).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)

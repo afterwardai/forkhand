@@ -74,7 +74,7 @@ struct PipelineView: View {
         let shown = allNeeds ? items : Array(items.prefix(4))
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "hand.raised.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning)
+                Image(systemName: "hand.raised.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).accessibilityHidden(true)
                 Text("Needs you").font(Theme.Font.headline)
                 Counter(n: items.count)
                 Spacer()
@@ -89,7 +89,7 @@ struct PipelineView: View {
                         Text(verbatim: item.attention?.detail ?? "").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                         Spacer(minLength: 8)
                         Text(action(item.attention)).font(Theme.Font.caption).foregroundStyle(Theme.info)
-                        Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
+                        Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                     }
                     .padding(.horizontal, 14).frame(height: 32).contentShape(Rectangle())
                     .overlay(alignment: .top) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
@@ -120,7 +120,7 @@ struct PipelineView: View {
     private func column(_ lane: WorkLane, _ groups: [LaneGroup], count: Int, working: [FleetEntry]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
-                Image(systemName: icon(lane)).font(.scaled(size: 12)).foregroundStyle(Theme.dim)
+                Image(systemName: icon(lane)).font(.scaled(size: 12)).foregroundStyle(Theme.dim).accessibilityHidden(true)
                 Text(lane.title).font(Theme.Font.headline).lineLimit(1).fixedSize().layoutPriority(1)
                 Counter(n: count + working.count)
                 Spacer(minLength: 4)
@@ -148,7 +148,7 @@ struct PipelineView: View {
         if !g.title.isEmpty {
             Button { if g.folded { if unfolded.contains(key) { unfolded.remove(key) } else { unfolded.insert(key) } } } label: {
                 HStack(spacing: 6) {
-                    if g.folded { Image(systemName: folded ? "chevron.right" : "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint) }
+                    if g.folded { Image(systemName: folded ? "chevron.right" : "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true) }
                     Text(g.title).font(Theme.Font.caption.weight(.semibold)).foregroundStyle(Theme.mutedForeground)
                     Text("\(g.items.count)").font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.faint)
                     Spacer()

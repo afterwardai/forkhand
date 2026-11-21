@@ -48,7 +48,7 @@ struct ChatMessages: View {
             }
         } else if m.isError {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2)
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: m.text).font(Theme.Font.body).foregroundStyle(Theme.foreground).fixedSize(horizontal: false, vertical: true)
                     if let q = lastQuestion(before: m) {
@@ -59,7 +59,7 @@ struct ChatMessages: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Circle().fill(Theme.agent).frame(width: 6, height: 6)
+                    Circle().fill(Theme.agent).frame(width: 6, height: 6).accessibilityHidden(true)
                     Text("Agent").font(Theme.Font.micro).foregroundStyle(Theme.mutedForeground)
                     if let model = m.model { ModelLabel(model: model, size: 12).foregroundStyle(Theme.faint) }
                     if let c = m.costUSD { Text(String(format: "$%.2f", c)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }
@@ -69,7 +69,7 @@ struct ChatMessages: View {
                     let n = steps.filter { $0.kind == .tool }.count, thought = steps.contains { $0.kind == .thought }
                     Button { if openSteps.contains(m.id) { openSteps.remove(m.id) } else { openSteps.insert(m.id) } } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: openSteps.contains(m.id) ? "chevron.down" : "chevron.right").font(.scaled(size: 8, weight: .semibold))
+                            Image(systemName: openSteps.contains(m.id) ? "chevron.down" : "chevron.right").font(.scaled(size: 8, weight: .semibold)).accessibilityHidden(true)
                             Text(verbatim: (thought ? "Thought" : "Worked") + (n > 0 ? (thought ? " and made " : ": ") + "\(n) tool call\(n == 1 ? "" : "s")" : thought ? "" : " it out"))
                         }.font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).contentShape(Rectangle())
                     }.buttonStyle(.plain).help("Show what the agent thought and did before answering")
@@ -94,7 +94,7 @@ struct ChatMessages: View {
     private func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
 
     private func action(_ icon: String, _ help: String, _ perform: @escaping () -> Void) -> some View {
-        Button(action: perform) { Image(systemName: icon).font(.scaled(size: 11)).frame(width: 18, height: 18).contentShape(Rectangle()) }
+        Button(action: perform) { Image(systemName: icon).font(.scaled(size: 11)).frame(width: 18, height: 18).contentShape(Rectangle()).accessibilityLabel(help) }
             .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).help(help)
     }
 
@@ -270,7 +270,7 @@ struct ChatView: View {
                 ForEach(files, id: \.self) { f in
                     Button { insert(file: f) } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "doc").font(.scaled(size: 10)).foregroundStyle(Theme.faint)
+                            Image(systemName: "doc").font(.scaled(size: 10)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                             Text(verbatim: f).font(Theme.Font.mono).foregroundStyle(Theme.foreground).lineLimit(1).truncationMode(.head)
                             Spacer()
                         }.padding(.horizontal, 12).frame(height: 23).contentShape(Rectangle())
@@ -314,10 +314,10 @@ struct ChatView: View {
                 .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(focused ? Theme.ring : Theme.input))
             if busy || running {
-                Button { if busy { state.stopChat(key) } else if let runID { state.stopRun(runID) } } label: { Image(systemName: "stop.fill").font(.scaled(size: 11, weight: .bold)) }
+                Button { if busy { state.stopChat(key) } else if let runID { state.stopRun(runID) } } label: { Image(systemName: "stop.fill").font(.scaled(size: 11, weight: .bold)).accessibilityLabel(busy ? "Stop this reply" : "Stop the run") }
                     .buttonStyle(PrimerButtonStyle(variant: .destructive, size: .icon)).help(busy ? "Stop this reply (Esc)" : "Stop the run")
             } else {
-                Button { submit() } label: { Image(systemName: acting ? "hammer.fill" : "arrow.up").font(.scaled(size: 12, weight: .bold)) }
+                Button { submit() } label: { Image(systemName: acting ? "hammer.fill" : "arrow.up").font(.scaled(size: 12, weight: .bold)).accessibilityLabel(acting ? "Have the agent do this" : "Send") }
                     .buttonStyle(PrimerButtonStyle(variant: acting ? .agent : .default, size: .icon))
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.provider(for: agent).ready)
                     .help(state.provider(for: agent).ready ? (acting ? "Have the agent do this (Return)" : "Send (Return). Shift-Return adds a line.") : "Add an API key in Settings first")

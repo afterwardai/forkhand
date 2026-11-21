@@ -16,9 +16,9 @@ struct ChangesCommitsList: View {
         let list = q.isEmpty ? commits : commits.filter { $0.subject.lowercased().contains(q) || $0.author.lowercased().contains(q) || $0.hash.hasPrefix(q) }
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground)
+                Image(systemName: "magnifyingglass").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
                 TextField("Filter commits", text: $query).textFieldStyle(.plain).font(Theme.Font.body)
-                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(Theme.faint) }
+                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear filter") }.buttonStyle(.plain).foregroundStyle(Theme.faint) }
             }
             .padding(.horizontal, 10).frame(height: Theme.Control.md).overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input))
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -61,11 +61,11 @@ struct ChangesCommitsList: View {
                         Text(verbatim: c.author).lineLimit(1)
                         Text(verbatim: Fmt.ago(c.date))
                         Text(verbatim: c.shortHash).font(.scaled(size: 11, design: .monospaced)).foregroundStyle(Theme.faint)
-                        if c.attribution != .human { Image(systemName: "sparkle").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done) }
+                        if c.attribution != .human { Image(systemName: "sparkle").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done).accessibilityLabel("Made with an agent") }
                     }.font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
                 }
                 Spacer(minLength: 4)
-                if unpushed { Image(systemName: "arrow.up").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.info).help("Not pushed yet") }
+                if unpushed { Image(systemName: "arrow.up").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.info).help("Not pushed yet").accessibilityLabel("Not pushed yet") }
             }
             .padding(.horizontal, 14).frame(height: 46)
             .background(on ? Theme.accentFill : Color.clear)

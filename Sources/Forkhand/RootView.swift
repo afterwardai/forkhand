@@ -141,7 +141,7 @@ struct SidebarView: View {
     private var jumpField: some View {
         Button { state.showCommand = true } label: {
             HStack(spacing: 8) {
-                Image(systemName: "command").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground)
+                Image(systemName: "command").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
                 Text("Jump to…").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
                 Spacer(minLength: 0)
                 Kbd(keys: "⌘K")
@@ -155,10 +155,10 @@ struct SidebarView: View {
 
     private var filterField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
+            Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint).accessibilityHidden(true)
             TextField("Filter branches", text: $filter).textFieldStyle(.plain).font(.scaled(size: 13))
             if !filter.isEmpty {
-                Button { filter = "" } label: { Image(systemName: "xmark.circle.fill") }
+                Button { filter = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear filter") }
                     .buttonStyle(.plain).foregroundStyle(Theme.faint)
             }
         }
@@ -171,7 +171,7 @@ struct SidebarView: View {
         Button { repoOpen.toggle() } label: {
             HStack(spacing: 5) {
                 Text("Repository").font(Theme.Font.micro).foregroundStyle(Theme.faint)
-                Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).rotationEffect(.degrees(repoOpen ? 90 : 0)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).rotationEffect(.degrees(repoOpen ? 90 : 0)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 5).contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -186,7 +186,7 @@ struct SidebarView: View {
         let n = badge(s)
         return Button { state.section = s } label: {
             HStack(spacing: 10) {
-                Image(systemName: s.icon).font(.scaled(size: 13)).frame(width: 18)
+                Image(systemName: s.icon).font(.scaled(size: 13)).frame(width: 18).accessibilityHidden(true)
                     .foregroundStyle(selected ? Theme.text : Theme.dim)
                 Text(s.rawValue).font(.scaled(size: 13, weight: selected ? .medium : .regular))
                     .foregroundStyle(selected ? Theme.text : Theme.dim)
@@ -203,7 +203,7 @@ struct SidebarView: View {
     private func sectionHeader(_ title: String, count: Int, open: Binding<Bool>) -> some View {
         Button { withAnimation(.snappy(duration: 0.18)) { open.wrappedValue.toggle() } } label: {
             HStack(spacing: 6) {
-                Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                     .rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 12)
                 Text(title).font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
                 Spacer()
@@ -219,9 +219,9 @@ struct SidebarView: View {
             if open { closedRemotes.insert(remote) } else { closedRemotes.remove(remote) }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                     .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
-                Image(systemName: "cloud").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
+                Image(systemName: "cloud").font(.scaled(size: 12)).foregroundStyle(Theme.dim).accessibilityHidden(true)
                 Text(verbatim: remote).font(.scaled(size: 13)).foregroundStyle(Theme.text)
                 Spacer()
                 Text(verbatim: String(count)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint)
@@ -234,7 +234,7 @@ struct SidebarView: View {
         HStack(spacing: 8) {
             Image(systemName: b.isCurrent ? "checkmark" : "arrow.triangle.branch")
                 .font(.scaled(size: 11, weight: b.isCurrent ? .bold : .regular))
-                .foregroundStyle(b.isCurrent ? Theme.good : Theme.faint).frame(width: 16)
+                .foregroundStyle(b.isCurrent ? Theme.good : Theme.faint).frame(width: 16).accessibilityLabel("Current branch").accessibilityHidden(!b.isCurrent)
             Text(verbatim: b.name).font(.scaled(size: 13, weight: b.isCurrent ? .semibold : .regular))
                 .foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
@@ -254,7 +254,7 @@ struct SidebarView: View {
 
     private func remoteRow(_ b: Branch, remote: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "arrow.triangle.branch").font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16)
+            Image(systemName: "arrow.triangle.branch").font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16).accessibilityHidden(true)
             Text(verbatim: String(b.name.dropFirst(remote.count + 1))).font(.scaled(size: 13))
                 .foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)

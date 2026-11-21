@@ -39,7 +39,7 @@ struct GoalsPanel: View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "target").font(.scaled(size: 14)).foregroundStyle(Theme.agent).padding(.top, 2)
+                Image(systemName: "target").font(.scaled(size: 14)).foregroundStyle(Theme.agent).padding(.top, 2).accessibilityHidden(true)
                 TextField("Give the factory a goal: what should exist when it is done?", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain).font(Theme.Font.body).lineLimit(1...5).focused($focused).onSubmit { plan() }
                 Button { plan() } label: { Label("Plan it", systemImage: "list.bullet.clipboard") }
@@ -69,7 +69,7 @@ struct AgentBadge: View {
     let agent: FactoryAgent
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: agent.icon).font(.scaled(size: 9.5))
+            Image(systemName: agent.icon).font(.scaled(size: 9.5)).accessibilityHidden(true)
             Text(agent.name).font(.scaled(size: 11.5, weight: .medium)).lineLimit(1)
         }
         .foregroundStyle(Theme.mutedForeground)
@@ -94,7 +94,7 @@ struct GoalCard: View {
             HStack(spacing: 10) {
                 Button(action: toggle) {
                     HStack(spacing: 8) {
-                        Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).rotationEffect(.degrees(expanded ? 90 : 0)).frame(width: 10)
+                        Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).rotationEffect(.degrees(expanded ? 90 : 0)).frame(width: 10).accessibilityHidden(true)
                         chip
                         Text(verbatim: goal.title).font(Theme.Font.bodyStrong).lineLimit(1)
                         if goal.plan != nil, !goal.tasks.isEmpty {
@@ -161,7 +161,7 @@ struct GoalCard: View {
                     .help("Open the last step's run to read the changes and commits, and push when you are ready.")
             }
             if goal.state == .failed, goal.tasks.isEmpty { Button("Plan again") { state.replanGoal(goal.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)) }
-            Button { state.deleteGoal(goal.id) } label: { Image(systemName: "xmark") }.buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).help("Remove this goal from the list. Its tasks and branch are kept.")
+            Button { state.deleteGoal(goal.id) } label: { Image(systemName: "xmark").accessibilityLabel("Remove this goal from the list") }.buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).help("Remove this goal from the list. Its tasks and branch are kept.")
         }
     }
 
@@ -232,7 +232,7 @@ struct GoalCard: View {
                     }
                     if task == nil || task?.state == .claimed || task?.state == .failed {
                         ForEach(s.acceptance, id: \.self) { a in
-                            HStack(alignment: .firstTextBaseline, spacing: 5) { Image(systemName: "square").font(.scaled(size: 9)).foregroundStyle(Theme.faint); Text(verbatim: a).fixedSize(horizontal: false, vertical: true) }
+                            HStack(alignment: .firstTextBaseline, spacing: 5) { Image(systemName: "square").font(.scaled(size: 9)).foregroundStyle(Theme.faint).accessibilityHidden(true); Text(verbatim: a).fixedSize(horizontal: false, vertical: true) }
                                 .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
                         }
                         if !s.verification.isEmpty { Text(verbatim: "Verify: " + s.verification).font(Theme.Font.mono).foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.middle) }
@@ -240,7 +240,7 @@ struct GoalCard: View {
                 }
                 Spacer(minLength: 6)
                 if !word.isEmpty {
-                    HStack(spacing: 5) { Circle().fill(color).frame(width: 6, height: 6); Text(word).foregroundStyle(color) }.font(.scaled(size: 12, weight: .medium)).fixedSize()
+                    HStack(spacing: 5) { Circle().fill(color).frame(width: 6, height: 6).accessibilityHidden(true); Text(word).foregroundStyle(color) }.font(.scaled(size: 12, weight: .medium)).fixedSize()
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
@@ -293,11 +293,11 @@ struct TeamChannel: View {
         case .system: ("exclamationmark.triangle", Theme.warning)
         }
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: icon).font(.scaled(size: 10)).foregroundStyle(color).frame(width: 14)
+            Image(systemName: icon).font(.scaled(size: 10)).foregroundStyle(color).frame(width: 14).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(verbatim: TeamMessage.name(m.from)).font(.scaled(size: 12, weight: .semibold))
-                    Image(systemName: "arrow.right").font(.scaled(size: 8)).foregroundStyle(Theme.faint)
+                    Image(systemName: "arrow.right").font(.scaled(size: 8)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                     Text(verbatim: m.to == "team" ? "everyone" : TeamMessage.name(m.to)).font(.scaled(size: 12)).foregroundStyle(m.to == "you" ? Theme.warning : Theme.mutedForeground)
                     if let n = m.step { Text(verbatim: "step \(n)").font(Theme.Font.mono).foregroundStyle(Theme.faint) }
                     Text(verbatim: Ago.short(m.at) == "now" ? "just now" : Ago.short(m.at) + " ago").font(Theme.Font.caption).foregroundStyle(Theme.faint)

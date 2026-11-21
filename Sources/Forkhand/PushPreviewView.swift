@@ -35,7 +35,7 @@ struct CommitStatRow: View {
                 Text(verbatim: c.subject.isEmpty ? "(no message)" : c.subject).font(.scaled(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                 HStack(spacing: 8) {
                     Text(verbatim: c.name).lineLimit(1)
-                    if c.attribution.isAgentInvolved { Image(systemName: "sparkle").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done).help(c.attribution.model ?? c.attribution.agent?.rawValue ?? "Agent-assisted") }
+                    if c.attribution.isAgentInvolved { Image(systemName: "sparkle").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.done).help(c.attribution.model ?? c.attribution.agent?.rawValue ?? "Agent-assisted").accessibilityLabel(c.attribution.model ?? c.attribution.agent?.rawValue ?? "Agent-assisted") }
                     Text(verbatim: Fmt.ago(c.date))
                     Text(verbatim: String(c.hash.prefix(7))).font(.scaled(size: 11, design: .monospaced)).foregroundStyle(Theme.faint)
                 }.font(.scaled(size: 11.5)).foregroundStyle(Theme.dim)
@@ -60,7 +60,7 @@ struct PushPreviewButton: View {
             HStack(spacing: 4) {
                 Group {
                     if state.pushing { ProgressView().controlSize(.small) }
-                    else { Image(systemName: "arrow.up").font(.scaled(size: 14, weight: .medium)) }
+                    else { Image(systemName: "arrow.up").font(.scaled(size: 14, weight: .medium)).accessibilityHidden(true) }
                 }.frame(width: 16, height: 16)
                 if state.ahead > 0 && !state.pushing { Counter(n: state.ahead) }
             }
@@ -68,7 +68,7 @@ struct PushPreviewButton: View {
         }
         .buttonStyle(ChromeButtonStyle(active: open))
         .disabled(state.repo == nil || state.pushing)
-        .help(state.pushing ? "Pushing…" : (state.ahead > 0 ? "Preview and push \(state.ahead) commit\(state.ahead == 1 ? "" : "s")" : "See what a push would send"))
+        .help(state.pushing ? "Pushing…" : (state.ahead > 0 ? "Preview and push \(state.ahead) commit\(state.ahead == 1 ? "" : "s")" : "See what a push would send")).accessibilityLabel(state.pushing ? "Pushing…" : "Preview and push").accessibilityValue(state.ahead > 0 && !state.pushing ? "\(state.ahead) ahead" : "")
         .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
         .popover(isPresented: $open, arrowEdge: .bottom) { PushPreviewView { open = false } }
     }
@@ -110,7 +110,7 @@ struct PushPreviewView: View {
                 }
                 if p.totalCommits == 0 {
                     HStack(spacing: 10) {
-                        Image(systemName: "checkmark.circle.fill").font(.scaled(size: 20)).foregroundStyle(Theme.good)
+                        Image(systemName: "checkmark.circle.fill").font(.scaled(size: 20)).foregroundStyle(Theme.good).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Nothing to push").font(.scaled(size: 13, weight: .semibold))
                             Text(verbatim: "\(p.target) already has every commit on \(p.branch).").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
@@ -134,7 +134,7 @@ struct PushPreviewView: View {
             }
         } else if state.pushPreviewLoaded {
             VStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.branch").font(.scaled(size: 22)).foregroundStyle(Theme.dim)
+                Image(systemName: "arrow.triangle.branch").font(.scaled(size: 22)).foregroundStyle(Theme.dim).accessibilityHidden(true)
                 Text("You aren't on a branch").font(.scaled(size: 13, weight: .semibold))
                 Text("Check out a branch, or make one from this commit, to push it.").font(.scaled(size: 12)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
             }.frame(maxWidth: .infinity).padding(20)
@@ -145,7 +145,7 @@ struct PushPreviewView: View {
 
     private func notice(_ icon: String, _ color: Color, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon).foregroundStyle(color)
+            Image(systemName: icon).foregroundStyle(color).accessibilityHidden(true)
             Text(text).font(.scaled(size: 12.5)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)

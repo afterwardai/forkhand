@@ -22,7 +22,7 @@ struct ToolbarSegment<Pop: View>: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(Theme.dim).frame(width: 16)
+                Image(systemName: icon).foregroundStyle(Theme.dim).frame(width: 16).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(label).font(.scaled(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
                     Text(value).font(.scaled(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
@@ -34,7 +34,7 @@ struct ToolbarSegment<Pop: View>: View {
                         .overlay(Capsule().strokeBorder(badge.color.opacity(0.5)))
                         .foregroundStyle(badge.color)
                 }
-                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint)
+                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
             .frame(minWidth: 70, maxWidth: 210, maxHeight: .infinity, alignment: .leading)
@@ -70,10 +70,10 @@ struct FilterList<Item: Identifiable, Row: View, Footer: View>: View {
         let shown = query.isEmpty ? items : items.filter { matches($0, query) }
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint)
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.faint).accessibilityHidden(true)
                 TextField(prompt, text: $query).textFieldStyle(.plain).focused($focused)
                 if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear search") }
                         .buttonStyle(.plain).foregroundStyle(Theme.faint)
                 }
             }
@@ -115,14 +115,14 @@ struct PickerRow<Trailing: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: icon).foregroundStyle(selected ? Theme.good : Theme.dim).frame(width: 16)
+                Image(systemName: icon).foregroundStyle(selected ? Theme.good : Theme.dim).frame(width: 16).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).fontWeight(selected ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                     if let subtitle { Text(subtitle).font(.scaled(size: 11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle) }
                 }
                 Spacer(minLength: 4)
                 trailing
-                if selected { Image(systemName: "checkmark").font(.scaled(size: 11, weight: .bold)).foregroundStyle(Theme.good) }
+                if selected { Image(systemName: "checkmark").font(.scaled(size: 11, weight: .bold)).foregroundStyle(Theme.good).accessibilityHidden(true) }
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(hover ? Theme.accent.opacity(0.18) : .clear)
@@ -170,7 +170,7 @@ struct WorktreePicker: View {
                 dismiss(); Task { await state.open(URL(fileURLWithPath: w.path)) }
             } trailing: {
                 if w.isMain { Pill(text: "main", color: Theme.accent) }
-                if w.isLocked { Image(systemName: "lock.fill").font(.scaled(size: 11)).foregroundStyle(Theme.dim) }
+                if w.isLocked { Image(systemName: "lock.fill").font(.scaled(size: 11)).foregroundStyle(Theme.dim).accessibilityLabel("Locked") }
             }
         }, footer: {
             Text("\(state.worktrees.count) worktrees").font(.scaled(size: 11)).foregroundStyle(Theme.dim).frame(maxWidth: .infinity)
@@ -230,7 +230,7 @@ struct FetchButton: View {
     private func content(showText: Bool) -> some View {
         HStack(spacing: 8) {
             if state.fetching { ProgressView().controlSize(.small).frame(width: 16) }
-            else { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.dim).frame(width: 16) }
+            else { Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Theme.dim).frame(width: 16).accessibilityHidden(true) }
             if showText {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(state.fetching ? "Fetching…" : "Fetch all").font(.scaled(size: 13, weight: .semibold))
@@ -260,7 +260,7 @@ struct FailureSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 17)).foregroundStyle(Theme.warn)
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 17)).foregroundStyle(Theme.warn).accessibilityHidden(true)
                 Text(failure.title).font(.scaled(size: 15, weight: .semibold))
             }
             if let advice = failure.advice { adviceBox(advice) }
@@ -289,7 +289,7 @@ struct FailureSheet: View {
     private func adviceBox(_ a: GitAdvice) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "lightbulb.fill").foregroundStyle(Theme.accent)
+                Image(systemName: "lightbulb.fill").foregroundStyle(Theme.accent).accessibilityHidden(true)
                 Text(a.summary).font(.scaled(size: 12)).fixedSize(horizontal: false, vertical: true)
             }
             if !a.commands.isEmpty {

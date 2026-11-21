@@ -70,7 +70,7 @@ struct ChromeIconButton: View {
             HStack(spacing: 4) {
                 Group {
                     if busy { ProgressView().controlSize(.small) }
-                    else { Image(systemName: icon).font(.scaled(size: 14, weight: .medium)) }
+                    else { Image(systemName: icon).font(.scaled(size: 14, weight: .medium)).accessibilityHidden(true) }
                 }.frame(width: 16, height: 16)
                 if count > 0 && !busy { Counter(n: count) }
             }
@@ -79,7 +79,7 @@ struct ChromeIconButton: View {
         }
         .buttonStyle(ChromeButtonStyle())
         .disabled(!enabled || busy)
-        .help(busy ? "\(help)…" : (count > 0 ? "\(help) (\(count))" : help))
+        .help(busy ? "\(help)…" : (count > 0 ? "\(help) (\(count))" : help)).accessibilityLabel(busy ? "\(help)…" : help).accessibilityValue(count > 0 && !busy ? "\(count)" : "")
         .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 1) }
     }
 }
@@ -94,7 +94,7 @@ struct TopBar: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: 78)           // room for the traffic lights
             Button { withAnimation(.snappy(duration: 0.2)) { sidebarVisible.toggle() } } label: {
-                Image(systemName: "sidebar.left").font(.scaled(size: 14, weight: .medium))
+                Image(systemName: "sidebar.left").font(.scaled(size: 14, weight: .medium)).accessibilityLabel("Show or hide the sidebar")
                     .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
             }
             .buttonStyle(ChromeButtonStyle()).help("Show or hide the sidebar")

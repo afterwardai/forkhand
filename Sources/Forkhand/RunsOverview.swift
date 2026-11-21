@@ -187,7 +187,7 @@ struct RunsOverview<Catalog: View>: View {
                 Text(verbatim: cal.isDateInToday(r.startedAt) || sort != .started ? r.startedAt.formatted(date: sort == .started ? .omitted : .abbreviated, time: .shortened) : r.startedAt.formatted(date: .omitted, time: .shortened))
                     .foregroundStyle(Theme.mutedForeground).lineLimit(1).frame(width: wStart, alignment: .leading)
                 HStack(spacing: 10) {
-                    Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.mutedForeground).frame(width: 20)
+                    Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.mutedForeground).frame(width: 20).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: r.title).foregroundStyle(Theme.foreground).lineLimit(1)
                         if let pr = state.prSummary(for: r) { Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.mutedForeground).lineLimit(1).opensPR(pr.number) }

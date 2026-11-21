@@ -635,7 +635,7 @@ struct PatternsGallery: View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 24) {
                 IdentityHeader(name: "Orchard Atlas", handle: "@orchardatlas", kind: "Org", blurb: "Agent sessions from product, platform, and design, shared in one org namespace.") {
-                    Image(systemName: "leaf.fill").font(.system(size: 44)).foregroundStyle(Theme.success)
+                    Image(systemName: "leaf.fill").font(.system(size: 44)).foregroundStyle(Theme.success).accessibilityHidden(true)
                 }
             }.padding(28).frame(width: 340, alignment: .topLeading)
             Rectangle().fill(Theme.border).frame(width: 1)

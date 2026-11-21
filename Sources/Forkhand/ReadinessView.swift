@@ -46,7 +46,7 @@ struct ReadinessView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(steps.enumerated()), id: \.offset) { _, st in
                             HStack(spacing: 10) {
-                                Circle().fill(Theme.warn).frame(width: 7, height: 7)
+                                Circle().fill(Theme.warn).frame(width: 7, height: 7).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(st.check).font(.scaled(size: 12.5)).lineLimit(1)
                                     Text(st.category).font(.scaled(size: 11.5)).foregroundStyle(Theme.faint)

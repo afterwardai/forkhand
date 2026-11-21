@@ -111,7 +111,7 @@ struct ActivityView: View {
                 Text("Ignore lockfiles & generated files").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
             }
             .toggleStyle(.switch).controlSize(.small)
-            Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
+            Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle").accessibilityLabel("How is this calculated?") }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("How is this calculated?")
                 .popover(isPresented: $showHelp, arrowEdge: .bottom) { HelpPopover() }
         }
@@ -253,7 +253,7 @@ struct ActivityView: View {
         Button { if sortKey == key { ascending.toggle() } else { sortKey = key; ascending = false } } label: {
             HStack(spacing: 3) {
                 Text(title)
-                if sortKey == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.scaled(size: 8, weight: .bold)) }
+                if sortKey == key { Image(systemName: ascending ? "arrow.up" : "arrow.down").font(.scaled(size: 8, weight: .bold)).accessibilityLabel(ascending ? "Sorted ascending" : "Sorted descending") }
             }.foregroundStyle(sortKey == key ? Theme.text : Theme.dim)
         }.buttonStyle(.plain)
     }
@@ -492,8 +492,8 @@ private struct Tip: View {
 private struct Legend: View {
     var body: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 4) { Circle().fill(Theme.good).frame(width: 8, height: 8); Text("Added") }
-            HStack(spacing: 4) { Circle().fill(Theme.bad).frame(width: 8, height: 8); Text("Removed") }
+            HStack(spacing: 4) { Circle().fill(Theme.good).frame(width: 8, height: 8).accessibilityHidden(true); Text("Added") }
+            HStack(spacing: 4) { Circle().fill(Theme.bad).frame(width: 8, height: 8).accessibilityHidden(true); Text("Removed") }
         }.font(.scaled(size: 12)).foregroundStyle(Theme.dim)
     }
 }
@@ -557,7 +557,7 @@ struct Box<Content: View>: View {
         VStack(spacing: 0) {
             if let title {
                 HStack(spacing: 8) {
-                    if let icon { Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.dim) }
+                    if let icon { Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.dim).accessibilityHidden(true) }
                     Text(title).font(Theme.Font.headline).lineLimit(1).fixedSize()
                     if let count { Counter(n: count) }
                     Spacer(minLength: 8)
@@ -607,7 +607,7 @@ private struct HelpPopover: View {
 private struct BulletLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Circle().fill(Theme.done).frame(width: 5, height: 5).padding(.top, 6)
+            Circle().fill(Theme.done).frame(width: 5, height: 5).padding(.top, 6).accessibilityHidden(true)
             configuration.title
         }
     }
@@ -645,7 +645,7 @@ private struct AgentInvolvement: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(slices) { sl in
                         HStack(spacing: 8) {
-                            Circle().fill(sl.color).frame(width: 8, height: 8)
+                            Circle().fill(sl.color).frame(width: 8, height: 8).accessibilityHidden(true)
                             Text(sl.label).foregroundStyle(Theme.text)
                             Spacer(minLength: 8)
                             Text(verbatim: Fmt.n(sl.count)).foregroundStyle(Theme.dim).monospacedDigit()

@@ -148,7 +148,7 @@ struct MissionControlView: View {
     private func needRow(tag: String, tagColor: Color, title: String, detail: String, action: String, pr: Int? = nil, run: JobRun? = nil, perform: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             HStack(spacing: 7) {
-                Circle().fill(tagColor).frame(width: 7, height: 7)
+                Circle().fill(tagColor).frame(width: 7, height: 7).accessibilityHidden(true)
                 Text(tag).font(.scaled(size: 12.5, weight: .semibold)).foregroundStyle(tagColor).lineLimit(1)
             }.frame(width: 124, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
@@ -333,7 +333,7 @@ struct MissionControlView: View {
                     ForEach(kinds, id: \.name) { k in key(k.name) { RoundedRectangle(cornerRadius: 2).fill(k.color) } }
                     key("Running now") { RoundedRectangle(cornerRadius: 2).fill(Theme.agent) }
                     key("Failed") { RoundedRectangle(cornerRadius: 2).fill(Theme.bad.opacity(0.35)).overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.bad)) }
-                    key("Posted to GitHub") { Circle().fill(Theme.text).frame(width: 6, height: 6) }
+                    key("Posted to GitHub") { Circle().fill(Theme.text).frame(width: 6, height: 6).accessibilityHidden(true) }
                 }.padding(.top, 2)
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
@@ -346,7 +346,7 @@ struct MissionControlView: View {
         return RoundedRectangle(cornerRadius: 3)
             .fill(s.failed ? Theme.bad.opacity(0.35) : c.opacity(s.live ? 1 : 0.9))
             .overlay { if s.failed { RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.bad) } }
-            .overlay(alignment: .topTrailing) { if s.posted { Circle().fill(Theme.text).frame(width: 6, height: 6).overlay(Circle().strokeBorder(Theme.inset, lineWidth: 1.5).padding(-1.5)).offset(x: 3, y: -5) } }
+            .overlay(alignment: .topTrailing) { if s.posted { Circle().fill(Theme.text).frame(width: 6, height: 6).accessibilityLabel("Posted to GitHub").overlay(Circle().strokeBorder(Theme.inset, lineWidth: 1.5).padding(-1.5)).offset(x: 3, y: -5) } }
             .contentShape(Rectangle())
     }
 

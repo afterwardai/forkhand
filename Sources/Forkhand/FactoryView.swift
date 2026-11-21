@@ -29,7 +29,7 @@ struct FactoryView: View {
             Rectangle().fill(Theme.line).frame(height: 1)
             if state.factoryFiles.isEmpty && state.repo != nil {
                 VStack(spacing: 10) {
-                    Image(systemName: "curlybraces").font(.scaled(size: 28)).foregroundStyle(Theme.faint)
+                    Image(systemName: "curlybraces").font(.scaled(size: 28)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                     Text("This repository has no .factory folder yet").font(.scaled(size: 14, weight: .medium))
                     Text("Add starting files for the tasks, gates, triggers and budgets. Until then the app uses its own defaults.").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim).frame(maxWidth: 420).multilineTextAlignment(.center)
                     Button("Create the starting files") { state.createFactoryDefaults(); text = state.factoryFiles[path] ?? "" }.buttonStyle(PrimerButtonStyle(accent: true))
@@ -68,7 +68,7 @@ struct FactoryView: View {
             ForEach(files, id: \.self) { f in
                 Button { path = f } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "doc.text").font(.scaled(size: 12)).foregroundStyle(Theme.faint)
+                        Image(systemName: "doc.text").font(.scaled(size: 12)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                         Text(f.split(separator: "/").last.map(String.init) ?? f).font(.scaled(size: 13, weight: f == path ? .semibold : .regular)).foregroundStyle(f == path ? Theme.text : Theme.dim)
                         if state.factoryFiles[f] == nil { Text("not created").font(.scaled(size: 11)).foregroundStyle(Theme.faint) }
                     }.padding(.horizontal, 10).frame(height: 25).frame(maxWidth: .infinity, alignment: .leading).actionRow(selected: f == path).contentShape(Rectangle())
@@ -79,7 +79,7 @@ struct FactoryView: View {
 
     private var editor: some View {
         VStack(spacing: 0) {
-            HStack { Text(".factory/" + path).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.dim); if dirty { Circle().fill(Theme.warn).frame(width: 6, height: 6) }; Spacer() }
+            HStack { Text(".factory/" + path).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.dim); if dirty { Circle().fill(Theme.warn).frame(width: 6, height: 6).accessibilityLabel("Unsaved changes") }; Spacer() }
                 .padding(.horizontal, 16).frame(height: 32).background(Theme.panel)
             Rectangle().fill(Theme.line).frame(height: 1)
             TextEditor(text: $text).font(.scaled(size: 12.5, design: .monospaced)).scrollContentBackground(.hidden).padding(10).background(Theme.inset)
@@ -106,7 +106,7 @@ struct FactoryView: View {
                 Box(title: "Gates the agent can't edit") {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(state.factory.gates, id: \.self) { g in
-                            HStack(spacing: 8) { Circle().fill(Theme.good).frame(width: 6, height: 6); Text(g.name).font(.scaled(size: 12.5)); Spacer(); Text(g.note).font(.scaled(size: 12)).foregroundStyle(Theme.faint) }
+                            HStack(spacing: 8) { Circle().fill(Theme.good).frame(width: 6, height: 6).accessibilityHidden(true); Text(g.name).font(.scaled(size: 12.5)); Spacer(); Text(g.note).font(.scaled(size: 12)).foregroundStyle(Theme.faint) }
                         }
                         Text("Read from the base branch, so a PR can't loosen its own rules.").font(.scaled(size: 12)).foregroundStyle(Theme.dim)
                     }.padding(13)

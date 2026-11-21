@@ -73,10 +73,10 @@ struct CommitDetail: View {
                 Button {
                     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c.hash, forType: .string); copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-                } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.scaled(size: 11)) }
+                } label: { Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.scaled(size: 11)).accessibilityLabel(copied ? "Copied" : "Copy the full hash") }
                     .buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("Copy the full hash")
                 if let slug = state.githubSlug, let u = URL(string: "https://github.com/\(slug)/commit/\(c.hash)") {
-                    Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square").font(.scaled(size: 11)) }
+                    Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square").font(.scaled(size: 11)).accessibilityLabel("View on GitHub") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("View on GitHub")
                 }
             }
@@ -90,7 +90,7 @@ struct CommitDetail: View {
                 HStack(spacing: 6) {
                     chip(c.shortHash)
                     if let p = c.parents.first {
-                        Image(systemName: "arrow.left").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                        Image(systemName: "arrow.left").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                         chip(String(p.prefix(7))).help(c.parents.count > 1 ? "The first of \(c.parents.count) parents" : "Its parent")
                     }
                 }

@@ -29,7 +29,7 @@ struct StepList: View {
 
     private func line<C: View>(_ icon: String, @ViewBuilder _ content: () -> C) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: icon).font(.scaled(size: 10)).foregroundStyle(Theme.faint).frame(width: 14)
+            Image(systemName: icon).font(.scaled(size: 10)).foregroundStyle(Theme.faint).frame(width: 14).accessibilityHidden(true)
             content().fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -44,7 +44,7 @@ struct LiveReplyView: View {
             if showSteps, !live.steps.isEmpty { StepList(steps: live.steps) }
             if !live.thinking.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "brain").font(.scaled(size: 10)).foregroundStyle(Theme.faint).frame(width: 14)
+                    Image(systemName: "brain").font(.scaled(size: 10)).foregroundStyle(Theme.faint).frame(width: 14).accessibilityHidden(true)
                     // The end of the thought is what is new, so that is what is kept in view.
                     Text(verbatim: live.thinking.count > 600 ? "…" + live.thinking.suffix(600) : live.thinking)
                         .font(Theme.Font.caption).italic().foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)

@@ -29,7 +29,7 @@ struct ThemeSwatch: View {
                 }
                 .frame(height: 54)
                 HStack(spacing: 6) {
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle").font(.scaled(size: 11)).foregroundStyle(selected ? Theme.accent : Theme.faint)
+                    Image(systemName: selected ? "largecircle.fill.circle" : "circle").font(.scaled(size: 11)).foregroundStyle(selected ? Theme.accent : Theme.faint).accessibilityHidden(true)
                     Text(verbatim: theme.title.replacingOccurrences(of: "GitHub ", with: "")).font(.scaled(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
                     Spacer(minLength: 0)
                 }

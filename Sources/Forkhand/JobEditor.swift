@@ -38,7 +38,7 @@ struct JobBar: View {
         let ready = state.scanProvider.ready
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: "sparkles").font(.scaled(size: 12)).foregroundStyle(Theme.agent)
+                Image(systemName: "sparkles").font(.scaled(size: 12)).foregroundStyle(Theme.agent).accessibilityHidden(true)
                 Text("Run with an agent").font(Theme.Font.bodyStrong)
                 Spacer()
                 Button { state.showJobEditor = true } label: { Label("Customize", systemImage: "slider.horizontal.3") }
@@ -92,15 +92,15 @@ struct JobChip: View {
         HStack(spacing: 0) {
             Button(action: run) {
                 HStack(spacing: 6) {
-                    if state == .running { ProgressView().controlSize(.mini).tint(Theme.agent) } else { Image(systemName: icon).font(.scaled(size: 11)) }
+                    if state == .running { ProgressView().controlSize(.mini).tint(Theme.agent) } else { Image(systemName: icon).font(.scaled(size: 11)).accessibilityHidden(true) }
                     Text(title).font(.scaled(size: 12.5, weight: .medium))
-                    if edits { Image(systemName: "pencil").font(.scaled(size: 9)).foregroundStyle(Theme.faint).help("This job edits files in its own worktree") }
+                    if edits { Image(systemName: "pencil").font(.scaled(size: 9)).foregroundStyle(Theme.faint).help("This job edits files in its own worktree").accessibilityLabel("This job edits files in its own worktree") }
                     switch state {
                     case .done:
-                        if let posted { Image(systemName: posted.icon).font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.success).help(posted.label) }
-                        else { Image(systemName: "checkmark").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.success) }
-                    case .failed: Circle().fill(Theme.danger).frame(width: 6, height: 6)
-                    case .waiting: Circle().fill(Theme.warning).frame(width: 6, height: 6)
+                        if let posted { Image(systemName: posted.icon).font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.success).help(posted.label).accessibilityLabel(posted.label) }
+                        else { Image(systemName: "checkmark").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.success).accessibilityLabel("Done") }
+                    case .failed: Circle().fill(Theme.danger).frame(width: 6, height: 6).accessibilityLabel("Failed")
+                    case .waiting: Circle().fill(Theme.warning).frame(width: 6, height: 6).accessibilityLabel("Waiting")
                     default: EmptyView()
                     }
                 }
@@ -109,7 +109,7 @@ struct JobChip: View {
             .buttonStyle(.plain).disabled(!enabled).help(help)
             if let open {
                 Rectangle().fill(Theme.border).frame(width: 1, height: 14)
-                Button(action: open) { Image(systemName: state == .running ? "text.bubble" : "doc.text").font(.scaled(size: 11)).foregroundStyle(Theme.mutedForeground).frame(width: 26, height: Theme.Control.sm).contentShape(Rectangle()) }
+                Button(action: open) { Image(systemName: state == .running ? "text.bubble" : "doc.text").font(.scaled(size: 11)).accessibilityLabel(state == .running ? "Watch it work" : "Open the last result").foregroundStyle(Theme.mutedForeground).frame(width: 26, height: Theme.Control.sm).contentShape(Rectangle()) }
                     .buttonStyle(.plain).help(state == .running ? "Watch it work" : "Open the last result")
             }
         }
@@ -182,7 +182,7 @@ struct JobEditorSheet: View {
     private func row(_ title: String, _ icon: String, selected: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.mutedForeground).frame(width: 16)
+                Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(Theme.mutedForeground).frame(width: 16).accessibilityHidden(true)
                 Text(title).font(Theme.Font.body).foregroundStyle(selected ? Theme.foreground : Theme.mutedForeground).lineLimit(1)
                 Spacer(minLength: 0)
             }.padding(.horizontal, 10).frame(height: 27).actionRow(selected: selected).contentShape(Rectangle())
@@ -196,7 +196,7 @@ struct JobEditorSheet: View {
         else if let k = viewing { builtinDetail(k) }
         else {
             VStack(spacing: 8) {
-                Image(systemName: "slider.horizontal.3").font(.scaled(size: 26)).foregroundStyle(Theme.faint)
+                Image(systemName: "slider.horizontal.3").font(.scaled(size: 26)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                 Text("Pick a job to edit, or create a new one").font(Theme.Font.bodyStrong)
                 Text("Start from a template such as a security audit or release notes, or write your own instructions. Keep a job in this repository, where the team shares it, or globally on this Mac for every repository.")
                     .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).multilineTextAlignment(.center).frame(maxWidth: 380)
@@ -206,7 +206,7 @@ struct JobEditorSheet: View {
 
     private func builtinDetail(_ k: JobKind) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) { Image(systemName: k.icon).font(.scaled(size: 18)).foregroundStyle(Theme.info); Text(k.title).font(Theme.Font.title) }
+            HStack(spacing: 10) { Image(systemName: k.icon).font(.scaled(size: 18)).foregroundStyle(Theme.info).accessibilityHidden(true); Text(k.title).font(Theme.Font.title) }
             Text(k.summary).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
             Text("Built in jobs are part of the app and can't be edited.").font(Theme.Font.caption).foregroundStyle(Theme.faint)
             if let copy = JobTemplates.builtinCopy(k) {
@@ -242,7 +242,7 @@ struct JobEditorSheet: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 34), spacing: 6)], spacing: 6) {
                             ForEach(icons, id: \.self) { s in
                                 Button { draft?.icon = s } label: {
-                                    Image(systemName: s).font(.scaled(size: 13)).frame(width: 34, height: 30)
+                                    Image(systemName: s).font(.scaled(size: 13)).frame(width: 34, height: 30).accessibilityLabel("Icon \(s)")
                                         .foregroundStyle(t.icon == s ? Theme.primaryForeground : Theme.mutedForeground)
                                         .background(t.icon == s ? Theme.primary : Theme.secondary, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
                                 }.buttonStyle(.plain)

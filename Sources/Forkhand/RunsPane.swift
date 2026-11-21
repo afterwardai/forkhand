@@ -48,7 +48,7 @@ struct RunsWorkspace: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { composing = true } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "square.and.pencil").font(.scaled(size: 12))
+                    Image(systemName: "square.and.pencil").font(.scaled(size: 12)).accessibilityHidden(true)
                     Text("New chat").font(Theme.Font.bodyStrong)
                     Spacer()
                 }
@@ -75,13 +75,13 @@ struct RunsWorkspace: View {
         let chat = r.custom?.templateID == AppState.chatTemplateID || r.external != nil
         return Button { if NSEvent.modifierFlags.contains(.command) { state.openRun(r.id, from: viewID) } else { show(r.id) } } label: {
             HStack(alignment: .top, spacing: 9) {
-                Image(systemName: r.icon).font(.scaled(size: 11)).foregroundStyle(on ? Theme.agent : Theme.mutedForeground).frame(width: 16).padding(.top, 2)
+                Image(systemName: r.icon).font(.scaled(size: 11)).foregroundStyle(on ? Theme.agent : Theme.mutedForeground).frame(width: 16).padding(.top, 2).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: chat ? r.title : r.label).font(Theme.Font.body.weight(on ? .semibold : .regular)).foregroundStyle(Theme.foreground).lineLimit(1)
                     HStack(spacing: 6) {
-                        Circle().fill(tone(r.status)).frame(width: 6, height: 6)
+                        Circle().fill(tone(r.status)).frame(width: 6, height: 6).accessibilityHidden(true)
                         Text(verbatim: r.status == .running ? r.external.flatMap { Harness.named($0.tool) }.map { "In " + $0.name } ?? word(r.status) : word(r.status)).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-                        if r.writes { Image(systemName: "arrow.triangle.branch").font(.scaled(size: 9)).foregroundStyle(Theme.faint).help("Works in its own worktree") }
+                        if r.writes { Image(systemName: "arrow.triangle.branch").font(.scaled(size: 9)).foregroundStyle(Theme.faint).help("Works in its own worktree").accessibilityLabel("Works in its own worktree") }
                         if let m = r.agent?.model ?? r.model { ModelLabel(model: m, size: 11, font: Theme.Font.caption).foregroundStyle(Theme.faint) }
                         Spacer(minLength: 2)
                         Text(verbatim: Self.ago(r.startedAt)).foregroundStyle(Theme.faint).fixedSize()

@@ -8,7 +8,7 @@ struct ExternalBar: View {
     var body: some View {
         let tool = run.external.flatMap { Harness.named($0.tool) }
         HStack(spacing: 10) {
-            Image(systemName: "arrow.up.forward.app").foregroundStyle(Theme.agent)
+            Image(systemName: "arrow.up.forward.app").foregroundStyle(Theme.agent).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: "Working in \(tool?.name ?? "another tool")").font(Theme.Font.bodyStrong)
                 Text(run.external?.style == .terminal ? "This ends by itself when the tool exits." : "Mark it done when you have finished there.")
@@ -44,7 +44,7 @@ struct RunSessionPane: View {
                     if let wt = run.worktree {
                         HStack(spacing: 8) {
                             row("externaldrive", run.branch != nil ? "Worktree" : "Folder", (wt as NSString).abbreviatingWithTildeInPath, mono: true)
-                            Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: wt)]) } label: { Image(systemName: "arrow.up.forward.square") }
+                            Button { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: wt)]) } label: { Image(systemName: "arrow.up.forward.square").accessibilityLabel("Show in Finder") }
                                 .buttonStyle(PrimerButtonStyle(variant: .ghost, size: .icon)).help("Show in Finder")
                         }
                     } else { row("externaldrive", "Folder", "Your checkout, read only") }
@@ -56,7 +56,7 @@ struct RunSessionPane: View {
                 if tool == nil {
                     group("Model") {
                         HStack(spacing: 10) {
-                            Image(systemName: "sparkle").font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16)
+                            Image(systemName: "sparkle").font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16).accessibilityHidden(true)
                             Text("Model").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
                             Spacer(minLength: 8)
                             ModelLabel(model: run.agent?.model ?? run.model ?? state.defaultAgent.model)
@@ -90,7 +90,7 @@ struct RunSessionPane: View {
                     }
                     if !run.posts.isEmpty {
                         HStack(spacing: 10) {
-                            Image(systemName: "paperplane").font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16)
+                            Image(systemName: "paperplane").font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16).accessibilityHidden(true)
                             Text("Posted").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
                             Spacer(minLength: 8)
                             ForEach(Array(run.posts.enumerated()), id: \.offset) { _, p in PostChip(post: p, pr: run.prNumber) }
@@ -124,7 +124,7 @@ struct RunSessionPane: View {
 
     private func row(_ icon: String, _ label: String, _ value: String, mono: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: icon).font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16)
+            Image(systemName: icon).font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16).accessibilityHidden(true)
             Text(label).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
             Spacer(minLength: 8)
             Text(verbatim: value).font(mono ? Theme.Font.mono : Theme.Font.body).lineLimit(2).multilineTextAlignment(.trailing).truncationMode(.middle).textSelection(.enabled)

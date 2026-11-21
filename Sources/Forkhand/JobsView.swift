@@ -165,7 +165,7 @@ struct JobsView: View {
         let kind: JobKind = { if case .builtin(let k) = choice { return k }; return .custom }()
         return Box {
             HStack(alignment: .top, spacing: 14) {
-                Image(systemName: choice.icon).font(.scaled(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2)
+                Image(systemName: choice.icon).font(.scaled(size: 18)).foregroundStyle(Theme.accent).frame(width: 28).padding(.top, 2).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text(choice.title).font(.scaled(size: 14, weight: .semibold))
@@ -268,7 +268,7 @@ struct JobResultView: View {
         VStack(spacing: 0) {
             if live.status == .queued {
                 VStack(spacing: 10) {
-                    Image(systemName: "clock").font(.scaled(size: 22)).foregroundStyle(Theme.dim)
+                    Image(systemName: "clock").font(.scaled(size: 22)).foregroundStyle(Theme.dim).accessibilityHidden(true)
                     Text("Every agent slot is busy. This starts when one is free.").font(Theme.Font.body).foregroundStyle(Theme.dim)
                     Button("Cancel") { state.cancelQueued(live.id) }.buttonStyle(PrimerButtonStyle())
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -296,7 +296,7 @@ struct JobResultView: View {
                     Button { state.fullRun = nil } label: { Label("Exit full view", systemImage: "arrow.down.right.and.arrow.up.left") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)).keyboardShortcut(.cancelAction).help("Back to the run (Esc)")
                 } else {
-                    Button { state.fullRun = live.id } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(size: 11, weight: .semibold)) }
+                    Button { state.fullRun = live.id } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.scaled(size: 11, weight: .semibold)).accessibilityLabel("View this in full") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .icon)).help("View this in full")
                 }
             }.padding(.vertical, 6).padding(.horizontal, 12).padding(.leading, full ? 72 : 0)     // clear of the window's close buttons
@@ -342,7 +342,7 @@ struct JobResultView: View {
             PlanApprovalView(run: live)
         case .failed:
             VStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 24)).foregroundStyle(Theme.warn)
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 24)).foregroundStyle(Theme.warn).accessibilityHidden(true)
                 Text(verbatim: live.error ?? "The job failed.").font(.scaled(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
                 HStack {
                     Button("Settings") { state.section = .settings }.buttonStyle(PrimerButtonStyle())
@@ -695,7 +695,7 @@ struct JobConversationView: View {
         if let out = answer {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Circle().fill(Theme.agent).frame(width: 6, height: 6)
+                    Circle().fill(Theme.agent).frame(width: 6, height: 6).accessibilityHidden(true)
                     Text("Agent").font(Theme.Font.micro).foregroundStyle(Theme.mutedForeground)
                     if let m = run.model { ModelLabel(model: m, size: 12).foregroundStyle(Theme.faint) }
                     if let c = run.costUSD { Text(String(format: "$%.2f", c)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }
@@ -714,7 +714,7 @@ struct JobConversationView: View {
             .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).id("answer")
         } else if upTo == nil, run.status == .failed {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2)
+                Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2).accessibilityHidden(true)
                 Text(verbatim: run.error ?? "The job failed.").font(.scaled(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }.padding(.horizontal, 14).padding(.vertical, 8)
         }
@@ -803,14 +803,14 @@ struct JobConversationView: View {
 
     @ViewBuilder private func icon(_ e: JobEvent) -> some View {
         switch e.kind {
-        case .started: Image(systemName: "play.circle").foregroundStyle(Theme.dim)
-        case .said: Image(systemName: "sparkle").foregroundStyle(Theme.accent)
-        case .thought: Image(systemName: "brain").foregroundStyle(Theme.faint)
+        case .started: Image(systemName: "play.circle").foregroundStyle(Theme.dim).accessibilityHidden(true)
+        case .said: Image(systemName: "sparkle").foregroundStyle(Theme.accent).accessibilityHidden(true)
+        case .thought: Image(systemName: "brain").foregroundStyle(Theme.faint).accessibilityHidden(true)
         case .partial: EmptyView()
         case .tool:
             Image(systemName: e.title == "Read" ? "doc.text" : e.title == "Grep" ? "magnifyingglass" : e.title == "Glob" ? "folder" : e.title == "Bash" ? "terminal" : "wrench")
-                .foregroundStyle(Theme.dim)
-        case .toolResult: Image(systemName: "arrow.turn.down.right").foregroundStyle(e.isError ? Theme.bad : Theme.faint)
+                .foregroundStyle(Theme.dim).accessibilityHidden(true)
+        case .toolResult: Image(systemName: "arrow.turn.down.right").foregroundStyle(e.isError ? Theme.bad : Theme.faint).accessibilityHidden(true)
         }
     }
 }
@@ -852,7 +852,7 @@ struct PlanApprovalView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.warn)
+                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.warn).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Approve the plan").font(.scaled(size: 13.5, weight: .semibold))
                     Text("No code is written until you approve. Edit the plan if it needs changing; the agent will follow your version.").font(.scaled(size: 12)).foregroundStyle(Theme.dim)

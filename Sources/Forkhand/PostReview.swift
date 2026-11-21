@@ -91,7 +91,7 @@ struct ReviewPostSheet: View {
                                 Text(verbatim: d.title).font(Theme.Font.body).lineLimit(1)
                                 Spacer(minLength: 6)
                                 Text(verbatim: "\((d.path as NSString).lastPathComponent):\(d.line)").font(Theme.Font.mono).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-                                Button { if open.contains(d.id) { open.remove(d.id) } else { open.insert(d.id) } } label: { Image(systemName: open.contains(d.id) ? "chevron.up" : "chevron.down").font(.scaled(size: 10, weight: .bold)) }
+                                Button { if open.contains(d.id) { open.remove(d.id) } else { open.insert(d.id) } } label: { Image(systemName: open.contains(d.id) ? "chevron.up" : "chevron.down").font(.scaled(size: 10, weight: .bold)).accessibilityLabel("Read or edit the comment") }
                                     .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).help("Read or edit the comment")
                             }
                             if open.contains(d.id) {

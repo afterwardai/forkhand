@@ -32,7 +32,7 @@ struct MarkdownView: View {
         case .numbered(let level, let number):
             item(level: level) { Text(verbatim: number + ".").foregroundStyle(Theme.mutedForeground).monospacedDigit() } text: { inline(b.text) }
         case .task(let level, let done):
-            item(level: level) { Image(systemName: done ? "checkmark.square.fill" : "square").foregroundStyle(done ? Theme.success : Theme.faint) } text: {
+            item(level: level) { Image(systemName: done ? "checkmark.square.fill" : "square").foregroundStyle(done ? Theme.success : Theme.faint).accessibilityLabel(done ? "Completed" : "Not completed") } text: {
                 inline(b.text).foregroundStyle(done ? Theme.mutedForeground : Theme.foreground)
             }
         case .quote:

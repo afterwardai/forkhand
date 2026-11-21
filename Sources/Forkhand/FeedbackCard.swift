@@ -51,7 +51,7 @@ struct FeedbackCard: View {
                 if !fb.changesBy.isEmpty { Chip(text: "Changes requested", tone: .bad) }
                 else if !fb.approvedBy.isEmpty { Chip(text: "Approved", tone: .good, icon: "checkmark") }
             }
-            Button { Task { await state.loadFeedback(pr.number, force: true) } } label: { Image(systemName: "arrow.clockwise").font(.scaled(size: 11)) }
+            Button { Task { await state.loadFeedback(pr.number, force: true) } } label: { Image(systemName: "arrow.clockwise").font(.scaled(size: 11)).accessibilityLabel("Read the reviews again") }
                 .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).help("Read the reviews again")
         }
     }
@@ -132,7 +132,7 @@ struct FeedbackCard: View {
         let open = expanded.contains(t.id) || !long
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: t.isResolved ? "checkmark.circle.fill" : "circle.dotted").foregroundStyle(t.isResolved ? Theme.success : Theme.warning).font(.scaled(size: 12))
+                Image(systemName: t.isResolved ? "checkmark.circle.fill" : "circle.dotted").foregroundStyle(t.isResolved ? Theme.success : Theme.warning).accessibilityLabel(t.isResolved ? "Resolved" : "Unresolved").font(.scaled(size: 12))
                 Button { state.fullReview = FullReview(pr: pr.number, path: t.path) } label: {
                     Text(verbatim: t.location).font(Theme.Font.mono).foregroundStyle(Theme.info).lineLimit(1).truncationMode(.head)
                 }.buttonStyle(.plain).help("Show this file in the code")
@@ -158,7 +158,7 @@ struct FeedbackCard: View {
     }
 
     private func openLink(_ u: URL) -> some View {
-        Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square").font(.scaled(size: 11)) }
+        Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square").font(.scaled(size: 11)).accessibilityLabel("Open on GitHub") }
             .buttonStyle(.plain).foregroundStyle(Theme.mutedForeground).help("Open on GitHub")
     }
 }
@@ -180,7 +180,7 @@ struct FeedbackBadges: View {
     }
     private func badge(_ icon: String, _ text: String, _ color: Color, _ help: String) -> some View {
         HStack(spacing: 3) {
-            Image(systemName: icon).font(.scaled(size: 10, weight: .semibold))
+            Image(systemName: icon).font(.scaled(size: 10, weight: .semibold)).accessibilityHidden(true)
             Text(text).font(.scaled(size: 11.5, weight: .medium).monospacedDigit())
         }.foregroundStyle(color).help(help)
     }

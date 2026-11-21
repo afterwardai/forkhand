@@ -150,7 +150,7 @@ struct PostedIcons: View {
             HStack(spacing: 4) {
                 ForEach(kinds, id: \.self) { k in
                     PostedLink(url: state.postURL(pr: pr, kind: k), label: k.label) {
-                        Image(systemName: k.icon).font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.success)
+                        Image(systemName: k.icon).font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.success).accessibilityHidden(true)
                             .frame(width: 18, height: 18).background(Theme.success.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.success.opacity(0.3)))
                     }

@@ -239,7 +239,7 @@ struct TaskThreadList: View {
         case .followUp: ("clock", Theme.mutedForeground)
         }
         return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).font(.scaled(size: 13)).foregroundStyle(color).frame(width: 18)
+            Image(systemName: icon).font(.scaled(size: 13)).foregroundStyle(color).frame(width: 18).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(verbatim: label(n)).font(Theme.Font.bodyStrong)

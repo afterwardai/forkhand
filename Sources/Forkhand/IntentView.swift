@@ -54,7 +54,7 @@ struct IntentCard: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(items, id: \.title) { e in
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: icon(e.level)).foregroundStyle(color(e.level)).font(.scaled(size: 12.5)).frame(width: 16)
+                    Image(systemName: icon(e.level)).foregroundStyle(color(e.level)).font(.scaled(size: 12.5)).frame(width: 16).accessibilityLabel(e.level == .good ? "Good" : e.level == .warn ? "Warning" : "Info")
                     VStack(alignment: .leading, spacing: 1) {
                         Text(e.title).font(.scaled(size: 12.5, weight: .semibold))
                         Text(verbatim: e.detail.replacingOccurrences(of: "`", with: "")).font(.scaled(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
@@ -95,7 +95,7 @@ struct IntentCard: View {
             if s.tests.runs > 0 {
                 HStack(spacing: 5) {
                     Image(systemName: s.tests.lastResult == .failed ? "xmark.circle.fill" : s.tests.lastResult == .passed ? "checkmark.circle.fill" : "questionmark.circle")
-                        .foregroundStyle(s.tests.lastResult == .failed ? Theme.bad : s.tests.lastResult == .passed ? Theme.good : Theme.dim)
+                        .foregroundStyle(s.tests.lastResult == .failed ? Theme.bad : s.tests.lastResult == .passed ? Theme.good : Theme.dim).accessibilityLabel(s.tests.lastResult == .failed ? "Last run failed" : s.tests.lastResult == .passed ? "Last run passed" : "No result yet")
                     Text(verbatim: "Tests ran \(s.tests.runs)×" + (s.tests.failedRuns > 0 ? ", \(s.tests.failedRuns) failed" : "")).foregroundStyle(Theme.dim)
                 }.font(.scaled(size: 12))
             }

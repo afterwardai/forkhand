@@ -4,10 +4,12 @@ import ForkhandCore
 
 struct ForkhandApp: App {
     @State private var state = AppState()
+    @State private var updates = Updates()
     @AppStorage("useGravatar") private var useGravatar = false
     @AppStorage("sidebarVisible") private var sidebarVisible = true
 
     init() {
+        Diagnostics.install()
         // Running from `swift run` has no bundle; make the process a regular GUI app.
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -52,8 +54,23 @@ struct ForkhandApp: App {
                 Button("Zoom Out") { state.zoom(-1) }.keyboardShortcut("-", modifiers: .command).disabled(state.textScale <= Theme.minTextScale + 0.001)
                 Button("Actual Size") { state.zoom(0) }.keyboardShortcut("0", modifiers: .command)
             }
-            CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { state.section = .settings }.keyboardShortcut(",", modifiers: .command)
+            CommandGroup(replacing: .appInfo) {
+                Button("About \(AppInfo.name)") {
+                    NSApp.orderFrontStandardAboutPanel(options: [
+                        .applicationName: AppInfo.name, .applicationVersion: AppInfo.version(), .version: AppInfo.build(),
+                        .credits: NSAttributedString(string: "Review, run and ship work done by people and agents.\n\n" + AppInfo.diagnostics(recentCrashFiles: Diagnostics.recent()),
+                                                     attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]),
+                    ])
+                }
+                if updates.isAvailable { Button("Check for Updates…") { updates.checkForUpdates() } }
+            }
+            CommandGroup(after: .help) {
+                Divider()
+                Button("Copy Diagnostics") { Diagnostics.copyDiagnostics() }
+                Button("Show Crash Reports") { Diagnostics.showCrashReports() }
+            }
+            // The Settings scene below supplies "Settings…" and ⌘, itself; these two are the app's own.
+            CommandGroup(after: .appSettings) {
                 Button("Command Palette…") { state.showCommand.toggle() }.keyboardShortcut("k", modifiers: .command)
                 Button("Find or Open a Pull Request…") { state.showCommand = true }.keyboardShortcut("f", modifiers: .command)
             }
@@ -79,6 +96,13 @@ struct ForkhandApp: App {
                 Button("Previous Commit") { state.section = .history; Task { await state.moveSelection(-1) } }
                     .keyboardShortcut(.upArrow, modifiers: .command)
             }
+        }
+        // The standard Settings window (⌘,): the same page the sidebar's Settings entry shows.
+        Settings {
+            SettingsView()
+                .environment(state)
+                .frame(width: 720, height: 720)
+                .preferredColorScheme(state.theme.isDark ? .dark : .light)
         }
     }
 }

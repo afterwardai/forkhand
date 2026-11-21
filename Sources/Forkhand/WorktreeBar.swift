@@ -53,7 +53,7 @@ struct WorktreeBar: View {
         VStack(alignment: .leading, spacing: 10) {
             FlowLayout(spacing: 8) {
                 HStack(spacing: 6) {
-                    Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.mutedForeground)
+                    Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.mutedForeground).accessibilityHidden(true)
                     Text(verbatim: run.branch ?? "").font(Theme.Font.mono).lineLimit(1).truncationMode(.middle)
                 }
                 if let info {
@@ -235,7 +235,7 @@ struct CommitsCard: View {
                                         .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                                 }
                                 Spacer(minLength: 4)
-                                Image(systemName: "chevron.right").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint)
+                                Image(systemName: "chevron.right").font(.scaled(size: 10, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
                             }
                             .padding(.horizontal, 14).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain).help("Read what this commit changed")
