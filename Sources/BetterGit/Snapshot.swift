@@ -34,7 +34,12 @@ enum Snapshot {
             case "shell-activity": state.section = .activity; await state.loadActivity()
             case "shell-owners": state.section = .owners; state.injectSamplePRs()
             case "shell-stacks": state.section = .owners; state.injectSamplePRs()
-            case "shell-changes": state.section = .changes
+            case "shell-changes", "shell-changes-commits": state.section = .changes; state.ahead = view == "shell-changes" ? 0 : 2
+            case "shell-team", "shell-team-profile", "shell-team-record", "shell-team-new", "shell-team-narrow", "shell-team-templates", "shell-team-jobs", "shell-team-runs":
+                injectGoals(state); injectTeam(state); state.section = .agents
+                state.agentsTab = view == "shell-team-templates" ? "templates" : view == "shell-team-jobs" ? "jobs" : "team"
+                if view == "shell-team-runs" { state.section = .jobs }
+                if view == "shell-team-new" { state.teamDraft = AgentDraft(from: AgentTemplate.builtIn[4].agent(knownSkills: state.agentSkills), new: true, copy: true, keepName: true) }
             case "shell-tasks", "shell-tasks-thread", "shell-tasks-team", "shell-goals":
                 state.section = .pipeline; state.injectSamplePRs(); state.githubUser = "ann"; injectTasks(state)
                 UserDefaults.standard.set(view == "shell-tasks" ? "mine" : "team", forKey: "pipelineScope")
@@ -103,6 +108,12 @@ enum Snapshot {
             }
         }
         if view.hasPrefix("pull") { state.injectPullPreview(variant: view) }
+        if view.hasPrefix("push") {
+            state.injectPullPreview(variant: "pull")
+            let p = state.pullPreview!
+            state.pushPreview = PushPreview(branch: view == "push-first" ? "tin/agents-page" : "main", upstream: view == "push-first" ? nil : "origin/main", commits: Array(p.commits.prefix(3)), totalCommits: 3, files: 14, additions: 276, deletions: 41, behind: view == "push-behind" ? 4 : 0)
+            state.pushPreviewLoaded = true; state.branchRules = ["main": 5]
+        }
         if view.hasPrefix("activity") { await state.loadActivity() }
         if view == "agents" || view == "wtreal" { await state.loadFleet() }
         if view.hasPrefix("inbox") {
@@ -148,6 +159,7 @@ enum Snapshot {
         case let v where v.hasPrefix("inbox"): AnyView(InboxView())
         case let v where v.hasPrefix("shell"): AnyView(RootView())
         case let v where v.hasPrefix("pull"): AnyView(PullPreviewView(dismiss: {}).environment(state))
+        case let v where v.hasPrefix("push"): AnyView(PushPreviewView(dismiss: {}).environment(state))
         case "failure": failureView(worktreeCase: false)
         case "failure-wt": failureView(worktreeCase: true)
         case "stacks", "stacks-canvas": stacksFixture(state)
@@ -715,4 +727,33 @@ struct PatternsGallery: View {
         running.tasks[String(s.n)] = t.id; state.tasks.append(t)
     }
     state.goals = [running, waiting]
+}
+
+/// A team with two agents of your own, a held step, some finished work and a spend, for the staffing page.
+@MainActor private func injectTeam(_ state: AppState) {
+    var sec = FactoryAgent(id: "security-reviewer", name: "Security Reviewer", icon: "shield", summary: "Reads every change to auth and payments.", instructions: "You look for what an attacker would look for: missing authentication or authorization checks, injection, secrets in code, unsafe input reaching files or shells. For each finding give the file and line, how it could be exploited in one sentence, and the smallest fix.", canEdit: false)
+    sec.custom = true; sec.model = AgentChoice(source: .claude, model: "opus"); sec.perStepUSD = 1.25; sec.perDayUSD = 10; sec.standing = [StandingWork.reviewRequested.rawValue]
+    var notes = FactoryAgent(id: "release-notes-writer", name: "Release Notes Writer", icon: "doc.text", summary: "Turns merged work into notes people read.", instructions: "Write release notes from what merged this week.", canEdit: false)
+    notes.custom = true; notes.paused = true; notes.model = AgentChoice(source: .opencode, model: "gpt-5-mini")
+    var eng = FactoryAgent.engineer; eng.model = AgentChoice(source: .claude, model: "sonnet"); eng.perStepUSD = 1; eng.perDayUSD = 12; eng.standing = [StandingWork.ciFailing.rawValue]
+    state.agentSkills = ["code-review-and-quality", "debugging-and-error-recovery", "test-driven-development", "incremental-implementation", "research", "git-vault", "documentation-and-adrs"].map { AgentSkill(name: $0, summary: "What the \($0) skill is for, in a line.", path: "/Users/me/.claude/skills/\($0)/SKILL.md", source: .user) }
+    AgentRoster.skills = state.agentSkills
+    eng.jobs = ["implement", "fixCI", "resolveFeedback"]; eng.skills = ["incremental-implementation", "test-driven-development"]
+    sec.jobs = ["reviewPR"]; sec.skills = ["code-review-and-quality"]
+    AgentRoster.set([eng, sec, notes]); state.teamAgents = AgentRoster.all
+    func add(_ title: String, _ agent: String, _ st: FactoryTask.State, ago: TimeInterval = 0, pr: Int? = nil, cost: Double = 0, result: String = "") {
+        var t = FactoryTask(title: title, job: Goals.job(for: agent), prNumber: pr, brief: .init(what: title)); t.state = st
+        if st == .done { t.settledAt = .now.addingTimeInterval(-ago); t.thread.append(.init(.result, by: "Agent", result)) }
+        if cost > 0 { var r = JobRun(kind: .custom, prNumber: pr, title: title); r.status = .done; r.costUSD = cost; r.startedAt = .now.addingTimeInterval(-ago - 60); state.jobRuns.append(r); t.runIDs = [r.id] }
+        state.tasks.append(t)
+    }
+    add("Review \(Theme.prNumber(3605))", "security-reviewer", .claimed, pr: 3605)
+    add("Review \(Theme.prNumber(3611))", "security-reviewer", .ready, pr: 3611)
+    add("Review \(Theme.prNumber(3598))", "security-reviewer", .done, ago: 3600, pr: 3598, cost: 0.42, result: "No findings.")
+    add("Review \(Theme.prNumber(3593))", "security-reviewer", .done, ago: 90000, pr: 3593, cost: 0.76, result: "1 high: token logged at debug level.")
+    add("Fix CI on \(Theme.prNumber(3611))", "engineer", .done, ago: 5400, pr: 3611, cost: 0.61, result: "1 commit, checks pass.")
+    add("Add the config flag", "engineer", .done, ago: 86400 * 2, cost: 0.81, result: "Added limits.enabled, default off.")
+    add("Check the quote refusal reason", "qa", .done, ago: 7200, cost: 0.38, result: "All 3 criteria met.")
+    add("Write this week's release notes", "release-notes-writer", .ready)
+    if let i = state.tasks.firstIndex(where: { $0.job == "agent:staff" && $0.state == .ready }) { TaskBoard.block(state.tasks[i].id, .needsInput, question: "One shared store, or memory per replica?", in: &state.tasks) }
 }

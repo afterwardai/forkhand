@@ -80,9 +80,10 @@ struct RootView: View {
             case .history: HistoryView()
             case .changes: ChangesView()
             case .owners: PullRequestsView()
-            case .agents: AgentsView()
+            case .agents: AgentsPage()
+            case .worktrees: AgentsView()
             case .activity: ActivityView()
-            case .jobs: JobsView()
+            case .jobs: AgentsPage()
             case .settings: SettingsView()
             }
         }
@@ -181,7 +182,7 @@ struct SidebarView: View {
     }
 
     private func navRow(_ s: Section) -> some View {
-        let selected = state.section == s
+        let selected = state.section == s || (s == .agents && state.section == .jobs)
         let n = badge(s)
         return Button { state.section = s } label: {
             HStack(spacing: 10) {
@@ -190,7 +191,7 @@ struct SidebarView: View {
                 Text(s.rawValue).font(.scaled(size: 13, weight: selected ? .medium : .regular))
                     .foregroundStyle(selected ? Theme.text : Theme.dim)
                 Spacer(minLength: 0)
-                if n > 0 { NavBadge(n: n, tone: s == .mission || s == .inbox ? .warn : s == .jobs ? .agent : .neutral) }
+                if n > 0 { NavBadge(n: n, tone: s == .mission || s == .inbox ? .warn : s == .agents ? .agent : .neutral) }
             }
             .padding(.horizontal, 8).frame(height: 29)
             .actionRow(selected: selected)
@@ -271,9 +272,9 @@ struct SidebarView: View {
         case .pipeline: state.pullRequests.count
         case .insights, .wiki, .readiness, .factory: 0
         case .inbox: state.inboxItems.filter { $0.kind.isPullRequest }.count
-        case .jobs: RunLedger.running(state.jobRuns).count
+        case .jobs, .agents: RunLedger.running(state.jobRuns).count
         case .changes: state.changes.count
-        case .agents: state.fleet.filter { state.fleetStatus($0) == .running }.count
+        case .worktrees: state.fleet.filter { state.fleetStatus($0) == .running }.count
         default: 0
         }
     }

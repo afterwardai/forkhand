@@ -34,6 +34,9 @@ struct RunJobMenu: View {
 
 struct JobsView: View {
     @Environment(AppState.self) private var state
+    /// On the Agents page: `runs` is every run and the one you open; `catalog` is the jobs there are to start.
+    enum Mode { case runs, catalog }
+    var mode = Mode.runs
     @State private var pickedPR: Int?
     @State private var filter: RunFilter = .all
     @State private var taskText = ""
@@ -55,14 +58,15 @@ struct JobsView: View {
 
     var body: some View {
         Group {
-            if let run = state.jobRun(state.selectedJobID) {
+            if mode == .catalog { catalog }
+            else if let run = state.jobRun(state.selectedJobID) {
                 HStack(spacing: 0) {
                     list.frame(width: 330)
                     Rectangle().fill(Theme.line).frame(width: 1)
                     JobResultView(run: run).id(run.id)
                 }
             } else {
-                RunsOverview { catalog }
+                RunsOverview(tabs: false) { EmptyView() }
             }
         }
         .background(Theme.bg)
@@ -115,6 +119,7 @@ struct JobsView: View {
                     Text("An agent reads the repository and does one defined piece of work. Nothing reaches GitHub until you post it.")
                         .font(.scaled(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
+                runAsBar
                 ForEach(JobKind.listed) { kind in card(.builtin(kind)) }
                 HStack {
                     Text("Your jobs").font(.scaled(size: 15, weight: .semibold))
@@ -133,6 +138,29 @@ struct JobsView: View {
         }
     }
 
+    /// Starts the job, as the agent picked at the top when there is one, and goes to the run.
+    private func start(_ choice: JobChoice, pr: PullRequest?, task: String = "") {
+        if state.run(choice, pr: pr, task: task, as: state.runAs) != nil { state.section = .jobs }
+    }
+
+    /// Who the jobs below are run as. An agent brings its brief, its skills, its model and its budget, and the run is listed as its work.
+    private var runAsBar: some View {
+        let chosen = state.runAs.flatMap { FactoryAgent.named($0) }
+        return HStack(spacing: 10) {
+            Text("Run as").font(Theme.Font.bodyStrong)
+            Menu {
+                Button("No one in particular") { state.runAs = nil }
+                Divider()
+                ForEach(state.teamAgents) { a in Button { state.runAs = a.id } label: { Label(a.name + (a.isPaused ? " (paused)" : ""), systemImage: a.icon) } }
+            } label: { Label(chosen?.name ?? "No one in particular", systemImage: chosen?.icon ?? "person.crop.circle.dashed") }
+            .menuStyle(.borderedButton).fixedSize()
+            Text(chosen.map { "It brings its brief" + (($0.skills ?? []).isEmpty ? "" : ", \(($0.skills ?? []).count) skill\(($0.skills ?? []).count == 1 ? "" : "s")") + ", its model and its budget. The run is listed as its work." } ?? "The job runs with the model and budget in Settings.")
+                .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9).background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+    }
+
     private func card(_ choice: JobChoice) -> some View {
         let kind: JobKind = { if case .builtin(let k) = choice { return k }; return .custom }()
         return Box {
@@ -147,15 +175,15 @@ struct JobsView: View {
                     HStack(spacing: 10) {
                         if kind == .implement {
                             TextField("What should it build or change?", text: $taskText, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(1...3)
-                            Button { state.runJob(kind, pr: nil, task: taskText); taskText = "" } label: { Label("Plan it", systemImage: "play.fill") }
+                            Button { start(choice, pr: nil, task: taskText); taskText = "" } label: { Label("Plan it", systemImage: "play.fill") }
                                 .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!state.scanProvider.ready || taskText.trimmingCharacters(in: .whitespaces).isEmpty)
                         } else if !choice.isPR {
-                            Button { state.run(choice, pr: nil) } label: { Label("Run on \(state.repoDisplayName)", systemImage: "play.fill") }
+                            Button { start(choice, pr: nil) } label: { Label("Run on \(state.repoDisplayName)", systemImage: "play.fill") }
                                 .buttonStyle(PrimerButtonStyle(accent: true)).disabled(!state.scanProvider.ready)
                         } else {
                             Menu {
                                 ForEach(state.pullRequests.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }.prefix(40)) { pr in
-                                    Button("#\(pr.number)  \(pr.title.prefix(60))") { state.run(choice, pr: pr) }
+                                    Button("#\(pr.number)  \(pr.title.prefix(60))") { start(choice, pr: pr) }
                                 }
                             } label: { Label("Run on a PR…", systemImage: "play.fill") }
                                 .menuStyle(.borderlessButton).fixedSize().disabled(!state.scanProvider.ready || state.pullRequests.isEmpty)

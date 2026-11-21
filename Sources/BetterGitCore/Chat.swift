@@ -151,8 +151,12 @@ public extension JobPrompts.Prompt {
 
     /// The same prompt, plus something the person asked to change from an earlier attempt.
     func adding(note: String) -> JobPrompts.Prompt {
-        let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty else { return self }
+        // A job run as one of the team's agents carries who that is ahead of anything the person asked to change.
+        let (persona, rest) = AgentPersona.split(note)
+        let base = persona.isEmpty ? self : JobPrompts.Prompt(instructions: instructions + "\n\n" + persona, stdin: stdin)
+        let n = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return base }
+        let instructions = base.instructions
         return JobPrompts.Prompt(instructions: instructions + "\n\nAn earlier attempt at this job didn't quite fit. The user asks you to take this into account this time: \(n)", stdin: stdin)
     }
 }

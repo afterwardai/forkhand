@@ -14,6 +14,10 @@ struct ChangesView: View {
     @State private var coName = ""
     @State private var coEmail = ""
     @FocusState private var focused: Bool
+    /// The sidebar shows the working tree, or the commits on this branch.
+    enum Tab: Hashable { case changes, commits }
+    @State private var tab: Tab = Snapshot.view == "shell-changes-commits" ? .commits : .changes
+    @State private var commit: Commit?
 
     enum Kind: String, CaseIterable, Identifiable {
         case all = "All files", included = "Included in commit", excluded = "Not included", new = "New files", modified = "Modified files", deleted = "Deleted files"
@@ -38,6 +42,9 @@ struct ChangesView: View {
         @Bindable var state = state
         HStack(spacing: 0) {
             VStack(spacing: 0) {
+                UnderlineTabs(items: [(value: Tab.changes, title: "Changes", count: state.changes.isEmpty ? nil : state.changes.count), (value: Tab.commits, title: "Commits", count: state.ahead > 0 ? state.ahead : nil)], selection: $tab)
+                    .padding(.horizontal, 6).padding(.top, 4)
+                if tab == .commits { ChangesCommitsList(selected: $commit) } else {
                 filterBar
                 header
                 Rectangle().fill(Theme.line).frame(height: 1)
@@ -54,13 +61,15 @@ struct ChangesView: View {
                 if !state.stashList.isEmpty { stashRow }
                 Rectangle().fill(Theme.line).frame(height: 1)
                 commitBox
+                }
             }
             .frame(width: CGFloat(width)).background(Theme.card)
 
             ResizeHandle(width: $width, range: 320...640, direction: 1, reset: 400)
 
             Group {
-                if let fileDiff, state.changes.contains(where: { $0.path == fileDiff.path }) {
+                if tab == .commits { ChangesCommitDetail(commit: commit) }
+                else if let fileDiff, state.changes.contains(where: { $0.path == fileDiff.path }) {
                     DiffViewer(file: fileDiff, selector: selector(fileDiff.path)).id(fileDiff.id + (fileDiff.status == .added ? "+" : ""))
                 } else {
                     ContentUnavailableView("Select a file", systemImage: "doc.text.magnifyingglass", description: Text("Tick a file or a line to include it in the commit. ↑ ↓ to move, Space to tick or untick."))

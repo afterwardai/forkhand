@@ -103,8 +103,8 @@ extension AppState {
 
     /// Starts every task that can start. Slots and the daily budget are enforced by the run itself, which queues or refuses.
     func dispatchTasks() {
-        for t in TaskBoard.next(tasks) {
-            guard let c = choice(for: t.job) else { TaskBoard.fail(t.id, reason: "This job no longer exists.", in: &tasks); continue }
+        for t in TaskBoard.next(tasks) where agentMayTake(t) {
+            guard let c = agentChoice(for: t) else { TaskBoard.fail(t.id, reason: "This job no longer exists.", in: &tasks); continue }
             var pr: PullRequest?
             if c.isPR {
                 guard let found = t.prNumber.flatMap({ pullRequest($0) }) else { TaskBoard.fail(t.id, reason: "Its pull request is closed or not loaded.", in: &tasks); continue }
@@ -113,8 +113,8 @@ extension AppState {
             // Mark it before the run exists, so starting it can't start it twice.
             TaskBoard.change(t.id, in: &tasks) { $0.state = .claimed }
             let run: String? = switch c {
-            case .builtin(let k): runJob(k, pr: pr, task: t.brief.text, taskID: t.id)
-            case .custom(let tpl): runJob(.custom, pr: pr, task: t.brief.text, template: tpl, taskID: t.id)
+            case .builtin(let k): runJob(k, pr: pr, task: t.brief.text, note: t.assignee.flatMap { FactoryAgent.named($0) }.map { AgentPersona.note(for: $0, known: agentSkills) }, taskID: t.id, agent: agent(for: t)?.model, by: t.assignee)
+            case .custom(let tpl): runJob(.custom, pr: pr, task: t.brief.text, template: tpl, note: t.assignee.flatMap { FactoryAgent.named($0) }.map { AgentPersona.note(for: $0, known: agentSkills) }, taskID: t.id, agent: agent(for: t)?.model, by: t.assignee)
             }
             if let run { TaskBoard.claim(t.id, run: run, in: &tasks); mirror(.claimed, task: t.id); if let r = jobRun(run), r.status == .failed { runStatusChanged(r) } }
             else { TaskBoard.fail(t.id, reason: "It couldn't be started.", in: &tasks) }

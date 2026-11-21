@@ -12,10 +12,11 @@ enum CommitSheet: Identifiable {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case mission = "Mission Control", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", owners = "Pull Requests", agents = "Agents", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
+    case mission = "Mission Control", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", owners = "Pull Requests", agents = "Agents", worktrees = "Worktrees", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
     var id: String { rawValue }
-    static let top: [Section] = [.mission, .pipeline, .jobs, .inbox]
-    static let repository: [Section] = [.history, .changes, .owners, .agents, .activity]
+    /// Runs are a tab of Agents now. `.jobs` is kept so everything that opens a run still has somewhere to go: it shows that tab.
+    static let top: [Section] = [.mission, .pipeline, .agents, .inbox]
+    static let repository: [Section] = [.history, .changes, .owners, .worktrees, .activity]
     static let knowledge: [Section] = [.wiki, .readiness, .insights]
     var icon: String {
         switch self {
@@ -25,7 +26,8 @@ enum Section: String, CaseIterable, Identifiable {
         case .history: "point.3.connected.trianglepath.dotted"
         case .changes: "square.and.pencil"
         case .owners: "arrow.triangle.pull"
-        case .agents: "cpu"
+        case .agents: "person.2"
+        case .worktrees: "cpu"
         case .activity: "chart.bar.xaxis"
         case .jobs: "wand.and.stars"
         case .wiki: "books.vertical"
@@ -101,6 +103,15 @@ final class AppState {
     var pulling = false                   // set the instant Pull is clicked, so the button shows progress during the network wait
     var pushing = false
     var pullPreview: PullPreview?
+    var pushPreview: PushPreview?
+    var pushPreviewChecking = false
+    var pushPreviewLoaded = false
+    /// Live sync with GitHub: on or off, what is left of the hour's requests, and when each pull request was last checked.
+    var liveSync: Bool = UserDefaults.standard.object(forKey: "liveSync") as? Bool ?? true { didSet { UserDefaults.standard.set(liveSync, forKey: "liveSync") } }
+    var liveRemaining: Int?
+    var liveReset: Date?
+    var liveChecked: [Int: Date] = [:]
+    @ObservationIgnored let live = LiveSyncBox()
     var pullPreviewChecking = false       // a background fetch is refreshing the preview
     var pullPreviewLoaded = false
     var pullPreviewError: String?
@@ -360,6 +371,18 @@ final class AppState {
     var chatAgents: [String: AgentChoice] = [:]
     /// What you asked the factory for: each a prompt, its plan, and the tasks the plan became.
     var goals: [FactoryGoal] = []
+    /// Everyone on the team, kept here so pages redraw when you change it. `AgentRoster` holds the same list for code that isn't a view.
+    var teamAgents: [FactoryAgent] = FactoryAgent.builtIn
+    /// The skills found on this Mac and in the repository, to give to agents.
+    var agentSkills: [AgentSkill] = []
+    /// Agent templates you saved. The app's own are in `AgentTemplate.builtIn`.
+    var myAgentTemplates: [AgentTemplate] = []
+    /// Which tab of the Agents page is open, other than Runs (which is the `.jobs` section).
+    var agentsTab: String = UserDefaults.standard.string(forKey: "agentsTab") ?? "team" { didSet { UserDefaults.standard.set(agentsTab, forKey: "agentsTab") } }
+    /// The agent that jobs started from the Jobs tab are run as. nil: no one in particular.
+    var runAs: String?
+    /// The agent being written on the Team tab: a new one, or an edit. Kept here so a template can open the form.
+    var teamDraft: AgentDraft?
     /// The agent tools found on this Mac, to hand work to.
     var harnesses: [Harness] = []
     @ObservationIgnored var harnessesChecked = false
@@ -475,6 +498,7 @@ final class AppState {
             let r = try await GitRepository.root(of: url)
             repo = r
             selectedCommit = nil; files = []
+            resetLiveSync(); startLiveSync()
             remember(r.url.path)
             await reload()
         } catch {
@@ -601,6 +625,7 @@ final class AppState {
         if inboxMergedHeads.isEmpty, let merged = try? await gh.mergedBranches() { inboxMergedHeads = Set(merged.keys) }
         if !sessionsLoaded { Task { await loadSessions() } }
         if fleet.isEmpty && !fleetLoading && !Snapshot.active { Task { await loadFleet() } }      // agent worktrees join the inbox when the scan finishes
+        loadJobs(); runStandingWork()
     }
 
     /// The detail, inline comments and full patch for one PR, fetched together and cached.
@@ -664,6 +689,7 @@ final class AppState {
         guard !jobsLoaded, !Snapshot.active, let url = jobsURL else { return }
         jobsLoaded = true
         jobRuns = JobStore.load(from: url)
+        loadTeam()
         loadGoals()
         resumeExternalWatches()
         Task { await loadWikiVault() }
@@ -798,7 +824,7 @@ final class AppState {
     /// Starts a job and returns its run id at once; the run fills in when the agent finishes. If every slot is busy it waits in the queue,
     /// and if today's budget is spent it is refused. The result opens in the Runs tab.
     @discardableResult
-    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil, note: String? = nil, taskID: String? = nil, grants: JobGrants = .none, agent: AgentChoice? = nil) -> String? {
+    func runJob(_ kind: JobKind, pr: PullRequest?, task: String = "", template: JobTemplate? = nil, note: String? = nil, taskID: String? = nil, grants: JobGrants = .none, agent: AgentChoice? = nil, by: String? = nil) -> String? {
         guard repo != nil else { return nil }
         loadJobs()
         let isPR = template.map { $0.scope == .pullRequest } ?? (kind.scope == .pullRequest)
@@ -806,7 +832,7 @@ final class AppState {
         let title = isPR ? "\(label) · \(Theme.prNumber(pr?.number ?? 0))" : "\(label) · \(repoDisplayName)"
         var run = JobRun(kind: kind, prNumber: pr?.number, title: title)
         if let template { run.custom = CustomJobInfo(template) }
-        run.note = note; run.grants = grants; run.agent = agent
+        run.note = note; run.grants = grants; run.agent = agent; run.by = by
         if isPR { run.pr = pr.map(PRSummary.init) }
         if kind == .implement { run.task = task; run.title = "Implement · " + String(task.prefix(48)) }
         if template?.id == Self.chatTemplateID { run.task = task; run.title = String(task.split(separator: "\n").first?.prefix(60) ?? "Chat") }
@@ -847,7 +873,7 @@ final class AppState {
     private func start(_ id: String, _ kind: JobKind, _ pr: PullRequest?) {
         guard let repo else { return }
         let provider = provider(for: jobRun(id)?.agent), name = repoDisplayName
-        let budget = factoryHasBudgets ? factory.perRunUSD : max(agentScanBudget * 2, 1.0)
+        let budget = agentBudget(forRun: id) ?? (factoryHasBudgets ? factory.perRunUSD : max(agentScanBudget * 2, 1.0))
         let task = jobRun(id)?.task ?? ""
         let note = jobRun(id)?.note
         let grants = jobRun(id)?.grants ?? .none

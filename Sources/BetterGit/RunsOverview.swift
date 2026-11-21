@@ -5,6 +5,8 @@ import BetterGitCore
 /// Built from the pattern components (design-system/components/Patterns). Opening a row switches the page to the run's own view.
 struct RunsOverview<Catalog: View>: View {
     @Environment(AppState.self) private var state
+    /// Inside the Agents page the jobs have a tab of their own, so this shows the runs alone.
+    var tabs = true
     @ViewBuilder let catalog: Catalog
 
     enum PageTab: Hashable { case runs, jobs }
@@ -16,6 +18,8 @@ struct RunsOverview<Catalog: View>: View {
     @State private var split = Split.status
     @State private var status = Status.any
     @State private var kind = "all"
+    /// "all", an agent's id, or "none" for runs no agent of the team did.
+    @State private var who = "all"
     /// How many rows of the table are built. More are added as you reach the end.
     @State private var loaded = JobStore.page
     @State private var sort = SortKey.started
@@ -27,8 +31,8 @@ struct RunsOverview<Catalog: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            IconTabs(items: [(PageTab.runs, "Runs", "list.bullet"), (PageTab.jobs, "Run a job", "play")], selection: $tab)
-            if tab == .jobs { catalog } else { runs }
+            if tabs { IconTabs(items: [(PageTab.runs, "Runs", "list.bullet"), (PageTab.jobs, "Run a job", "play")], selection: $tab) }
+            if tabs && tab == .jobs { catalog } else { runs }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background)
     }
@@ -48,7 +52,8 @@ struct RunsOverview<Catalog: View>: View {
         case .failed: r.status == .failed
         case .done: r.status == .done
         }
-        return s && (kind == "all" || r.label == kind)
+        let owner = who == "all" ? nil : state.owner(of: r)?.id
+        return s && (kind == "all" || r.label == kind) && (who == "all" || (who == "none" ? owner == nil : owner == who))
     }
     private var shown: [JobRun] {
         let rows = state.jobRuns.filter(matches)
@@ -90,7 +95,7 @@ struct RunsOverview<Catalog: View>: View {
         PageScroll {
             VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 if state.jobRuns.isEmpty {
-                    Text("Nothing run yet. Open Run a job to start one.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(.top, 8)
+                    Text(tabs ? "Nothing run yet. Open Run a job to start one." : "Nothing run yet. Start one from Jobs, or give an agent a task.").font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).padding(.top, 8)
                 } else {
                     chart
                     filters
@@ -117,13 +122,14 @@ struct RunsOverview<Catalog: View>: View {
         HStack(spacing: 10) {
             FilterMenu(options: [(Status.any, "All runs"), (.running, "Running"), (.needsYou, "Needs you"), (.failed, "Failed"), (.done, "Done")], selection: $status)
             FilterMenu(options: [("all", "All jobs")] + kinds.map { ($0, $0) }, selection: $kind)
+            FilterMenu(options: [("all", "All agents")] + state.teamAgents.map { ($0.id, $0.name) } + [("none", "No agent")], selection: $who)
             Spacer()
             Text(verbatim: "\(shown.count) run\(shown.count == 1 ? "" : "s")").font(.scaled(size: 13.5)).foregroundStyle(Theme.mutedForeground)
         }
     }
 
     // Column widths, shared by the header and the rows so they line up.
-    private let wStart: CGFloat = 96, wCost: CGFloat = 72, wModel: CGFloat = 130, wStatus: CGFloat = 138, wAgo: CGFloat = 72
+    private let wStart: CGFloat = 96, wCost: CGFloat = 72, wModel: CGFloat = 130, wWho: CGFloat = 150, wStatus: CGFloat = 138, wAgo: CGFloat = 72
 
     private func head(_ title: String, _ key: SortKey?) -> some View {
         SortHeader(title: title, sorted: key == sort, ascending: ascending) {
@@ -136,6 +142,7 @@ struct RunsOverview<Catalog: View>: View {
         HStack(spacing: 12) {
             head("Started at", .started).frame(width: wStart, alignment: .leading)
             head("Title", .title).frame(maxWidth: .infinity, alignment: .leading)
+            head("Agent", nil).frame(width: wWho, alignment: .leading)
             head("Cost", .cost).frame(width: wCost, alignment: .trailing)
             head("Model", nil).frame(width: wModel, alignment: .leading)
             head("Status", .status).frame(width: wStatus, alignment: .leading)
@@ -186,6 +193,8 @@ struct RunsOverview<Catalog: View>: View {
                         if let pr = state.prSummary(for: r) { Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.mutedForeground).lineLimit(1).opensPR(pr.number) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
+                Group { if let a = state.owner(of: r) { Label(a.name, systemImage: a.icon).labelStyle(.titleAndIcon).font(.scaled(size: 13)) } else { Text(verbatim: "–") } }
+                    .foregroundStyle(Theme.mutedForeground).lineLimit(1).frame(width: wWho, alignment: .leading)
                 Text(verbatim: r.costUSD.map { String(format: "$%.2f", $0) } ?? "–").monospacedDigit().foregroundStyle(Theme.mutedForeground).frame(width: wCost, alignment: .trailing)
                 Group { if let m = r.model { ModelLabel(model: m, size: 14, font: .body) } else { Text(verbatim: "–") } }
                     .foregroundStyle(Theme.mutedForeground).lineLimit(1).frame(width: wModel, alignment: .leading)

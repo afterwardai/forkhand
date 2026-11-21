@@ -24,7 +24,9 @@ extension AppState {
     // MARK: Templates
 
     static func agentTemplate(_ a: FactoryAgent, instructions: String) -> JobTemplate {
-        JobTemplate(id: Goals.templateID(for: a.id), name: a.name, icon: a.icon, summary: a.summary, scope: .repository, instructions: instructions, canEdit: a.canEdit)
+        // The skills it was given go with every step it takes.
+        let skills = AgentPersona.skillsText(a.skills ?? [], known: AgentRoster.skills)
+        return JobTemplate(id: Goals.templateID(for: a.id), name: a.name, icon: a.icon, summary: a.summary, scope: .repository, instructions: instructions + (skills.isEmpty ? "" : "\n\n" + skills), canEdit: a.canEdit)
     }
 
     /// The template a goal's run is started from, rebuilt from the run: the planner's, or an agent's with everything its step needs to know.
@@ -36,7 +38,9 @@ extension AppState {
         }
         guard tid.hasPrefix("agent-"), let agent = FactoryAgent.named(String(tid.dropFirst(6))) else { return nil }
         guard let t = task(forRun: run.id), let g = goal(t.goalID), let step = g.plan?.steps.first(where: { $0.n == t.step }) else {
-            return Self.agentTemplate(agent, instructions: agent.instructions + "\n\n" + (run.task ?? ""))
+            var tpl = Self.agentTemplate(agent, instructions: agent.instructions + "\n\n" + (run.task ?? ""))
+            if run.custom?.scope == JobTemplate.Scope.pullRequest.rawValue { tpl.scope = .pullRequest }      // a task about a pull request, not a step of a goal
+            return tpl
         }
         // What the steps this one depends on reported, passed on so it doesn't start from nothing.
         let earlier: [(title: String, agent: String, result: String)] = step.dependsOn.compactMap { n in

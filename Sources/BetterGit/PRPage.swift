@@ -95,6 +95,7 @@ struct PRPage: View {
                     DiffStat(add: pr.additions, del: pr.deletions)
                 }.font(Theme.Font.mono.monospacedDigit())
                 PostedIcons(pr: pr.number)
+                LiveBadge(pr: pr.number)
             }
         }
         .padding(.horizontal, compact ? 14 : 24).padding(.top, compact ? 14 : 20).padding(.bottom, compact ? 8 : 12).frame(maxWidth: .infinity, alignment: .leading)

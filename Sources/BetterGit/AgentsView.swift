@@ -91,7 +91,7 @@ struct AgentsView: View {
 
     private var title: some View {
         HStack(spacing: 8) {
-            Text("Agents").font(.scaled(size: 20, weight: .semibold))
+            Text("Worktrees").font(.scaled(size: 20, weight: .semibold))
             if state.fleetLoading {
                 ProgressView().controlSize(.small)
                 Text(verbatim: state.fleetTotal > 0 ? "Inspecting \(state.fleetDone) of \(state.fleetTotal)" : "Starting…")

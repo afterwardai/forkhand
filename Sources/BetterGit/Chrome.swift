@@ -116,9 +116,7 @@ struct TopBar: View {
             if state.loading || state.prLoading { ProgressView().controlSize(.small).padding(.horizontal, 10) }
             FetchButton()
             PullPreviewButton()
-            ChromeIconButton(icon: "arrow.up", count: state.ahead, help: "Push", enabled: state.repo != nil, busy: state.pushing) {
-                Task { await state.push() }
-            }
+            PushPreviewButton()
         }
         .frame(height: 52)
         .background(Theme.panel)

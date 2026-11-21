@@ -3994,4 +3994,163 @@ final class TeamTests: XCTestCase {
         XCTAssertNil(find("ddd", "fix the thing (#8)", []))                       // a pull request that isn't open here
         XCTAssertNil(find("eee", "work", ["main"]))
     }
+
+    func testTheRosterKeepsBuiltInAgentsAndAddsYours() {
+        var eng = FactoryAgent.engineer; eng.paused = true; eng.perDayUSD = 5
+        var mine = FactoryAgent(id: "security-reviewer", name: "Security Reviewer", icon: "shield", summary: "Reads auth changes", instructions: "Look for holes.", canEdit: false)
+        mine.custom = true
+        let team = AgentRoster.merged([mine, eng])
+        XCTAssertEqual(team.map(\.id), ["researcher", "staff", "engineer", "qa", "security-reviewer"])
+        XCTAssertTrue(team[2].isPaused)                                              // your change to a built-in agent replaces it
+        XCTAssertFalse(team[0].isPaused)
+        XCTAssertEqual(AgentRoster.id(for: "Security Reviewer!", taken: []), "security-reviewer")
+        XCTAssertEqual(AgentRoster.id(for: "QA", taken: ["qa", "qa-2"]), "qa-3")
+        XCTAssertEqual(AgentRoster.id(for: "  ", taken: []), "agent")
+        let old = try? JSONDecoder().decode(FactoryAgent.self, from: Data(#"{"id":"x","name":"X","icon":"cpu","summary":"s","instructions":"i","canEdit":false}"#.utf8))
+        XCTAssertEqual(old?.isCustom, false)                                         // an agent saved without the new settings still loads
+        XCTAssertTrue(AgentDesk.mayTake(.qa, costToday: 100))
+        XCTAssertFalse(AgentDesk.mayTake(eng, costToday: 0))
+        eng.paused = false
+        XCTAssertTrue(AgentDesk.mayTake(eng, costToday: 4.99)); XCTAssertFalse(AgentDesk.mayTake(eng, costToday: 5))
+    }
+
+    func testAnAgentsDeskIsReadFromTheBoard() {
+        let cal = Calendar(identifier: .gregorian), now = Date(timeIntervalSince1970: 1_800_000_000)
+        var goal = FactoryGoal(prompt: "Per-key rate limit")
+        var plan = GoalPlan()
+        plan.steps = [1, 2, 3, 4].map { GoalPlan.Step(n: $0, title: "s\($0)", agent: "engineer", description: "", acceptance: [], verification: "", dependsOn: $0 == 3 ? [2] : [], files: [], size: "S") }
+        plan.steps[3].addedBy = "qa"; plan.steps[3].round = 1
+        goal.plan = plan
+        func task(_ n: Int, _ state: FactoryTask.State, settled: TimeInterval? = nil) -> FactoryTask {
+            var t = FactoryTask(title: "s\(n)", job: "agent:engineer", brief: .init(what: "x"))
+            t.goalID = goal.id; t.step = n; t.state = state; t.createdAt = now.addingTimeInterval(Double(n)); t.settledAt = settled.map { now.addingTimeInterval($0) }
+            return t
+        }
+        var tasks = [task(1, .done, settled: -3600), task(2, .claimed), task(3, .ready), task(4, .done, settled: -86400 * 2)]
+        tasks[2].needs = [tasks[1].id]
+        var other = FactoryTask(title: "not mine", job: "agent:qa", brief: .init(what: "x")); other.state = .claimed
+        tasks.append(other)
+        var run = JobRun(kind: .custom, prNumber: nil, title: "r"); run.costUSD = 0.4; run.startedAt = now.addingTimeInterval(-3700)
+        tasks[0].runIDs = [run.id]
+        let items = AgentDesk.items(agent: "engineer", tasks: tasks, goals: [goal], runs: [run], now: now, calendar: cal)
+        XCTAssertEqual(items.count, 4)
+        XCTAssertEqual(items[1].context, "Step 2 of 4, Per-key rate limit")
+        let s = AgentDesk.summary(items, paused: false, now: now, calendar: cal)
+        XCTAssertEqual(s.status, .working)
+        XCTAssertEqual(s.now.map(\.title), ["s2"]); XCTAssertEqual(s.next.map(\.title), ["s3"])
+        XCTAssertFalse(s.next[0].canStart)                                           // it waits on the step under way
+        XCTAssertEqual(s.doneToday, 1); XCTAssertEqual(s.week.map(\.done), [0, 0, 0, 0, 1, 0, 1])
+        XCTAssertEqual(s.backWeek, 1)                                                // step 4 was QA sending work back
+        XCTAssertEqual(s.backRate, 0.5, accuracy: 0.001)
+        XCTAssertEqual(s.costToday, 0.4, accuracy: 0.001)
+        XCTAssertEqual(AgentDesk.summary(items, paused: true, now: now, calendar: cal).status, .paused)
+        tasks[1].state = .blocked; tasks[1].question = "one store or two?"
+        XCTAssertEqual(AgentDesk.summary(AgentDesk.items(agent: "engineer", tasks: tasks, goals: [goal], runs: [], now: now, calendar: cal), paused: false, now: now, calendar: cal).status, .needsYou)
+        XCTAssertEqual(AgentDesk.summary([], paused: false, now: now, calendar: cal).status, .free)
+    }
+
+    func testStandingWorkIsTakenOncePerPullRequest() {
+        func pr(_ n: Int) -> PullRequest { PullRequest(number: n, title: "t\(n)", head: "h\(n)", base: "main", author: "me", isDraft: false, review: .none, checks: .failing, reviewers: [], additions: 1, deletions: 0, updatedAt: nil) }
+        func item(_ n: Int, _ k: InboxKind) -> InboxItem { InboxItem(id: "pr:\(n)", kind: k, title: "t", detail: "", pr: pr(n), worktreePath: nil, worktreeName: nil, date: nil) }
+        var eng = FactoryAgent.engineer; eng.standing = [StandingWork.ciFailing.rawValue]
+        var staff = FactoryAgent.staff; staff.standing = [StandingWork.reviewRequested.rawValue, StandingWork.conflicts.rawValue]      // conflicts needs an agent that may edit
+        let items = [item(1, .ciFailing), item(2, .reviewRequested), item(3, .conflicts), item(4, .ciFailing), item(5, .ciFailing)]
+        let picks = StandingWork.due(agents: [staff, eng], items: items, done: [], limit: 5)
+        XCTAssertEqual(picks.map(\.key), ["staff|reviewRequested|2", "engineer|ciFailing|1", "engineer|ciFailing|4", "engineer|ciFailing|5"])
+        XCTAssertEqual(StandingWork.due(agents: [staff, eng], items: items, done: ["qa|ciFailing|1"], limit: 2).map(\.pr), [2, 4])   // taken before, by anyone; and no more than the limit
+        eng.paused = true
+        XCTAssertEqual(StandingWork.due(agents: [staff, eng], items: items, done: [], limit: 5).map(\.pr), [2])
+        XCTAssertTrue(StandingWork.ciFailing.brief(pr: 7, title: "x").contains("Do not push"))
+    }
+
+    func testAnAgentTemplateBecomesAnAgentWithItsJobsAndSkills() {
+        let known = [AgentSkill(name: "code-review-and-quality", summary: "Reviews code on several axes.", path: "/s/code-review-and-quality/SKILL.md", source: .user)]
+        let t = AgentTemplate.builtIn.first { $0.id == "pr-reviewer" }!
+        let a = t.agent(knownSkills: known)
+        XCTAssertTrue(a.isCustom); XCTAssertEqual(a.jobs, ["reviewPR", "visualizePR"])
+        XCTAssertEqual(a.skills, ["code-review-and-quality"]); XCTAssertEqual(a.standing, ["reviewRequested"])
+        XCTAssertNil(t.agent(knownSkills: []).skills)                                // a skill this Mac doesn't have isn't given
+        for t in AgentTemplate.builtIn { for j in t.jobs { XCTAssertTrue(JobKind.listed.contains { $0.rawValue == j }, "\(t.id) names a job that doesn't exist: \(j)") } }
+        XCTAssertEqual(Set(AgentTemplate.builtIn.map(\.id)).count, AgentTemplate.builtIn.count)
+        var saved = AgentTemplate(from: a, id: "pr-reviewer"); saved.name = "My reviewer"
+        let all = AgentTemplate.all(mine: [saved])
+        XCTAssertEqual(all.count, AgentTemplate.builtIn.count); XCTAssertEqual(all.last?.name, "My reviewer"); XCTAssertTrue(all.last?.isMine ?? false)
+        var readOnly = t; readOnly.standing = ["ciFailing", "reviewRequested"]
+        XCTAssertEqual(readOnly.agent(knownSkills: []).standing, ["reviewRequested"])  // fixing needs an agent that may edit
+    }
+
+    func testAJobRunAsAnAgentIsToldWhoItIs() {
+        XCTAssertEqual(AgentSkills.parse("---\nname: git-vault\ndescription: Commit with a named identity.\n---\n# x", folder: "f").name, "git-vault")
+        XCTAssertEqual(AgentSkills.parse("---\ndescription: \"Quoted.\"\n---", folder: "f").summary, "Quoted.")
+        XCTAssertEqual(AgentSkills.parse("# no front matter", folder: "plain").name, "plain")
+        var a = FactoryAgent.staff; a.skills = ["research", "gone"]
+        let known = [AgentSkill(name: "research", summary: "Reads primary sources.", path: "/s/research/SKILL.md", source: .user)]
+        let note = AgentPersona.note(for: a, known: known, extra: "Be brief.")
+        let parts = AgentPersona.split(note)
+        XCTAssertTrue(parts.persona.contains("as the team's Staff Engineer")); XCTAssertTrue(parts.persona.contains("- research: Reads primary sources."))
+        XCTAssertFalse(parts.persona.contains("gone")); XCTAssertTrue(parts.persona.contains("read-only"))
+        XCTAssertEqual(parts.rest, "Be brief.")
+        XCTAssertEqual(AgentPersona.split("just a note").persona, "")
+        let p = JobPrompts.Prompt(instructions: "Do the job.", stdin: "").with(note)
+        XCTAssertTrue(p.instructions.contains("How you work:")); XCTAssertTrue(p.instructions.contains("take this into account this time: Be brief."))
+        XCTAssertFalse(JobPrompts.Prompt(instructions: "Do the job.", stdin: "").with(AgentPersona.note(for: a, known: [])).instructions.contains("earlier attempt"))
+        var run = JobRun(kind: .reviewPR, prNumber: 1, title: "r")
+        var task = FactoryTask(title: "t", job: "reviewPR", brief: .init(what: "x")); run.taskID = task.id
+        XCTAssertNil(AgentPersona.owner(of: run, tasks: [task]))
+        task.assignee = "qa"; XCTAssertEqual(AgentPersona.owner(of: run, tasks: [task]), "qa")
+        run.by = "staff"; XCTAssertEqual(AgentPersona.owner(of: run, tasks: [task]), "staff")
+        XCTAssertEqual(AgentDesk.items(agent: "qa", tasks: [task], goals: [], runs: []).count, 1)   // work it was given shows on its desk
+    }
+
+    func testAGitHubReplyIsReadFromWhatGhPrints() {
+        let raw = "HTTP/2.0 200 OK\r\nEtag: W/\"abc\"\r\nX-Ratelimit-Remaining: 4980\r\nX-Ratelimit-Reset: 1795243065\r\nX-Poll-Interval: 60\r\n\r\n{\"a\":1}\n\n{\"b\":2}"
+        let r = GitHubReply.parse(raw)
+        XCTAssertEqual(r.status, 200); XCTAssertTrue(r.ok); XCTAssertEqual(r.etag, "W/\"abc\""); XCTAssertEqual(r.remaining, 4980)
+        XCTAssertEqual(r.pollInterval, 60); XCTAssertEqual(r.reset, Date(timeIntervalSince1970: 1795243065))
+        XCTAssertEqual(r.body, "{\"a\":1}\n\n{\"b\":2}")                              // a blank line inside the body is still body
+        let unchanged = GitHubReply.parse("HTTP/2.0 304 Not Modified\nX-Ratelimit-Remaining: 4980\n\ngh: HTTP 304")
+        XCTAssertTrue(unchanged.notModified); XCTAssertFalse(unchanged.ok)
+        XCTAssertEqual(GitHubReply.parse("").status, 0)                               // gh couldn't be run
+    }
+
+    func testLiveSyncSlowsAsTheAllowanceRunsDown() {
+        XCTAssertEqual(SyncPolicy.interval(.pullRequest, appActive: true, remaining: 4800), 5)
+        XCTAssertEqual(SyncPolicy.interval(.checks, appActive: true, remaining: nil), 10)
+        XCTAssertEqual(SyncPolicy.interval(.list, appActive: true, remaining: 4800), 60)
+        XCTAssertEqual(SyncPolicy.interval(.pullRequest, appActive: false, remaining: 4800), 30)       // nobody is looking
+        XCTAssertEqual(SyncPolicy.interval(.pullRequest, appActive: true, remaining: 2000), 10)
+        XCTAssertEqual(SyncPolicy.interval(.list, appActive: true, remaining: 800), 240)
+        XCTAssertNil(SyncPolicy.interval(.pullRequest, appActive: true, remaining: 150))                // the rest is for what you do by hand
+        XCTAssertEqual(SyncPolicy.interval(.events, appActive: true, remaining: 4800, eventsPoll: 120), 120)
+        XCTAssertEqual(SyncPolicy.interval(.events, appActive: true, remaining: 4800, eventsPoll: 5), 60)   // never faster than a minute
+        XCTAssertTrue(SyncPolicy.note(remaining: 150, reset: Date(timeIntervalSince1970: 600), now: Date(timeIntervalSince1970: 0)).contains("in 10 min"))
+        XCTAssertTrue(SyncPolicy.note(remaining: 4800, reset: nil).hasPrefix("Live."))
+    }
+
+    func testRepositoryEventsSayWhatToFetchAgain() {
+        let json = """
+        [{"id":"9","type":"PullRequestReviewEvent","payload":{"pull_request":{"number":12}}},
+         {"id":"8","type":"IssueCommentEvent","payload":{"issue":{"number":7,"pull_request":{}}}},
+         {"id":"7","type":"IssueCommentEvent","payload":{"issue":{"number":3}}},
+         {"id":"6","type":"PushEvent","payload":{"ref":"refs/heads/feat/a"}},
+         {"id":"5","type":"PullRequestEvent","payload":{"number":40}},
+         {"id":"4","type":"WatchEvent","payload":{}}]
+        """
+        let all = RepoEvents.changes(in: json, since: nil)
+        XCTAssertEqual(all.pullRequests, [12, 7, 40]); XCTAssertEqual(all.branches, ["feat/a"]); XCTAssertEqual(all.newest, "9")
+        let new = RepoEvents.changes(in: json, since: "6")
+        XCTAssertEqual(new.pullRequests, [12, 7]); XCTAssertTrue(new.branches.isEmpty)                  // only what came after the last one seen
+        XCTAssertTrue(RepoEvents.changes(in: json, since: "9").isEmpty)
+        XCTAssertTrue(RepoEvents.changes(in: "not json", since: nil).isEmpty)
+    }
+
+    func testAPushPreviewSaysWhetherThePushCanGo() {
+        let ok = PushPreview(branch: "feat", upstream: "origin/feat", commits: [], totalCommits: 2, files: 3, additions: 10, deletions: 1, behind: 0)
+        XCTAssertTrue(ok.canPush); XCTAssertEqual(ok.target, "origin/feat"); XCTAssertFalse(ok.isFirstPush)
+        let behind = PushPreview(branch: "feat", upstream: "origin/feat", commits: [], totalCommits: 2, files: 3, additions: 10, deletions: 1, behind: 4)
+        XCTAssertFalse(behind.canPush); XCTAssertTrue(behind.isBehind)
+        let first = PushPreview(branch: "new", upstream: nil, commits: [], totalCommits: 1, files: 1, additions: 1, deletions: 0, behind: 0)
+        XCTAssertTrue(first.isFirstPush); XCTAssertEqual(first.target, "origin/new"); XCTAssertTrue(first.canPush)
+        XCTAssertFalse(PushPreview(branch: "feat", upstream: "origin/feat", commits: [], totalCommits: 0, files: 0, additions: 0, deletions: 0, behind: 0).canPush)
+    }
 }

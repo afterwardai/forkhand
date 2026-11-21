@@ -58,6 +58,7 @@ public struct FactoryTask: Identifiable, Codable, Sendable, Hashable {
     public var boardID: String?             // this task on the Vercel Board, when the repository mirrors there
     public var goalID: String?              // the goal this is a step of, when the factory planned it
     public var step: Int?                   // which step of that goal's plan
+    public var assignee: String?            // the agent of the team it was given to, when the job itself isn't an agent's
     public var createdAt: Date = .now
     public var settledAt: Date?
 

@@ -473,8 +473,9 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
     public var grants = JobGrants.none      // what the person allowed this run to do beyond the defaults
     public var agent: AgentChoice?          // the account and model chosen for this run; nil means the one in Settings
     public var external: ExternalRun?       // set when the work happens in another tool on this Mac
+    public var by: String?                  // the agent of the team that did it, when you ran it as one
 
-    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, base, pushTo, taskID, custom, note, text, review, denials, grants, agent, external }
+    enum CodingKeys: String, CodingKey { case id, kind, prNumber, title, startedAt, finishedAt, status, error, output, model, costUSD, posts, events, pr, task, branch, worktree, base, pushTo, taskID, custom, note, text, review, denials, grants, agent, external, by }
 
     /// Runs saved by an older version, without a conversation or posts, still load.
     public init(from d: Decoder) throws {
@@ -499,6 +500,7 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
         grants = (try? c.decodeIfPresent(JobGrants.self, forKey: .grants)) ?? .none
         agent = try? c.decodeIfPresent(AgentChoice.self, forKey: .agent)
         external = try? c.decodeIfPresent(ExternalRun.self, forKey: .external)
+        by = try? c.decodeIfPresent(String.self, forKey: .by)
     }
 
     public init(kind: JobKind, prNumber: Int?, title: String) {

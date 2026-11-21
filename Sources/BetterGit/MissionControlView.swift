@@ -22,7 +22,7 @@ struct MissionControlView: View {
                     Text("Mission Control").font(.scaled(size: 15, weight: .semibold))
                     Text(verbatim: state.repoDisplayName).font(Theme.Font.mono).foregroundStyle(Theme.faint)
                     Spacer()
-                    Button { state.section = .jobs } label: { Label("Run a job", systemImage: "play.fill") }.buttonStyle(PrimerButtonStyle(accent: true))
+                    Button { state.agentsTab = "jobs"; state.section = .agents } label: { Label("Run a job", systemImage: "play.fill") }.buttonStyle(PrimerButtonStyle(accent: true))
                 }
                 sentence(total: total, running: running.count, queued: queued.count, slots: slots)
                 if total > 0 { needsList(questions, plans, needs) }

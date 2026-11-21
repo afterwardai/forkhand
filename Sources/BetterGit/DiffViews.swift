@@ -5,8 +5,10 @@ import BetterGitCore
 /// list over the selected file's diff; "Session" is the agent session that probably wrote it, when one is found. Choosing a file replaces
 /// the viewer's content (no inline expansion), so the layout never jumps.
 struct CommitDetail: View {
-    let row: GraphRow?
+    let commit: Commit?
     let files: [FileDiff]
+    init(row: GraphRow?, files: [FileDiff]) { commit = row?.commit; self.files = files }
+    init(commit: Commit?, files: [FileDiff]) { self.commit = commit; self.files = files }
     @Environment(AppState.self) private var state
     @State private var selectedPath: String? = Snapshot.file
     enum Tab: Hashable { case files, session }
@@ -14,7 +16,7 @@ struct CommitDetail: View {
     @State private var copied = false
 
     var body: some View {
-        if let c = row?.commit {
+        if let c = commit {
             let selected = files.first { $0.path == selectedPath } ?? files.first
             let sessions = sessions(for: c)
             let current: Tab = sessions.isEmpty ? .files : tab

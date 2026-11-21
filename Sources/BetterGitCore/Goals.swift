@@ -4,13 +4,29 @@ import Foundation
 // job it is, runs them in order on one branch, and stops for you where a person has to decide. A step is a task on the board like any other.
 
 /// A member of the team: a role with its own brief, what it may touch, and the kind of step it takes.
-public struct FactoryAgent: Identifiable, Sendable, Hashable {
-    public let id: String
-    public let name: String
-    public let icon: String             // an SF Symbol
-    public let summary: String          // what it is for, in a line
-    public let instructions: String     // how it works, said to it
-    public let canEdit: Bool            // may change files and commit in the goal's worktree
+public struct FactoryAgent: Identifiable, Codable, Sendable, Hashable {
+    public var id: String
+    public var name: String
+    public var icon: String             // an SF Symbol
+    public var summary: String          // what it is for, in a line
+    public var instructions: String     // how it works, said to it
+    public var canEdit: Bool            // may change files and commit in the goal's worktree
+    // What you set when you manage the team. All optional, so an agent saved before any of it existed still loads.
+    public var model: AgentChoice?      // nil: the model in Settings
+    public var perStepUSD: Double?      // nil: the factory's budget for a run
+    public var perDayUSD: Double?       // nil: no limit of its own
+    public var paused: Bool?
+    public var custom: Bool?            // one you made, as opposed to the four the app comes with
+    public var standing: [String]?      // StandingWork ids it picks up without being asked
+    public var skills: [String]?        // names of skills on this Mac it is told to use
+    public var jobs: [String]?          // ids of the jobs it does (JobChoice.id), offered on its page
+
+    public init(id: String, name: String, icon: String, summary: String, instructions: String, canEdit: Bool) {
+        self.id = id; self.name = name; self.icon = icon; self.summary = summary; self.instructions = instructions; self.canEdit = canEdit
+    }
+    public var isPaused: Bool { paused ?? false }
+    public var isCustom: Bool { custom ?? false }
+    public func does(_ work: StandingWork) -> Bool { (standing ?? []).contains(work.rawValue) && (canEdit || !work.needsEdit) }
 
     public static let researcher = FactoryAgent(id: "researcher", name: "Product Researcher", icon: "magnifyingglass", summary: "Finds out what is needed and what already exists, and writes it down.", instructions: """
         You are the product researcher on this team. Your job is to remove guesswork before anyone builds. Read the request, the product's documents and the existing code, and find out what the user actually needs, \
@@ -31,16 +47,19 @@ public struct FactoryAgent: Identifiable, Sendable, Hashable {
         Add the tests that are missing and commit them. Never weaken or delete a test to make it pass. Report each criterion as met or not met with the evidence, and list every defect you found with how to reproduce it. Do not push.
         """, canEdit: true)
 
-    public static let team: [FactoryAgent] = [.researcher, .staff, .engineer, .qa]
+    public static let builtIn: [FactoryAgent] = [.researcher, .staff, .engineer, .qa]
+    /// Everyone on the team: the four the app comes with, as you have changed them, and the ones you made.
+    public static var team: [FactoryAgent] { AgentRoster.all }
     public static func named(_ id: String) -> FactoryAgent? { team.first { $0.id == id } }
 
     /// The agent a planner meant, however it wrote the name. An unknown name is the engineer, since most steps are building.
     public static func resolve(_ raw: String) -> FactoryAgent {
-        let s = raw.lowercased()
-        if s.contains("research") || s.contains("product") || s.contains("pm") { return .researcher }
-        if s.contains("staff") || s.contains("architect") || s.contains("design") || s.contains("review") || s.contains("principal") { return .staff }
-        if s.contains("qa") || s.contains("test") || s.contains("quality") || s.contains("verif") { return .qa }
-        return .engineer
+        let s = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if let exact = team.first(where: { $0.id == s || $0.name.lowercased() == s }) { return exact }
+        if s.contains("research") || s.contains("product") || s.contains("pm") { return named("researcher") ?? .researcher }
+        if s.contains("staff") || s.contains("architect") || s.contains("design") || s.contains("review") || s.contains("principal") { return named("staff") ?? .staff }
+        if s.contains("qa") || s.contains("test") || s.contains("quality") || s.contains("verif") { return named("qa") ?? .qa }
+        return named("engineer") ?? .engineer
     }
 }
 
@@ -126,7 +145,8 @@ public enum Goals {
     /// What the planner is asked. It follows how a careful lead breaks work down: read first, order by what depends on what, cut it into
     /// thin slices that each work on their own, and say for each slice how anyone will know it is done.
     public static func plannerInstructions(goal: String, repoName: String) -> String {
-        let team = FactoryAgent.team.map { "- \($0.id): \($0.name). \($0.summary)" + ($0.canEdit ? " May edit and commit." : " Read-only.") }.joined(separator: "\n")
+        let team = FactoryAgent.team.filter { !$0.isPaused }.map { "- \($0.id): \($0.name). \($0.summary)" + ($0.canEdit ? " May edit and commit." : " Read-only.") }.joined(separator: "\n")
+        let ids = FactoryAgent.team.filter { !$0.isPaused }.map(\.id).joined(separator: "|")
         return """
         You are the lead planning a piece of work for a small team of agents on the repository "\(repoName)". Plan it; write no code. Read the code, the docs and any CLAUDE.md or AGENTS.md first, so the plan fits what is there.
 
@@ -149,7 +169,7 @@ public enum Goals {
         Answer with ONE JSON object in a ```json code block and nothing else, shaped like this:
         {"summary":"what will exist when this is done, in one or two sentences","approach":"the design in a short paragraph: what changes where, and why this way",
          "risks":["..."],"questions":["the question, and the answer you would choose"],
-         "steps":[{"n":1,"title":"short, says the outcome","agent":"researcher|staff|engineer|qa","description":"what to do, for someone who has not read this conversation",
+         "steps":[{"n":1,"title":"short, says the outcome","agent":"\(ids)","description":"what to do, for someone who has not read this conversation",
                    "acceptance":["a checkable condition"],"verification":"the command to run, or what to look at","depends_on":[],"files":["path/likely/touched.ext"],"size":"XS|S|M|L"}]}
         """
     }
