@@ -305,8 +305,16 @@ public struct PermissionDenial: Codable, Sendable, Hashable, Identifiable {
     public var id: String { tool + "\u{1}" + command }
     public init(tool: String, command: String) { self.tool = tool; self.command = command }
 
-    /// The `--allowedTools` rule that would let this through: `Bash(git merge:*)` for a command, the tool's name otherwise.
+    /// The `--allowedTools` rule that would let this through: `Bash(git merge:*)` for a command, `Edit(docs/a.md)` for a file, the tool's name otherwise.
     public var rule: String {
+        // An edit refused on one file is allowed for that file, not for every file.
+        if ["Edit", "Write", "MultiEdit"].contains(tool) {
+            let path = command.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !path.isEmpty, !path.contains("\n"), !path.contains("(") else { return tool == "MultiEdit" ? "Edit" : tool }
+            let name = tool == "MultiEdit" ? "Edit" : tool
+            if let r = path.range(of: #"\.claude/worktrees/[^/]+/"#, options: .regularExpression) { return "\(name)(\(path[r.upperBound...]))" }
+            return path.hasPrefix("/") ? "\(name)(/\(path))" : "\(name)(\(path))"
+        }
         guard tool == "Bash" else { return tool }
         var words = [String]()
         for w in command.split(separator: " ", omittingEmptySubsequences: true).prefix(2) {
@@ -321,7 +329,9 @@ public struct PermissionDenial: Codable, Sendable, Hashable, Identifiable {
 public struct JobGrants: Codable, Sendable, Hashable {
     public var allow: [String] = []    // extra `--allowedTools` rules
     public var yolo = false            // skip every permission check
-    public init(allow: [String] = [], yolo: Bool = false) { self.allow = allow; self.yolo = yolo }
+    /// When set, the run may edit and write only files that match one of these patterns (`docs/**`); anything else is refused. Nil: any file.
+    public var editPaths: [String]?
+    public init(allow: [String] = [], yolo: Bool = false, editPaths: [String]? = nil) { self.allow = allow; self.yolo = yolo; self.editPaths = editPaths }
     public static let none = JobGrants()
     public var isEmpty: Bool { allow.isEmpty && !yolo }
 }
@@ -585,7 +595,7 @@ public enum JobRunner {
         let editing = ["Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)", "Bash(git restore:*)", "Bash(swift build:*)", "Bash(swift test:*)", "Bash(cargo:*)", "Bash(npm test:*)",
                        "Bash(npm run:*)", "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(make:*)", "Bash(go test:*)", "Bash(pytest:*)", "Bash(python -m pytest:*)", "Bash(gh run view:*)", "Bash(gh pr checks:*)"]
         let args = ["-p", prompt.instructions, "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--tools", write ? "Read,Grep,Glob,Edit,Write,Bash" : "Read,Grep,Glob,Bash",
-                    "--allowedTools"] + gitReadOnly + (write ? editing + ["Edit", "Write"] : []) + grants.allow
+                    "--allowedTools"] + gitReadOnly + (write ? editing + AgentPermissions.editRules(grants) : []) + grants.allow
                     + (grants.yolo ? ["--permission-mode", "bypassPermissions"] : []) + ["--setting-sources", "project,local", "--no-session-persistence", "--disable-slash-commands",
                     "--model", provider.modelFlag, "--max-budget-usd", String(format: "%.2f", budgetUSD)]
         let box = FinalBox()

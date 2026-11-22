@@ -8,15 +8,33 @@ public struct AgentPermissions: Codable, Sendable, Hashable {
     public var allow: [String] = []
     /// Skips every permission check: the agent runs any command and edits any file without asking.
     public var yolo = false
-    public init(allow: [String] = [], yolo: Bool = false) { self.allow = allow; self.yolo = yolo }
+    /// The only files this agent may edit or write, as patterns relative to its worktree (`docs/**`, `rs/api-gateway/src/*.rs`). Empty or nil: any file.
+    public var editPaths: [String]?
+    public init(allow: [String] = [], yolo: Bool = false, editPaths: [String]? = nil) { self.allow = allow; self.yolo = yolo; self.editPaths = editPaths }
     public static let none = AgentPermissions()
-    public var isEmpty: Bool { allow.isEmpty && !yolo }
+    public var isEmpty: Bool { allow.isEmpty && !yolo && (editPaths ?? []).isEmpty }
 
     /// What a run gets: the app's rules, then the agent's, then what was approved for the run, each rule once. YOLO if any of the three says so.
     public static func effective(global: AgentPermissions, agent: AgentPermissions?, run: JobGrants) -> JobGrants {
         var seen = Set<String>(), rules: [String] = []
         for r in global.allow + (agent?.allow ?? []) + run.allow where seen.insert(r).inserted { rules.append(r) }
-        return JobGrants(allow: rules, yolo: global.yolo || (agent?.yolo ?? false) || run.yolo)
+        // Only an agent's own paths narrow what a run may edit; the app's list and an approval only ever add commands.
+        let paths = (agent?.editPaths ?? run.editPaths).flatMap { $0.isEmpty ? nil : $0 }
+        return JobGrants(allow: rules, yolo: global.yolo || (agent?.yolo ?? false) || run.yolo, editPaths: paths)
+    }
+
+    /// The Edit and Write rules for a run: both tools anywhere, or only on the files it is limited to.
+    public static func editRules(_ grants: JobGrants) -> [String] {
+        guard let paths = grants.editPaths, !paths.isEmpty, !grants.yolo else { return ["Edit", "Write"] }
+        return paths.flatMap { ["Edit(\($0))", "Write(\($0))"] }
+    }
+
+    /// A path pattern as typed, made safe to use in a rule: no parentheses or newlines, no leading slash (patterns are relative to the worktree).
+    public static func cleanPath(_ text: String) -> String? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        while t.hasPrefix("./") { t.removeFirst(2) }
+        guard !t.isEmpty, t.count <= 200, !t.contains(where: { "()\n,".contains($0) }), !t.hasPrefix("/"), !t.hasPrefix("~"), !t.contains("..") else { return nil }
+        return t
     }
 
     // MARK: rules

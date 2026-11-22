@@ -60,3 +60,33 @@ final class DecisionsTests: XCTestCase {
         XCTAssertTrue(DecisionQueue.build(tasks: [], goals: [], runs: [r], agentName: { _ in nil }).isEmpty)
     }
 }
+
+final class EditScopeTests: XCTestCase {
+    func testAnEditRefusedOnOneFileIsAllowedForThatFileOnly() {
+        let d = PermissionDenial(tool: "Edit", command: "/Users/me/inferx/.claude/worktrees/agent-1/docs/research/survey.md")
+        XCTAssertEqual(d.rule, "Edit(docs/research/survey.md)")
+        XCTAssertEqual(PermissionDenial(tool: "MultiEdit", command: "docs/a.md").rule, "Edit(docs/a.md)")
+        XCTAssertEqual(PermissionDenial(tool: "Write", command: "").rule, "Write")
+    }
+
+    func testARunLimitedToPathsGetsScopedEditRules() {
+        XCTAssertEqual(AgentPermissions.editRules(JobGrants()), ["Edit", "Write"])
+        XCTAssertEqual(AgentPermissions.editRules(JobGrants(editPaths: ["docs/**"])), ["Edit(docs/**)", "Write(docs/**)"])
+        XCTAssertEqual(AgentPermissions.editRules(JobGrants(yolo: true, editPaths: ["docs/**"])), ["Edit", "Write"], "YOLO skips every check")
+    }
+
+    func testOnlyAnAgentsOwnPathsNarrowARun() {
+        let agent = AgentPermissions(editPaths: ["docs/**"])
+        XCTAssertEqual(AgentPermissions.effective(global: .none, agent: agent, run: JobGrants()).editPaths, ["docs/**"])
+        XCTAssertNil(AgentPermissions.effective(global: .none, agent: AgentPermissions(editPaths: []), run: JobGrants()).editPaths)
+        XCTAssertNil(AgentPermissions.effective(global: .none, agent: nil, run: JobGrants()).editPaths)
+    }
+
+    func testPathsAreCleanedBeforeTheyBecomeRules() {
+        XCTAssertEqual(AgentPermissions.cleanPath(" ./docs/** "), "docs/**")
+        XCTAssertNil(AgentPermissions.cleanPath("/etc/passwd"))
+        XCTAssertNil(AgentPermissions.cleanPath("../secrets"))
+        XCTAssertNil(AgentPermissions.cleanPath("docs/(x)"))
+        XCTAssertNil(AgentPermissions.cleanPath(""))
+    }
+}

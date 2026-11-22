@@ -11,6 +11,7 @@ struct PermissionsEditor: View {
     var appYolo = false
     @State private var draft = ""
     @State private var confirmYolo = false
+    @State private var pathDraft = ""
 
     private var who: String { if case .agent(let n) = scope { n } else { "every agent" } }
     private var parsed: [String] { AgentPermissions.rules(from: draft) }
@@ -21,6 +22,10 @@ struct PermissionsEditor: View {
             yolo
             Rectangle().fill(Theme.lineMuted).frame(height: 1)
             allowed
+            if case .agent = scope {
+                Rectangle().fill(Theme.lineMuted).frame(height: 1)
+                editPaths
+            }
         }
         .alert("Turn on YOLO mode for \(who)?", isPresented: $confirmYolo) {
             Button("Turn on YOLO", role: .destructive) { permissions.yolo = true }
@@ -110,6 +115,50 @@ struct PermissionsEditor: View {
             Text("Rules are Claude Code's: Bash(git fetch:*) allows git fetch with any arguments. Pushing is never offered here; add it yourself if you want it.")
                 .font(Theme.Font.caption).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    // MARK: where it may write
+
+    private var paths: [String] { permissions.editPaths ?? [] }
+    private var pathClean: String? { AgentPermissions.cleanPath(pathDraft) }
+
+    private var editPaths: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Where it may write").font(.scaled(size: 13, weight: .semibold))
+            Text(paths.isEmpty ? "Any file in its worktree. Add a path to limit it: anything else is refused, not just discouraged."
+                               : "Only these. An edit anywhere else is refused, and shows up in Decide so you can allow it.")
+                .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            if !paths.isEmpty {
+                FlowLayout(spacing: 6) {
+                    ForEach(paths, id: \.self) { p in
+                        HStack(spacing: 6) {
+                            Text(verbatim: p).font(Theme.Font.mono)
+                            Button { permissions.editPaths = paths.filter { $0 != p } } label: { Image(systemName: "xmark").font(.scaled(size: 9, weight: .semibold)).accessibilityLabel("Remove \(p)") }
+                                .buttonStyle(.plain).foregroundStyle(Theme.faint)
+                        }
+                        .padding(.horizontal, 8).frame(height: 24).background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.chip).strokeBorder(Theme.line))
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                TextField("docs/**   or   rs/api-gateway/src/*.rs", text: $pathDraft).textFieldStyle(.plain).font(Theme.Font.mono)
+                    .padding(.horizontal, 10).frame(height: Theme.Control.md)
+                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.borderStrong))
+                    .onSubmit { addPath() }
+                Button("Add") { addPath() }.buttonStyle(PrimerButtonStyle(variant: .outline)).disabled(pathClean == nil)
+            }
+            if !pathDraft.trimmingCharacters(in: .whitespaces).isEmpty, pathClean == nil {
+                Text("Use a path inside the repository, such as docs/**. No leading slash, no “..”.").font(Theme.Font.caption).foregroundStyle(Theme.danger)
+            }
+        }
+    }
+
+    private func addPath() {
+        guard let p = pathClean else { return }
+        if !paths.contains(p) { permissions.editPaths = paths + [p] }
+        pathDraft = ""
     }
 
     private func ruleRow(_ rule: String) -> some View {

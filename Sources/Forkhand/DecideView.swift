@@ -128,6 +128,7 @@ struct DecideView: View {
                 Text(verbatim: String(d.body.dropFirst(d.title.count)).trimmingCharacters(in: .whitespaces)).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
+            if d.kind == .question { workSoFar(d) }
             switch d.kind {
             case .question: questionBody(d)
             case .plan: planBody(d)
@@ -168,6 +169,28 @@ struct DecideView: View {
     }
 
     // MARK: a question
+
+    /// What the agent had produced when it stopped: its report so far, in a box that scrolls, so the question can be judged without leaving the card.
+    @ViewBuilder private func workSoFar(_ d: Decision) -> some View {
+        if let id = d.taskID, let run = state.task(id)?.lastRun.flatMap({ state.jobRun($0) }), let out = run.output {
+            let text = (JobQuestion.extract(out)?.rest ?? out).trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.count > 40 {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Text("What it has so far").font(Theme.Font.caption.weight(.medium)).foregroundStyle(Theme.mutedForeground)
+                        Text(verbatim: "\(text.count) characters").font(Theme.Font.caption).foregroundStyle(Theme.faint)
+                        Spacer()
+                        if run.worktree != nil { Text("Edits are in its worktree").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
+                        Button("Open run") { state.openRun(run.id) }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.info)
+                    }.padding(.horizontal, 12).frame(height: 30).background(Theme.panel)
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    ScrollView { MarkdownView(text: text).font(.scaled(size: 12.5)).padding(12).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 240)
+                }
+                .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md)).clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.line))
+            }
+        }
+    }
 
     @ViewBuilder private func questionBody(_ d: Decision) -> some View {
         if let rec = d.recommendation {
@@ -275,6 +298,13 @@ struct DecideView: View {
             Button { allow(d, forEveryone: true) } label: { HStack(spacing: 6) { Text("Always allow \(d.rule ?? "")"); Text("⏎").font(Theme.Font.mono).opacity(0.7) } }
                 .buttonStyle(PrimerButtonStyle(variant: .default)).disabled(chosen.isEmpty || !state.scanProvider.ready)
                 .help("Adds the rule to the app's allowed list, so no agent is refused it again, and runs each agent again")
+            let who = Array(Set(runs(d).compactMap(\.by))).sorted()
+            if !who.isEmpty {
+                Menu("Just for…") {
+                    ForEach(who, id: \.self) { id in Button(FactoryAgent.named(id)?.name ?? id) { allow(d, agent: id) } }
+                }.menuStyle(.button).buttonStyle(PrimerButtonStyle(variant: .outline)).fixedSize().disabled(!state.scanProvider.ready)
+                    .help("Adds the rule to one agent's own list, so only that agent may use it")
+            }
             Button("Allow once") { allow(d, forEveryone: false) }.buttonStyle(PrimerButtonStyle(variant: .outline)).disabled(chosen.isEmpty || !state.scanProvider.ready)
                 .help("Runs each agent again with this command allowed for that run only")
             Spacer()
@@ -294,6 +324,12 @@ struct DecideView: View {
             if forEveryone { state.alwaysAllow(r, pr: pr, forAgent: false) } else { state.resolveDenials(r, pr: pr, yolo: false) }
         }
         state.toast(.success, forEveryone ? "Allowed for every agent" : "Allowed once", "\(rs.count) agent\(rs.count == 1 ? "" : "s") started again.")
+    }
+    /// The rule goes on one agent's own list; the other agents stay refused.
+    private func allow(_ d: Decision, agent id: String) {
+        let rs = runs(d).filter { $0.by == id }
+        for r in rs { state.alwaysAllow(r, pr: r.prNumber.flatMap { state.pullRequest($0) }, forAgent: true) }
+        state.toast(.success, "Allowed for \(FactoryAgent.named(id)?.name ?? id)", "\(rs.count) run\(rs.count == 1 ? "" : "s") started again.")
     }
     private func dismiss(_ d: Decision) { for r in runs(d) { state.dismissDenials(r.id) } }
 
