@@ -2857,7 +2857,8 @@ final class PermissionDenialTests: XCTestCase {
         XCTAssertEqual(PermissionDenial(tool: "Bash", command: "git merge origin/main -m \"x\" 2>&1 | tail -8").rule, "Bash(git merge:*)")
         XCTAssertEqual(PermissionDenial(tool: "Bash", command: "make").rule, "Bash(make:*)")
         XCTAssertEqual(PermissionDenial(tool: "Bash", command: "rm -rf build").rule, "Bash(rm:*)")
-        XCTAssertEqual(PermissionDenial(tool: "Edit", command: "a.rs").rule, "Edit")
+        XCTAssertEqual(PermissionDenial(tool: "Edit", command: "a.rs").rule, "Edit(a.rs)", "an edit is allowed for the file it was refused on, not for every file")
+        XCTAssertEqual(PermissionDenial(tool: "Edit", command: "").rule, "Edit")
     }
 
     func testRunsSavedBeforeApprovalsStillLoad() throws {
@@ -3854,7 +3855,7 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(FactoryAgent.resolve("Staff Engineer").id, "staff")
         XCTAssertEqual(FactoryAgent.resolve("product-researcher").id, "researcher")
         XCTAssertEqual(FactoryAgent.resolve("").id, "engineer")
-        XCTAssertEqual(FactoryAgent.team.filter(\.canEdit).map(\.id), ["engineer", "qa"])
+        XCTAssertEqual(FactoryAgent.team.filter(\.canEdit).map(\.id), ["researcher", "engineer", "qa"], "the researcher writes documents")
         XCTAssertNil(FactoryAgent.named("nobody"))
     }
 
