@@ -38,6 +38,8 @@ struct PRPage: View {
     var embedded = false
     @State private var tab: PRTab = Snapshot.prTab ?? .overview
     @State private var chosenPath: String?
+    /// The tab whose page is on screen. It follows `tab` one turn of the run loop later.
+    @State private var built: PRTab? = Snapshot.active ? (Snapshot.prTab ?? .overview) : nil
     @State private var width: CGFloat = 0
     /// The same page in a narrow pane: smaller margins, the three meters stacked, short tab names, and the file list above the diff.
     private var compact: Bool { width > 0 && width < 640 }
@@ -49,17 +51,27 @@ struct PRPage: View {
             header(detail)
             tabs(detail)
             Group {
-                switch tab {
+                // The tab you chose is marked at once; its page is built a moment later, after the window has drawn that, so a heavy tab does not
+                // make the click feel dead.
+                if built != tab {
+                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else { switch tab {
                 case .overview: overview(detail)
                 case .commits: PageScroll { VStack(alignment: .leading, spacing: 16) { CommitsCard(pr: pr); if (state.prCommits[pr.number] ?? []).isEmpty { note(state.prCommitsLoading.contains(pr.number) ? "Reading the commits…" : "No commits were found.") } }.padding(gutter).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading) }
                 case .checks: checks(detail)
                 case .files: ReviewSplit(pr: pr, selected: $chosenPath, listDefault: 280, stacked: compact)
                 case .runs: runs
-                }
+                } }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(Theme.background)
         .measuredWidth($width)
+        .task(id: tab) {
+            if built == tab { return }
+            built = nil
+            try? await Task.sleep(for: .milliseconds(30))
+            built = tab
+        }
         .task(id: pr.number) { if !Snapshot.active { await state.loadPRDetail(pr.number); await state.loadFeedback(pr.number); await state.loadPRCommits(pr.number) } }
     }
 

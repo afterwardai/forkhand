@@ -2,22 +2,28 @@ import SwiftUI
 import ForkhandCore
 
 /// Lays children out in rows and wraps to the next row when one is full.
+///
+/// Each child's natural size is asked for once and kept in the layout's cache, not on every call: the window asks a layout for its size several times
+/// per change (smallest, largest, real) and then places it, and asking a child for its natural size means laying out all of it. Asked each time, a
+/// wrapped row of chips inside a page cost a third of the time spent drawing it.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+
+    func makeCache(subviews: Subviews) -> [CGSize] { subviews.map { $0.sizeThatFits(.unspecified) } }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
         let w = proposal.width ?? 600
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, maxX: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
+        for sz in cache {
             if x + sz.width > w, x > 0 { y += row + spacing; x = 0; row = 0 }
             x += sz.width + spacing; row = max(row, sz.height); maxX = max(maxX, x - spacing)
         }
         return CGSize(width: proposal.width ?? maxX, height: y + row)
     }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
         var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
+        for (s, sz) in zip(subviews, cache) {
             if x + sz.width > bounds.maxX, x > bounds.minX { y += row + spacing; x = bounds.minX; row = 0 }
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz)); x += sz.width + spacing; row = max(row, sz.height)
         }

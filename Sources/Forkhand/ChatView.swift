@@ -173,18 +173,19 @@ struct ChatView: View {
                     Spacer()
                 }.padding(.horizontal, 14).frame(height: 23)
             } else if thread.messages.isEmpty && busy == nil && draft.isEmpty {
-                FlowLayout(spacing: 6) {
-                    ForEach(suggestions, id: \.self) { s in
-                        Button { send(s) } label: {
-                            Text(s).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).padding(.horizontal, 9).frame(height: 24)
-                                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.input)).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(!state.scanProvider.ready)
-                    }
-                }.padding(.horizontal, 14).padding(.top, 10).frame(maxWidth: .infinity, alignment: .leading)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(suggestions, id: \.self) { s in
+                            Button { send(s) } label: {
+                                Text(s).font(.scaled(size: 11.5)).foregroundStyle(Theme.mutedForeground).lineLimit(1).padding(.horizontal, 9).frame(height: 22)
+                                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.line)).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(!state.scanProvider.ready)
+                        }
+                    }.padding(.horizontal, 12)
+                }.padding(.top, 10)
             }
             helper
-            composer(busy: busy != nil)
-            footer(thread)
+            composer(busy: busy != nil, thread: thread)
         }
         .background(Theme.card)
         .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
@@ -284,13 +285,13 @@ struct ChatView: View {
 
     // MARK: composer
 
-    private func composer(busy: Bool) -> some View {
+    /// One box, like the one for a new chat: the text on top, a bar under it with Ask or Act, the model, and send.
+    private func composer(busy: Bool, thread: ChatThread) -> some View {
         let running = runID.flatMap { state.jobRun($0) }?.status == .running
-        return HStack(alignment: .bottom, spacing: 8) {
-            if rerun != nil {
-                SegmentedTabs(items: [(false, "Ask"), (true, "Act")], selection: $acting)
-                    .help(acting ? "The agent does what you write, in this run's worktree, as a new attempt of the same task." : "The agent answers and changes nothing.")
-            }
+        let cost = thread.messages.reduce(0) { $0 + ($1.costUSD ?? 0) }
+        let ready = state.provider(for: agent).ready
+        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
             PromptField(text: $draft, placeholder: acting ? "Tell the agent what to do next…" : placeholder, minLines: 1, maxLines: 8, focus: $focused) { submit() }
                 .onChange(of: state.chatEdit[key]) { _, text in if let text { draft = text; state.chatEdit[key] = nil; focused = true } }
                 .disabled(busy && !draft.hasPrefix("/"))
@@ -310,29 +311,29 @@ struct ChatView: View {
                     return .ignored
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
-                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(focused ? Theme.ring : Theme.input))
-            if busy || running {
-                Button { if busy { state.stopChat(key) } else if let runID { state.stopRun(runID) } } label: { Image(systemName: "stop.fill").font(.scaled(size: 11, weight: .bold)).accessibilityLabel(busy ? "Stop this reply" : "Stop the run") }
-                    .buttonStyle(PrimerButtonStyle(variant: .destructive, size: .icon)).help(busy ? "Stop this reply (Esc)" : "Stop the run")
-            } else {
-                Button { submit() } label: { Image(systemName: acting ? "hammer.fill" : "arrow.up").font(.scaled(size: 12, weight: .bold)).accessibilityLabel(acting ? "Have the agent do this" : "Send") }
-                    .buttonStyle(PrimerButtonStyle(variant: acting ? .agent : .default, size: .icon))
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !state.provider(for: agent).ready)
-                    .help(state.provider(for: agent).ready ? (acting ? "Have the agent do this (Return)" : "Send (Return). Shift-Return adds a line.") : "Add an API key in Settings first")
-            }
-        }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
-    }
-
-    /// One quiet line under the box: which model answers (click to change), what this conversation has cost, and the keys.
-    private func footer(_ thread: ChatThread) -> some View {
-        let cost = thread.messages.reduce(0) { $0 + ($1.costUSD ?? 0) }
-        return HStack(spacing: 10) {
-            AgentPicker(selection: Binding(get: { agent }, set: { state.chatAgents[key] = $0 }))
-            if cost > 0 { Text(String(format: "$%.2f in this chat", cost)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }
-            Spacer(minLength: 4)
-            Text("/ commands   @ files   ↑ last message").font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
-        }.padding(.horizontal, 14).padding(.bottom, 8)
+            Rectangle().fill(Theme.lineMuted).frame(height: 1)
+            HStack(spacing: 10) {
+                if rerun != nil {
+                    SegmentedTabs(items: [(false, "Ask"), (true, "Act")], selection: $acting)
+                        .help(acting ? "The agent does what you write, in a worktree, as a new attempt." : "The agent answers and changes nothing.")
+                }
+                AgentPicker(selection: Binding(get: { agent }, set: { state.chatAgents[key] = $0 }))
+                if cost > 0 { Text(String(format: "$%.2f", cost)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint).help("Spent in this chat") }
+                Spacer(minLength: 4)
+                Text("/ commands   @ files").font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
+                if busy || running {
+                    Button { if busy { state.stopChat(key) } else if let runID { state.stopRun(runID) } } label: { Label("Stop", systemImage: "stop.fill") }
+                        .buttonStyle(PrimerButtonStyle(variant: .destructive, size: .xs)).help(busy ? "Stop this reply (Esc)" : "Stop the run")
+                } else {
+                    Button { submit() } label: { Label(acting ? "Do it" : "Send", systemImage: acting ? "hammer.fill" : "arrow.up") }
+                        .buttonStyle(PrimerButtonStyle(variant: acting ? .agent : .default, size: .xs)).disabled(empty || !ready)
+                        .help(ready ? (acting ? "Have the agent do this (Return)" : "Send (Return). Shift-Return adds a line.") : "Add an API key in Settings first")
+                }
+            }.padding(.horizontal, 10).padding(.vertical, 5)
+        }
+        .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(focused ? Theme.ring : Theme.input))
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 12)
     }
 
     /// Who answers here: what you picked for this conversation, else what the run used, else Settings.

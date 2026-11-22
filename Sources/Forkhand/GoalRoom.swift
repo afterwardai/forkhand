@@ -171,7 +171,7 @@ struct GoalRoom<Board: View>: View {
                     }
                     Text(verbatim: l.text).font(Theme.Font.body).foregroundStyle(l.kind == .failed ? Theme.danger : Theme.foreground)
                         .lineLimit(l.kind == .result ? 12 : nil).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    if l.kind == .result || l.kind == .failed || l.kind == .question, let run = l.task?.lastRun.flatMap({ state.jobRun($0) }), run.events.contains(where: { $0.kind == .tool || $0.kind == .thought }) {
+                    if l.kind == .result || l.kind == .failed || l.kind == .question, let run = l.task?.lastRun.flatMap({ state.jobRun($0) }), state.events(of: run).contains(where: { $0.kind == .tool || $0.kind == .thought }) {
                         WorkLog(run: run, live: false)
                     }
                     if l.kind == .question, let t = l.task, t.state == .blocked, t.question == l.text { QuickAnswer(task: t) }
@@ -322,8 +322,8 @@ struct LiveStep: View {
                 Text(verbatim: task.title).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(2)
                 if let run {
                     WorkLog(run: run, live: true)
-                    if let p = run.events.last(where: { $0.kind == .partial }) {
-                        Text(verbatim: (p.title == "thinking" ? "Thinking: " : "") + String(p.text.suffix(240))).font(Theme.Font.caption.italic())
+                    if let p = state.liveReply(run.id), !(p.text.isEmpty && p.thinking.isEmpty) {
+                        Text(verbatim: p.text.isEmpty ? "Thinking: " + String(p.thinking.suffix(240)) : String(p.text.suffix(240))).font(Theme.Font.caption.italic())
                             .foregroundStyle(Theme.dim).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -337,6 +337,7 @@ struct LiveStep: View {
 
 /// What an agent did on the way: its thinking and each tool it used. Open while the step runs; folded to one line afterwards.
 struct WorkLog: View {
+    @Environment(AppState.self) private var state
     let run: JobRun
     let live: Bool
     @State private var open: Bool
@@ -344,7 +345,7 @@ struct WorkLog: View {
     init(run: JobRun, live: Bool) { self.run = run; self.live = live; _open = State(initialValue: live) }
 
     var body: some View {
-        let steps = run.events.filter { $0.kind == .tool || $0.kind == .thought }
+        let steps = state.events(of: run).filter { $0.kind == .tool || $0.kind == .thought }
         let tools = steps.filter { $0.kind == .tool }.count
         VStack(alignment: .leading, spacing: 4) {
             Button { withAnimation(.snappy(duration: 0.15)) { open.toggle() } } label: {

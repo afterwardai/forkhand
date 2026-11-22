@@ -234,7 +234,7 @@ struct JobResultView: View {
     private func metaStrip(_ r: JobRun) -> some View {
         let budget = state.factoryHasBudgets ? state.factory.perRunUSD : nil
         let end = r.finishedAt ?? .now
-        let lanes = Set(r.events.compactMap(\.lane)).sorted()
+        let lanes = Set(state.events(of: r).compactMap(\.lane)).sorted()
         return FlowLayout(spacing: 22) {
             meta("Agents", lanes.isEmpty ? "One agent" : lanes.joined(separator: " and ") + ", in parallel")
             if let m = r.model {
@@ -468,6 +468,18 @@ struct TextResult: View {
 // MARK: Rendering
 
 /// The page the agent made, shown live (it loads Tailwind and Mermaid from CDNs, so it needs the network).
+/// The first web view of a run starts the process that draws web pages, which takes a good part of a second, and a report is the first thing a pull request's
+/// Agent runs tab shows. One is made, hidden, soon after the app opens, so that cost is paid before it is needed.
+enum WebWarmup {
+    @MainActor private static var kept: WKWebView?
+    @MainActor static func start() {
+        guard kept == nil else { return }
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.loadHTMLString("<html></html>", baseURL: nil)
+        kept = w
+    }
+}
+
 struct WebPreview: NSViewRepresentable {
     let html: String
     func makeNSView(context: Context) -> WKWebView {
@@ -492,10 +504,8 @@ struct JobConversationView: View {
     var chatKey: String? = nil
     /// For replay: show only what had happened this many seconds into the run.
     var upTo: TimeInterval? = nil
-    @State private var expanded: Set<String> = []
-
-    private var events: [JobEvent] { upTo.map { t in run.events.filter { $0.at.timeIntervalSince(run.startedAt) <= t } } ?? run.events }
-    private var lanes: [String] { Array(Set(run.events.compactMap(\.lane))).sorted() }
+    private var events: [JobEvent] { let all = state.events(of: run); return upTo.map { t in all.filter { $0.at.timeIntervalSince(run.startedAt) <= t } } ?? all }
+    private var lanes: [String] { Array(Set(state.events(of: run).compactMap(\.lane))).sorted() }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -514,6 +524,7 @@ struct JobConversationView: View {
                         .onChange(of: events.count) { _, _ in
                             if run.status == .running || upTo != nil, let last = events.last { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(last.id, anchor: .bottom) } }
                         }
+                        .onChange(of: state.liveReply(run.id)?.text.count ?? 0) { _, _ in if run.status == .running { proxy.scrollTo("thread-end", anchor: .bottom) } }
                         // A new message, or the agent starting or finishing a reply, brings the end of the thread into view.
                         .onChange(of: chatKey.map { state.thread($0).messages.count } ?? 0) { _, _ in withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("thread-end", anchor: .bottom) } }
                         .onChange(of: chatKey.flatMap { state.chatBusy[$0] } == nil) { _, _ in proxy.scrollTo("thread-end", anchor: .bottom) }
@@ -528,7 +539,7 @@ struct JobConversationView: View {
     private var liveBar: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let secs = Int(ctx.date.timeIntervalSince(run.startedAt))
-            let tools = run.events.filter { $0.kind == .tool }.count
+            let tools = state.events(of: run).filter { $0.kind == .tool }.count
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text("Working").font(.scaled(size: 12.5, weight: .medium))
@@ -607,85 +618,10 @@ struct JobConversationView: View {
     }
 
     @ViewBuilder private var rows: some View {
-        ForEach(shownEvents) { e in row(e).id(e.id) }
-        // The message being written right now, word by word, until it lands above as a step.
-        if upTo == nil, run.status == .running, let live = state.runLive[run.id], !live.text.isEmpty || !live.thinking.isEmpty {
-            LiveReplyView(live: live, showSteps: false).padding(.horizontal, 16).padding(.vertical, 5).id("live")
-        }
-    }
-
-    @ViewBuilder private func row(_ e: JobEvent) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            icon(e).frame(width: 18).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    if lanes.count > 1, let lane = e.lane { Text(verbatim: lane).font(.scaled(size: 11, weight: .medium)).foregroundStyle(Theme.accent) }
-                    if e.kind == .tool { Text(verbatim: e.title).font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim) }
-                    Text(verbatim: upTo == nil ? e.at.formatted(date: .omitted, time: .standard) : Self.clock(e.at.timeIntervalSince(run.startedAt))).font(.scaled(size: 11).monospacedDigit()).foregroundStyle(Theme.faint)
-                }
-                switch e.kind {
-                case .started:
-                    Text(verbatim: e.text).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
-                case .said:
-                    let plain = JobStream.readable(e.text)
-                    if plain != e.text, !expanded.contains(e.id) {
-                        // A result written as data is named, not printed; the page it becomes is on the right.
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(verbatim: plain).font(.scaled(size: 13)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                            Button("Show the data") { expanded.insert(e.id) }.buttonStyle(.plain).font(.scaled(size: 11.5)).foregroundStyle(Theme.accent)
-                        }
-                    } else {
-                        VStack(alignment: .leading, spacing: 4) {
-                            MarkdownView(text: expanded.contains(e.id) || e.characters == 0 ? e.text : String(e.text.prefix(600)) + (e.text.count > 600 ? "…" : ""))
-                                .font(.scaled(size: 13))
-                            if e.characters > 0 { Text(verbatim: "\(e.characters) characters").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
-                            if e.text.count > 600 { expandButton(e) }
-                        }
-                    }
-                case .thought:
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: expanded.contains(e.id) ? e.text : String(e.text.prefix(280)) + (e.text.count > 280 ? "…" : ""))
-                            .font(.scaled(size: 12.5)).italic().foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        if e.text.count > 280 { expandButton(e) }
-                    }
-                case .partial:
-                    EmptyView()
-                case .tool:
-                    Text(verbatim: e.text).font(.scaled(size: 12.5, design: .monospaced)).foregroundStyle(Theme.text).lineLimit(2).truncationMode(.middle)
-                case .toolResult:
-                    let open = expanded.contains(e.id)
-                    let lines = e.text.split(separator: "\n", omittingEmptySubsequences: false)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: open ? e.text : String(lines.first ?? "").prefix(160) + (lines.count > 1 ? "  …" : ""))
-                            .font(.scaled(size: 12, design: .monospaced)).foregroundStyle(e.isError ? Theme.bad : Theme.faint)
-                            .lineLimit(open ? nil : 1).textSelection(.enabled)
-                        if lines.count > 1 || e.characters > 0 { expandButton(e) }
-                    }
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16).padding(.vertical, e.kind == .toolResult ? 2 : 6).frame(maxWidth: .infinity, alignment: .leading)
-        .background(e.kind == .said ? Theme.panel.opacity(0.6) : Color.clear)
-    }
-
-    private func expandButton(_ e: JobEvent) -> some View {
-        Button(expanded.contains(e.id) ? "Show less" : "Show more") {
-            if expanded.contains(e.id) { expanded.remove(e.id) } else { expanded.insert(e.id) }
-        }.buttonStyle(.plain).font(.scaled(size: 11.5)).foregroundStyle(Theme.accent)
-    }
-
-    @ViewBuilder private func icon(_ e: JobEvent) -> some View {
-        switch e.kind {
-        case .started: Image(systemName: "play.circle").foregroundStyle(Theme.dim).accessibilityHidden(true)
-        case .said: Image(systemName: "sparkle").foregroundStyle(Theme.accent).accessibilityHidden(true)
-        case .thought: Image(systemName: "brain").foregroundStyle(Theme.faint).accessibilityHidden(true)
-        case .partial: EmptyView()
-        case .tool:
-            Image(systemName: e.title == "Read" ? "doc.text" : e.title == "Grep" ? "magnifyingglass" : e.title == "Glob" ? "folder" : e.title == "Bash" ? "terminal" : "wrench")
-                .foregroundStyle(Theme.dim).accessibilityHidden(true)
-        case .toolResult: Image(systemName: "arrow.turn.down.right").foregroundStyle(e.isError ? Theme.bad : Theme.faint).accessibilityHidden(true)
-        }
+        let blocks = TranscriptBlock.build(shownEvents)
+        let working = run.status == .running && upTo == nil
+        ForEach(blocks) { b in TranscriptRow(run: run, block: b, isLast: b.id == blocks.last?.id, working: working).id(b.id) }
+        if working { TranscriptTail(run: run, live: state.liveReply(run.id)) }
     }
 }
 

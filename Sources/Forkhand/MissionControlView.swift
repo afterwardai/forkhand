@@ -218,7 +218,7 @@ struct MissionControlView: View {
     }
 
     private func busyBay(_ n: Int, _ r: JobRun) -> some View {
-        let step = r.events.last(where: { $0.kind != .toolResult })
+        let step = state.events(of: r).last(where: { $0.kind != .toolResult })
         let pr = state.prSummary(for: r)
         return Button { state.selectedJobID = r.id; state.section = .jobs } label: {
             VStack(alignment: .leading, spacing: 6) {

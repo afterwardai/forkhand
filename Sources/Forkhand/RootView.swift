@@ -42,6 +42,7 @@ struct RootView: View {
         .overlay { if state.showCommand { CommandPalette().transition(.opacity) } }
         .animation(.easeOut(duration: 0.12), value: state.showCommand)
         .background(WindowConfigurator())
+        .background(startupHook)
         .ignoresSafeArea(.container, edges: .top)      // the custom top bar sits where the title bar was
         .tint(Theme.accentEmphasis)
         .id("\(state.textScale) \(state.theme.rawValue)")
@@ -59,6 +60,7 @@ struct RootView: View {
     }
 
     @ViewBuilder private var detail: some View { content.task(id: state.repo?.url.path ?? "") { state.loadJobs() } }
+    private var startupHook: some View { Color.clear.task { try? await Task.sleep(for: .seconds(2)); WebWarmup.start(); await Bench.run(state) } }
 
     @ViewBuilder private var content: some View {
         if state.section == .settings {

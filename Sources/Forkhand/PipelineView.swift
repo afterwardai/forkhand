@@ -135,7 +135,9 @@ struct PipelineView: View {
                 Spacer(minLength: 4)
                 Text(lane.hint).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
             }.padding(.horizontal, 6).frame(height: 25)
-            PageScroll { VStack(alignment: .leading, spacing: 8) {
+            // The cards are direct children of a lazy stack, so a lane with a hundred of them only builds the ones in view.
+            let rows = laneRows(groups, lane)
+            PageScroll { LazyVStack(alignment: .leading, spacing: 8) {
                 ForEach(working, id: \.path) { w in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) { Chip(text: "Agent working", tone: .agent, dot: true); Spacer(minLength: 0) }
@@ -143,7 +145,12 @@ struct PipelineView: View {
                         Text(w.lastSubject ?? "Working").font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(2)
                     }.card()
                 }
-                ForEach(groups) { g in group(g, lane) }
+                ForEach(rows) { r in
+                    switch r.kind {
+                    case .header(let g): groupHeader(g, lane)
+                    case .item(let item): if item.pr != nil { prCard(item, lane) } else if let t = item.task { TaskCard(task: t) }
+                    }
+                }
                 if groups.isEmpty && working.isEmpty { Text(empty(lane)).font(Theme.Font.caption).foregroundStyle(Theme.faint).padding(.horizontal, 6).padding(.top, 2).fixedSize(horizontal: false, vertical: true) }
             } }
         }
@@ -151,24 +158,34 @@ struct PipelineView: View {
         .overlay(alignment: .leading) { Rectangle().fill(Theme.borderMuted).frame(width: 1) }
     }
 
-    @ViewBuilder private func group(_ g: LaneGroup, _ lane: WorkLane) -> some View {
+    private struct LaneRow: Identifiable {
+        enum Kind { case header(LaneGroup), item(WorkItem) }
+        let id: String
+        let kind: Kind
+    }
+
+    /// A lane's groups as one flat list: each group's heading, then its cards unless the group is folded.
+    private func laneRows(_ groups: [LaneGroup], _ lane: WorkLane) -> [LaneRow] {
+        var out: [LaneRow] = []
+        for g in groups {
+            let key = "\(lane.rawValue):\(g.id)"
+            if !g.title.isEmpty { out.append(LaneRow(id: "h-" + key, kind: .header(g))) }
+            if !(g.folded && !unfolded.contains(key)) { out += g.items.map { LaneRow(id: "i-" + key + "-" + $0.id, kind: .item($0)) } }
+        }
+        return out
+    }
+
+    @ViewBuilder private func groupHeader(_ g: LaneGroup, _ lane: WorkLane) -> some View {
         let key = "\(lane.rawValue):\(g.id)"
         let folded = g.folded && !unfolded.contains(key)
-        if !g.title.isEmpty {
-            Button { if g.folded { if unfolded.contains(key) { unfolded.remove(key) } else { unfolded.insert(key) } } } label: {
-                HStack(spacing: 6) {
-                    if g.folded { Image(systemName: folded ? "chevron.right" : "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true) }
-                    Text(g.title).font(Theme.Font.caption.weight(.semibold)).foregroundStyle(Theme.mutedForeground)
-                    Text("\(g.items.count)").font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.faint)
-                    Spacer()
-                }.padding(.horizontal, 6).padding(.top, 4).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(!g.folded)
-        }
-        if !folded {
-            ForEach(g.items) { item in
-                if item.pr != nil { prCard(item, lane) } else if let t = item.task { TaskCard(task: t) }
-            }
-        }
+        Button { if g.folded { if unfolded.contains(key) { unfolded.remove(key) } else { unfolded.insert(key) } } } label: {
+            HStack(spacing: 6) {
+                if g.folded { Image(systemName: folded ? "chevron.right" : "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true) }
+                Text(g.title).font(Theme.Font.caption.weight(.semibold)).foregroundStyle(Theme.mutedForeground)
+                Text("\(g.items.count)").font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.faint)
+                Spacer()
+            }.padding(.horizontal, 6).padding(.top, 4).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(!g.folded)
     }
 
     private func icon(_ l: WorkLane) -> String {

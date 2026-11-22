@@ -104,7 +104,7 @@ final class AppState {
     var scrollTarget: String?
     var scrollCentered = true
 
-    var pullRequests: [PullRequest] = [] { didSet { prByNumber = nil; refreshRunRows() } }
+    var pullRequests: [PullRequest] = [] { didSet { prByNumber = nil; inboxVersion &+= 1; refreshRunRows() } }
     var stacks: [PRStack] = []
     var prError: String?
     var prLoading = false
@@ -142,11 +142,11 @@ final class AppState {
     private var activityCommits: [CommitStat] = []
     private var activityToken = 0
     // Agents (the worktree fleet)
-    var fleet: [FleetEntry] = []
-    var fleetRunning: [AgentProcesses.Running] = []
+    var fleet: [FleetEntry] = [] { didSet { inboxVersion &+= 1 } }
+    var fleetRunning: [AgentProcesses.Running] = [] { didSet { inboxVersion &+= 1 } }
     var fleetMergedPRs: [String: GitHubClient.MergedPR] = [:]
-    var fleetPRDataOK = true
-    var fleetBase = ""
+    var fleetPRDataOK = true { didSet { inboxVersion &+= 1 } }
+    var fleetBase = "" { didSet { inboxVersion &+= 1 } }
     var fleetLoading = false
     var fleetDone = 0
     var fleetTotal = 0
@@ -295,7 +295,6 @@ final class AppState {
     /// A chat reply while it is being written: its steps so far and the words arriving now. By chat key.
     var chatLive: [String: LiveReply] = [:]
     /// The words a run's agent is writing right now, before the whole message lands as a step. By run id.
-    var runLive: [String: LiveReply] = [:]
     /// A message put back in the box to be edited and sent again. By chat key.
     var chatEdit: [String: String] = [:]
     @ObservationIgnored var chatContexts: [Int: JobContext] = [:]
@@ -450,13 +449,13 @@ final class AppState {
     private var fleetToken = 0
 
     // Inbox
-    var githubUser: String?
-    var inboxMergedHeads: Set<String> = []
+    var githubUser: String? { didSet { inboxVersion &+= 1 } }
+    var inboxMergedHeads: Set<String> = [] { didSet { inboxVersion &+= 1 } }
     var inboxLoading = false
     var inboxDismissed: [String: Date] = {
         let raw = UserDefaults.standard.dictionary(forKey: "inboxDismissed") as? [String: Double] ?? [:]
         return raw.mapValues { Date(timeIntervalSince1970: $0) }
-    }()
+    }() { didSet { inboxVersion &+= 1 } }
     var prDetails: [Int: PRDetail] = [:]
     var prComments: [Int: [InlineComment]] = [:]
     /// Who approved, who was asked and which comment threads are still open, per PR. The summaries are for the list; the full feedback loads when a PR is opened.
@@ -624,10 +623,16 @@ final class AppState {
 
     /// Everything that needs you, minus what you've dismissed since it last changed.
     var inboxItems: [InboxItem] {
+        // Worked out once per change to what it is made from: the sidebar, Mission Control and Review all ask for it on every redraw.
+        if let c = inboxCache, c.version == inboxVersion { return c.items }
         guard let ctx = inboxContext else { return [] }
         let all = InboxBuilder.build(prs: pullRequests, worktrees: fleet.map { ($0, fleetStatus($0)) }, context: ctx)
-        return InboxBuilder.visible(all, dismissed: inboxDismissed)
+        let items = InboxBuilder.visible(all, dismissed: inboxDismissed)
+        inboxCache = (inboxVersion, items)
+        return items
     }
+    private var inboxVersion = 0           // observed on purpose: reading it is what makes a view redraw when anything the inbox is made from changes
+    @ObservationIgnored private var inboxCache: (version: Int, items: [InboxItem])?
 
     func dismiss(_ item: InboxItem) {
         inboxDismissed[item.id] = .now
@@ -836,9 +841,13 @@ final class AppState {
     func insertRun(_ r: JobRun) { loadJobs(); jobRuns.insert(r, at: 0); saveJobs() }
 
     func updateRun(_ id: String, _ change: (inout JobRun) -> Void) {
+        flushJobEvents()
         guard let i = jobRuns.firstIndex(where: { $0.id == id }) else { return }
         let before = jobRuns[i].status
-        change(&jobRuns[i]); saveJobs()
+        change(&jobRuns[i])
+        // A run that has stopped keeps what it did.
+        if jobRuns[i].status != .running, let live = liveEvents.removeValue(forKey: id) { jobRuns[i].events += live.events }
+        saveJobs()
         if jobRuns[i].status != before { runStatusChanged(jobRuns[i]) }
     }
 
@@ -1094,14 +1103,53 @@ final class AppState {
         didSet { UserDefaults.standard.set(wikiVaultInRepo, forKey: "wikiVaultInRepo") }
     }
 
-    /// Adds a step to a run's conversation as it happens. Not saved until the run ends, so a long run doesn't rewrite the file on every step.
+    /// Adds a step to a run's conversation as it happens. Steps and the words being written arrive many times a second; they are gathered and applied
+    /// together five times a second, because every change to `jobRuns` redraws whatever shows runs. Not saved until the run ends, so a long run
+    /// doesn't rewrite the file on every step.
     func appendJobEvent(_ id: String, _ event: JobEvent) {
-        // Words still being written are shown, not kept: the whole message follows as a step of its own.
-        runLive[id, default: LiveReply()].take(event, keepSteps: false)
-        if event.kind == .partial { return }
-        guard let i = jobRuns.firstIndex(where: { $0.id == id }), jobRuns[i].events.count < JobStream.maxEvents else { return }
-        jobRuns[i].events.append(event)
+        pendingEvents[id, default: []].append(event)
+        guard !eventFlushScheduled else { return }
+        eventFlushScheduled = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            self.flushJobEvents()
+        }
     }
+    @ObservationIgnored private var pendingEvents: [String: [JobEvent]] = [:]
+    @ObservationIgnored private var eventFlushScheduled = false
+
+    /// Applies what has arrived, in order. A running run's steps and live words go to that run's own `LiveEvents`, not into `jobRuns`: a page that shows
+    /// some other run, or the list, reads `jobRuns` and must not be redrawn five times a second because an agent somewhere is working. They are merged
+    /// into the run when it stops. Called on a timer, and before a run's own fields change so the two never get out of order.
+    func flushJobEvents() {
+        eventFlushScheduled = false
+        guard !pendingEvents.isEmpty else { return }
+        let batch = pendingEvents; pendingEvents = [:]
+        for (id, events) in batch {
+            let store: LiveEvents
+            if let s = liveEvents[id] { store = s } else { store = LiveEvents(); liveEvents[id] = store }
+            let saved = jobRuns.first { $0.id == id }?.events.count ?? 0
+            var reply = store.reply
+            var kept: [JobEvent] = []
+            for e in events {
+                // Words still being written are shown, not kept: the whole message follows as a step of its own.
+                reply.take(e, keepSteps: false)
+                if e.kind != .partial, saved + store.events.count + kept.count < JobStream.maxEvents { kept.append(e) }
+            }
+            store.reply = reply
+            if !kept.isEmpty { store.events.append(contentsOf: kept) }
+        }
+    }
+
+    /// Every step of a run: what was saved, and what it has done since it started running. Reading this in a view makes the view follow that run only.
+    func events(of run: JobRun) -> [JobEvent] {
+        guard let live = liveEvents[run.id] else { return run.events }
+        return run.events + live.events
+    }
+    /// The words being written right now by a running run.
+    func liveReply(_ id: String) -> LiveReply? { liveEvents[id]?.reply }
+
+    @ObservationIgnored var liveEvents: [String: LiveEvents] = [:]
 
     /// The numbers behind a PR visual: what the app already knows, plus the file list if it hasn't been read yet.
     private func reportFacts(for pr: PullRequest, context ctx: JobContext, repoURL: URL) async -> PRReportFacts {

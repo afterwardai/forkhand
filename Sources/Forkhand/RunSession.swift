@@ -35,7 +35,8 @@ struct RunSessionPane: View {
         let tool = run.external.flatMap { Harness.named($0.tool) }
         let chat = state.thread(AppState.chatKey(run: run.id))
         let chatCost = chat.messages.reduce(0) { $0 + ($1.costUSD ?? 0) }
-        let tools = run.events.filter { $0.kind == .tool }.count
+        let allEvents = state.events(of: run)
+        let tools = allEvents.filter { $0.kind == .tool }.count
         let end = run.finishedAt ?? .now
         PageScroll {
             VStack(alignment: .leading, spacing: 22) {
@@ -65,7 +66,7 @@ struct RunSessionPane: View {
                     }
                 }
                 group("Activity") {
-                    row("list.bullet", "Steps", "\(run.events.count)" + (tools > 0 ? ", \(tools) tool call\(tools == 1 ? "" : "s")" : ""))
+                    row("list.bullet", "Steps", "\(allEvents.count)" + (tools > 0 ? ", \(tools) tool call\(tools == 1 ? "" : "s")" : ""))
                     row("clock", "Time", ReplayClock.format(end.timeIntervalSince(run.startedAt)))
                     if tool == nil {
                         row("dollarsign.circle", "Cost", (run.costUSD.map { String(format: "$%.2f", $0) } ?? "–") + (state.factoryHasBudgets ? String(format: " of $%.2f a run", state.factory.perRunUSD) : ""))

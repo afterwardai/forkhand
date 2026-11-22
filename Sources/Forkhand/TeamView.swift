@@ -260,7 +260,7 @@ extension AppState {
     /// The last thing a running step did, in a line.
     func liveLine(_ runID: String?) -> String? {
         guard let r = runID.flatMap({ jobRun($0) }), r.status == .running else { return nil }
-        guard let e = r.events.last(where: { $0.kind == .tool || $0.kind == .said }) else { return "Starting…" }
+        guard let e = events(of: r).last(where: { $0.kind == .tool || $0.kind == .said }) else { return "Starting…" }
         return (e.kind == .tool ? e.title + " " : "") + String(e.text.split(separator: "\n").first ?? "").prefix(90)
     }
 }

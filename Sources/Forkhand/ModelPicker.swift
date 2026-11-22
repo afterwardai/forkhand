@@ -33,6 +33,12 @@ struct ModelPickerPanel: View {
     @State private var query: String
     @State private var filter: AgentChoice.Source?
     @State private var highlight: String?
+    /// Set only when the arrow keys move the highlight, so the list scrolls to it. Hovering also moves the highlight; scrolling for that
+    /// would shift the rows under the pointer, which moves the highlight again, and the list would never keep still.
+    @State private var scrollTarget: String?
+    /// How many models are drawn. The list is long (one account has hundreds), so it fills in as you scroll to the end.
+    @State private var limit = Self.page
+    private static let page = 40
     @FocusState private var searchFocused: Bool
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty || filter != nil }
@@ -74,8 +80,18 @@ struct ModelPickerPanel: View {
         rows.compactMap { r in if case .option(let o, _) = r { (id: r.id, option: o) } else { nil } }
     }
 
+    /// The rows up to `limit` models, and whether more follow.
+    private func paged(_ all: [Row]) -> (rows: [Row], more: Bool) {
+        var n = 0, out: [Row] = []
+        for r in all {
+            if case .option = r { if n == limit { return (out, true) }; n += 1 }
+            out.append(r)
+        }
+        return (out, false)
+    }
+
     var body: some View {
-        let all = rows
+        let (all, more) = paged(rows)
         VStack(spacing: 0) {
             searchField
             HStack(spacing: 8) {
@@ -89,9 +105,20 @@ struct ModelPickerPanel: View {
                 // ImageRenderer (snapshot mode) can't draw a scroll view, so a snapshot gets a plain stack, clipped to the list's height.
                 Group {
                     if Snapshot.active { VStack(spacing: 0) { content(Array(all.prefix(9))) }.padding(.vertical, 4).frame(maxHeight: .infinity, alignment: .top).clipped() }
-                    else { ScrollView { LazyVStack(spacing: 0) { content(all) }.padding(.vertical, 4) } }
+                    else {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                content(all)
+                                if more {
+                                    // The end of what is drawn: reaching it draws the next page.
+                                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading more…").font(.scaled(size: 11.5)).foregroundStyle(Theme.faint) }
+                                        .frame(maxWidth: .infinity).frame(height: 36).onAppear { limit += Self.page }
+                                }
+                            }.padding(.vertical, 4)
+                        }
+                    }
                 }
-                .onChange(of: highlight) { _, h in if let h { proxy.scrollTo(h, anchor: .center) } }
+                .onChange(of: scrollTarget) { _, h in if let h { proxy.scrollTo(h, anchor: .center) } }
             }
             Rectangle().fill(Theme.line).frame(height: 1)
             footer
@@ -101,10 +128,13 @@ struct ModelPickerPanel: View {
         .onAppear {
             searchFocused = true
             let r = optionRows()
-            highlight = (r.first { $0.option.choice == selection } ?? r.first)?.id
+            let at = r.firstIndex { $0.option.choice == selection }
+            highlight = (at.map { r[$0] } ?? r.first)?.id
+            // Open on the chosen model, however far down it is.
+            if let at { limit = max(Self.page, at + 10); DispatchQueue.main.async { scrollTarget = r[at].id } }
         }
-        .onChange(of: query) { _, _ in highlight = optionRows().first?.id }
-        .onChange(of: filter) { _, _ in highlight = optionRows().first?.id }
+        .onChange(of: query) { _, _ in limit = Self.page; highlight = optionRows().first?.id; scrollTarget = highlight }
+        .onChange(of: filter) { _, _ in limit = Self.page; highlight = optionRows().first?.id; scrollTarget = highlight }
     }
 
     @ViewBuilder private func content(_ all: [Row]) -> some View {
@@ -260,7 +290,9 @@ struct ModelPickerPanel: View {
         let ids = optionRows().map(\.id)
         guard !ids.isEmpty else { return }
         let i = highlight.flatMap { ids.firstIndex(of: $0) } ?? (d > 0 ? -1 : ids.count)
-        highlight = ids[min(max(i + d, 0), ids.count - 1)]
+        let to = min(max(i + d, 0), ids.count - 1)
+        if to >= limit { limit = to + Self.page }
+        highlight = ids[to]; scrollTarget = ids[to]
     }
 
     // MARK: words
