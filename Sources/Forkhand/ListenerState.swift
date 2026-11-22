@@ -24,8 +24,8 @@ extension AppState {
         if let data = try? enc.encode(listeners) { try? data.write(to: url, options: .atomic) }
     }
 
-    func addListener(_ trigger: Listener.Trigger, expiresAt: Date?, capUSD: Double?) {
-        listeners.insert(Listener(trigger: trigger, expiresAt: expiresAt, capUSD: capUSD), at: 0)
+    func addListener(_ trigger: Listener.Trigger, expiresAt: Date?, capUSD: Double?, pattern: String? = nil) {
+        listeners.insert(Listener(trigger: trigger, expiresAt: expiresAt, capUSD: capUSD, pattern: pattern), at: 0)
         saveListeners(); scheduleListenerCheck()
     }
     func deleteListener(_ id: String) { listeners.removeAll { $0.id == id }; saveListeners() }
@@ -62,6 +62,30 @@ extension AppState {
             toast(.info, "A listener started \(f.job.title)", "On \(Theme.prNumber(pr.number)): \(pr.title)")
         }
         saveListeners()
+        Task { await checkFileListeners() }
+    }
+
+    /// Files: when the checkout has new commits that touch what a listener watches, start its job. The first look only notes where the checkout is.
+    func checkFileListeners() async {
+        guard let repo, scanProvider.ready else { return }
+        let watching = listeners.filter { $0.trigger == .filesChange && $0.enabled && !$0.isExpired() && !$0.isOverCap(spent: listenerSpent($0)) }
+        for l in watching {
+            let head = (await Shell.capture("git", ["rev-parse", "HEAD"], cwd: repo.url, timeout: 15)).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !head.isEmpty, let i = listeners.firstIndex(where: { $0.id == l.id }) else { continue }
+            guard let seen = l.lastSeen else { listeners[i].lastSeen = head; saveListeners(); continue }
+            if seen == head { continue }
+            let diff = await Shell.capture("git", ["diff", "--name-only", seen, head], cwd: repo.url, timeout: 30)
+            let paths = diff.stdout.split(separator: "\n").map(String.init)
+            guard let j = listeners.firstIndex(where: { $0.id == l.id }) else { continue }
+            listeners[j].lastSeen = head
+            let hit = ListenerEngine.changedFiles(matching: l.pattern ?? "docs/**", in: paths)
+            let running = jobRuns.contains { $0.kind == l.trigger.job && ($0.status == .running || $0.status == .queued) }
+            if !hit.isEmpty, !running, let runID = runJob(l.trigger.job, pr: nil), let k = listeners.firstIndex(where: { $0.id == l.id }) {
+                listeners[k].runIDs = Array((listeners[k].runIDs + [runID]).suffix(200)); listeners[k].firedCount += 1
+                toast(.info, "A listener started \(l.trigger.job.title)", "\(hit.count) file\(hit.count == 1 ? "" : "s") matching \(l.pattern ?? "docs/**") changed.")
+            }
+            saveListeners()
+        }
     }
 }
 
@@ -71,6 +95,7 @@ struct ListenersView: View {
     @State private var trigger: Listener.Trigger = .ciFails
     @State private var days = 7
     @State private var cap = 5.0
+    @State private var pattern = "docs/**"
 
     var body: some View {
         PageScroll {
@@ -109,11 +134,15 @@ struct ListenersView: View {
                 field("Spend at most") {
                     Picker("Spend at most", selection: $cap) { Text("$2").tag(2.0); Text("$5").tag(5.0); Text("$10").tag(10.0); Text("No limit").tag(0.0) }.labelsHidden().frame(width: 110)
                 }
+                if trigger == .filesChange {
+                    field("Files") { TextField("docs/**", text: $pattern).textFieldStyle(.roundedBorder).font(Theme.Font.mono).frame(width: 180) }
+                }
                 Spacer(minLength: 0)
             }
             HStack(spacing: 10) {
                 Button { add() } label: { Label("Turn it on", systemImage: "ear") }.buttonStyle(PrimerButtonStyle(variant: .default))
-                    .disabled(state.githubUser == nil).help(state.githubUser == nil ? "Needs your GitHub sign-in, so it knows which pull requests are yours" : "")
+                    .disabled(trigger != .filesChange && state.githubUser == nil || trigger == .filesChange && pattern.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .help(trigger != .filesChange && state.githubUser == nil ? "Needs your GitHub sign-in, so it knows which pull requests are yours" : "")
                 Text(verbatim: "Then: \(trigger.actionTitle.lowercased()), as \(trigger.job.title).").font(Theme.Font.caption).foregroundStyle(Theme.faint)
             }
         }
@@ -126,7 +155,8 @@ struct ListenersView: View {
     }
 
     private func add() {
-        state.addListener(trigger, expiresAt: days == 0 ? nil : Calendar.current.date(byAdding: .day, value: days, to: .now), capUSD: cap == 0 ? nil : cap)
+        state.addListener(trigger, expiresAt: days == 0 ? nil : Calendar.current.date(byAdding: .day, value: days, to: .now), capUSD: cap == 0 ? nil : cap,
+                          pattern: trigger == .filesChange ? pattern.trimmingCharacters(in: .whitespaces) : nil)
     }
 
     private func row(_ l: Listener) -> some View {

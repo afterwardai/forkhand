@@ -4,17 +4,18 @@ import Foundation
 /// app supplies the pull requests and starts the jobs.
 public struct Listener: Identifiable, Codable, Sendable, Hashable {
     public enum Trigger: String, Codable, CaseIterable, Sendable {
-        case ciFails, reviewRequested, conflicts
+        case ciFails, reviewRequested, conflicts, filesChange
         public var title: String {
             switch self {
             case .ciFails: "CI fails on a pull request of mine"
             case .reviewRequested: "A review is requested of me"
             case .conflicts: "A pull request of mine gets merge conflicts"
+            case .filesChange: "Files change in this checkout"
             }
         }
         /// What starts when it happens.
-        public var job: JobKind { switch self { case .ciFails: .fixCI; case .reviewRequested: .reviewPR; case .conflicts: .resolveConflicts } }
-        public var actionTitle: String { switch self { case .ciFails: "Fix CI"; case .reviewRequested: "Review it"; case .conflicts: "Resolve the conflicts" } }
+        public var job: JobKind { switch self { case .ciFails: .fixCI; case .reviewRequested: .reviewPR; case .conflicts: .resolveConflicts; case .filesChange: .wiki } }
+        public var actionTitle: String { switch self { case .ciFails: "Fix CI"; case .reviewRequested: "Review it"; case .conflicts: "Resolve the conflicts"; case .filesChange: "Rebuild the wiki" } }
     }
 
     public var id = UUID().uuidString
@@ -28,10 +29,18 @@ public struct Listener: Identifiable, Codable, Sendable, Hashable {
     public var handled: [String] = []
     public var runIDs: [String] = []
     public var firedCount = 0
+    /// For `filesChange`: which files to watch, such as `docs/**`.
+    public var pattern: String?
+    /// For `filesChange`: the commit the checkout was at when last looked at.
+    public var lastSeen: String?
 
-    public init(trigger: Trigger, expiresAt: Date? = nil, capUSD: Double? = nil) { self.trigger = trigger; self.expiresAt = expiresAt; self.capUSD = capUSD }
+    public init(trigger: Trigger, expiresAt: Date? = nil, capUSD: Double? = nil, pattern: String? = nil) {
+        self.trigger = trigger; self.expiresAt = expiresAt; self.capUSD = capUSD; self.pattern = pattern
+    }
 
-    public var title: String { trigger.title + " → " + trigger.actionTitle }
+    public var title: String {
+        trigger == .filesChange ? "Files matching “\(pattern ?? "docs/**")” change → " + trigger.actionTitle : trigger.title + " → " + trigger.actionTitle
+    }
 
     public func isExpired(at now: Date = .now) -> Bool { expiresAt.map { $0 <= now } ?? false }
     public func isOverCap(spent: Double) -> Bool { capUSD.map { spent >= $0 } ?? false }
@@ -56,6 +65,7 @@ public enum ListenerEngine {
         switch t {
         case .ciFails: return prs.filter { mine($0) && $0.checks == .failing }.map { ("ci:\($0.number)", $0) }
         case .conflicts: return prs.filter { mine($0) && !$0.isDraft && $0.mergeable == .conflicting }.map { ("conflict:\($0.number)", $0) }
+        case .filesChange: return []        // about files, not pull requests: see `changedFiles`
         case .reviewRequested:
             return prs.filter { p in !p.isDraft && p.review != .approved && (me.map { m in p.reviewers.contains { $0.caseInsensitiveCompare(m) == .orderedSame } } ?? false) }
                 .map { ("review:\($0.number)", $0) }
@@ -80,5 +90,26 @@ public enum ListenerEngine {
         return out
     }
 
-    static func prefix(_ t: Listener.Trigger) -> String { switch t { case .ciFails: "ci:"; case .conflicts: "conflict:"; case .reviewRequested: "review:" } }
+    static func prefix(_ t: Listener.Trigger) -> String { switch t { case .ciFails: "ci:"; case .conflicts: "conflict:"; case .reviewRequested: "review:"; case .filesChange: "files:" } }
+
+    /// The files, from a list of changed paths, that a pattern covers. `**` matches any folders, `*` anything inside one name, `?` one character.
+    public static func changedFiles(matching pattern: String, in paths: [String]) -> [String] { paths.filter { glob(pattern, $0) } }
+
+    public static func glob(_ pattern: String, _ path: String) -> Bool {
+        var regex = "^"
+        let p = Array(pattern.trimmingCharacters(in: .whitespaces))
+        var i = 0
+        while i < p.count {
+            let c = p[i]
+            if c == "*" {
+                if i + 1 < p.count, p[i + 1] == "*" {
+                    i += 1
+                    if i + 1 < p.count, p[i + 1] == "/" { i += 1; regex += "(?:.*/)?" } else { regex += ".*" }
+                } else { regex += "[^/]*" }
+            } else if c == "?" { regex += "[^/]" }
+            else { regex += NSRegularExpression.escapedPattern(for: String(c)) }
+            i += 1
+        }
+        return path.range(of: regex + "$", options: .regularExpression) != nil
+    }
 }

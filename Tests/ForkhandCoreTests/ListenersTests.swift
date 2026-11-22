@@ -55,4 +55,21 @@ final class ListenersTests: XCTestCase {
         XCTAssertEqual(o.fires.map(\.prNumber), [2])
         XCTAssertEqual(o.fires.first?.job, .resolveConflicts)
     }
+
+    func testAPatternCoversTheFilesItNames() {
+        XCTAssertTrue(ListenerEngine.glob("docs/**", "docs/research/a.md"))
+        XCTAssertTrue(ListenerEngine.glob("docs/**", "docs/a.md"))
+        XCTAssertFalse(ListenerEngine.glob("docs/**", "src/docs/a.md"))
+        XCTAssertTrue(ListenerEngine.glob("**/*.rs", "rs/api-gateway/src/lib.rs"))
+        XCTAssertTrue(ListenerEngine.glob("**/*.rs", "lib.rs"))
+        XCTAssertFalse(ListenerEngine.glob("*.md", "docs/a.md"), "a single star stays inside one folder")
+        XCTAssertTrue(ListenerEngine.glob("rs/?/x.rs", "rs/a/x.rs"))
+        XCTAssertEqual(ListenerEngine.changedFiles(matching: "docs/**", in: ["docs/a.md", "src/b.rs"]), ["docs/a.md"])
+    }
+
+    func testAFileListenerIsNotAboutPullRequests() {
+        let l = Listener(trigger: .filesChange, pattern: "docs/**")
+        XCTAssertTrue(run([l], [pr(1, checks: .failing)]).fires.isEmpty)
+        XCTAssertEqual(l.title, "Files matching “docs/**” change → Rebuild the wiki")
+    }
 }
