@@ -61,8 +61,8 @@ extension AppState {
                     mirror(.blocked(q.question, .needsInput), task: id)
                     return
                 }
-                let runID = run.id
-                toast(.warning, "An agent has a question", String(q.question.prefix(120)), open: { [weak self] in self?.openRun(runID) })
+                let taskID = id
+                toast(.warning, "An agent has a question", String(q.question.prefix(120)), open: { [weak self] in self?.decideFocus = "task:" + taskID; self?.section = .decide })
                 mirror(.blocked(q.question, .needsInput), task: id)
             } else {
                 TaskBoard.complete(id, result: Self.resultLine(run), in: &tasks)

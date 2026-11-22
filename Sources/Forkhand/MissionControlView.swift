@@ -79,7 +79,7 @@ struct MissionControlView: View {
         VStack(spacing: 0) {
             ForEach(questions) { t in
                 needRow(tag: "An agent asks", tagColor: Theme.warn, title: t.title, detail: t.question ?? "An agent stopped to ask you.", action: "Answer") {
-                    state.section = .pipeline; state.openTaskID = t.id
+                    state.decideFocus = "task:" + t.id; state.section = .decide
                 }
             }
             ForEach(plans) { r in

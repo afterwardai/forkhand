@@ -43,7 +43,8 @@ struct DecideView: View {
         }
         .background(Theme.card)
         .focusable().focused($focused).focusEffectDisabled()
-        .onAppear { focused = true }
+        .onAppear { focused = true; if let f = state.decideFocus { current = f; state.decideFocus = nil } }
+        .onChange(of: state.decideFocus) { _, f in if let f { current = f; state.decideFocus = nil } }
         .onKeyPress(.return) { guard !typing, let d = shown else { return .ignored }; primary(d); return .handled }
         .onKeyPress("s") { guard !typing, let d = shown, all.count > 1 else { return .ignored }; skip(d); return .handled }
         .onKeyPress("j") { guard !typing else { return .ignored }; move(1, all, shown); return .handled }

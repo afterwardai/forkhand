@@ -10,6 +10,8 @@ struct GoalRoom<Board: View>: View {
     @State private var expanded = false
     @State private var draft = ""
     @State private var to = "team"
+    /// What the thread shows of a working agent: just that it is working and on what, or every thought and tool call.
+    @State private var everyStep = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -98,7 +100,7 @@ struct GoalRoom<Board: View>: View {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if goal.state == .awaitingApproval { approval }
                         ForEach(all) { l in row(l).id(l.id) }
-                        ForEach(running) { t in LiveStep(task: t, agent: agentOf(t)).id("live-" + t.id) }
+                        ForEach(running) { t in LiveStep(task: t, agent: agentOf(t), detailed: everyStep).id("live-" + t.id) }
                         if all.isEmpty && goal.state == .planning { Text("The planner is reading the repository…").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
                     }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -129,6 +131,8 @@ struct GoalRoom<Board: View>: View {
             }
             Spacer(minLength: 8)
             if !goal.tasks.isEmpty { Text("\(p.done) of \(p.total) steps").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.dim) }
+            Picker("Detail", selection: $everyStep) { Text("Conversation").tag(false); Text("Every step").tag(true) }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 190).help("Conversation shows what agents say. Every step adds their thinking and tool calls as they work.")
             if goal.state == .running { Button("Stop") { state.cancelGoal(goal.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)) }
             if let r = state.goalReviewRun(goal), !goal.isOpen || goal.state == .running {
                 Button { state.openRun(r.id) } label: { Label("Review the branch", systemImage: "arrow.triangle.branch") }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
@@ -302,6 +306,7 @@ struct LiveStep: View {
     @Environment(AppState.self) private var state
     let task: FactoryTask
     let agent: FactoryAgent?
+    var detailed = true
     var body: some View {
         let run = task.lastRun.flatMap { state.jobRun($0) }
         HStack(alignment: .top, spacing: 10) {
@@ -320,7 +325,11 @@ struct LiveStep: View {
                     }
                 }
                 Text(verbatim: task.title).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(2)
-                if let run {
+                if let run, !detailed {
+                    // The conversation view: one line for what it is doing now.
+                    Text(verbatim: state.liveLine(run.id) ?? "Starting…").font(Theme.Font.caption).foregroundStyle(Theme.dim).lineLimit(1)
+                }
+                if let run, detailed {
                     WorkLog(run: run, live: true)
                     if let p = state.liveReply(run.id), !(p.text.isEmpty && p.thinking.isEmpty) {
                         Text(verbatim: p.text.isEmpty ? "Thinking: " + String(p.thinking.suffix(240)) : String(p.text.suffix(240))).font(Theme.Font.caption.italic())

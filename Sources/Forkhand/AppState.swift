@@ -171,6 +171,8 @@ final class AppState {
     var notifications: [AppNotification] = []
     /// The goal the Pipeline board is showing on its own, or nil for the whole board.
     var focusedGoalID: String?
+    /// A decision for the Decide page to show first, set by whatever sent you there.
+    var decideFocus: String?
     var lineNotes: [LineNote] = LineNote.load() { didSet { LineNote.save(lineNotes) } }
     var unreadNotifications: Int { notifications.filter { !$0.read }.count }
     var showCommand = false

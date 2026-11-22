@@ -119,7 +119,8 @@ struct PipelineView: View {
     }
     private func open(_ item: WorkItem) {
         switch item.attention {
-        case .question(let id, _), .approval(let id): state.openTaskID = id
+        case .question(let id, _): state.decideFocus = "task:" + id; state.section = .decide
+        case .approval(let id): state.openTaskID = id
         default: if let n = item.pr?.number { state.openPR(n) } else if let t = item.task { state.openTaskID = t.id }
         }
     }
