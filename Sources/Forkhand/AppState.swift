@@ -12,15 +12,16 @@ enum CommitSheet: Identifiable {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case mission = "Mission Control", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", owners = "Pull Requests", agents = "Agents", worktrees = "Worktrees", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
+    case mission = "Mission Control", decide = "Decide", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", owners = "Pull Requests", agents = "Agents", worktrees = "Worktrees", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
     var id: String { rawValue }
     /// Runs are a tab of Agents now. `.jobs` is kept so everything that opens a run still has somewhere to go: it shows that tab.
-    static let top: [Section] = [.mission, .pipeline, .agents, .inbox]
+    static let top: [Section] = [.mission, .decide, .pipeline, .agents, .inbox]
     static let repository: [Section] = [.history, .changes, .owners, .worktrees, .activity]
     static let knowledge: [Section] = [.wiki, .readiness, .insights]
     var icon: String {
         switch self {
         case .mission: "scope"
+        case .decide: "questionmark.bubble"
         case .pipeline: "rectangle.split.3x1"
         case .inbox: "tray.full"
         case .history: "point.3.connected.trianglepath.dotted"

@@ -76,6 +76,7 @@ struct RootView: View {
         } else {
             switch state.section {
             case .mission: MissionControlView()
+            case .decide: DecideView()
             case .pipeline: PipelineView()
             case .wiki: WikiView()
             case .readiness: ReadinessView()
@@ -274,6 +275,7 @@ struct SidebarView: View {
     private func badge(_ s: Section) -> Int {
         switch s {
         case .mission: NeedsYou.rank(state.inboxItems, risk: state.prRisks.mapValues(\.tier)).count
+        case .decide: state.decisions.count
         case .pipeline: state.pullRequests.count
         case .insights, .wiki, .readiness, .factory: 0
         case .inbox: state.inboxItems.filter { $0.kind.isPullRequest }.count

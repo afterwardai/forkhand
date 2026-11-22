@@ -1,0 +1,62 @@
+import XCTest
+@testable import ForkhandCore
+
+final class DecisionsTests: XCTestCase {
+    func testAQuestionIsSplitFromItsRecommendation() {
+        let s = DecisionQueue.split("Where is the survey? The file is not in this worktree. I recommend the researcher writes it here, then I run just docs.")
+        XCTAssertEqual(s.ask, "Where is the survey? The file is not in this worktree.")
+        XCTAssertEqual(s.recommendation, "the researcher writes it here, then I run just docs")
+    }
+
+    func testAQuestionWithoutARecommendationIsKeptWhole() {
+        let s = DecisionQueue.split("Which branch should I use?")
+        XCTAssertEqual(s.ask, "Which branch should I use?")
+        XCTAssertNil(s.recommendation)
+    }
+
+    func testAnEmptyRecommendationIsNotOne() {
+        XCTAssertNil(DecisionQueue.split("Ready? I recommend ").recommendation)
+    }
+
+    func testAHeadlineIsTheFirstSentenceCutAtAWord() {
+        XCTAssertEqual(DecisionQueue.headline("Where is the survey? It is missing."), "Where is the survey?")
+        let long = String(repeating: "word ", count: 40)
+        let h = DecisionQueue.headline(long)
+        XCTAssertTrue(h.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(h.count, 92)
+    }
+
+    func testBlockedTasksPlansAndRefusalsAreAllInTheQueueInOrder() {
+        var held = FactoryTask(title: "Apply edits", job: "agent:engineer", brief: .init(what: "x"))
+        held.state = .blocked; held.hold = .needsInput; held.question = "Can I merge? I recommend yes."
+        var approval = FactoryTask(title: "Plan", job: "agent:engineer", brief: .init(what: "x"))
+        approval.state = .blocked; approval.hold = .awaitingApproval      // approvals of a single run are not this queue's
+        var goal = FactoryGoal(prompt: "Do a thing"); goal.state = .awaitingApproval
+        var run = JobRun(kind: .custom, prNumber: nil, title: "Fix"); run.status = .done
+        run.denials = [PermissionDenial(tool: "Bash", command: "git fetch origin main")]
+
+        let q = DecisionQueue.build(tasks: [held, approval], goals: [goal], runs: [run], agentName: { _ in "Software Engineer" })
+        XCTAssertEqual(q.map(\.kind), [.plan, .question, .permission])
+        XCTAssertEqual(q[1].recommendation, "yes")
+        XCTAssertEqual(q[1].agent, "Software Engineer")
+        XCTAssertEqual(q[2].rule, "Bash(git fetch:*)")
+    }
+
+    func testTheSameRefusalFromSeveralRunsIsOneDecision() {
+        func run(_ n: Int) -> JobRun {
+            var r = JobRun(kind: .custom, prNumber: n, title: "Fix #\(n)"); r.status = .done
+            r.denials = [PermissionDenial(tool: "Bash", command: "git fetch origin main")]
+            return r
+        }
+        let q = DecisionQueue.build(tasks: [], goals: [], runs: [run(1), run(2), run(3)], agentName: { _ in nil })
+        XCTAssertEqual(q.count, 1)
+        XCTAssertEqual(q[0].refusals.count, 3)
+        XCTAssertTrue(q[0].title.hasPrefix("3 agents"))
+    }
+
+    func testARunThatIsStillRunningHasNoDecision() {
+        var r = JobRun(kind: .custom, prNumber: nil, title: "x"); r.status = .running
+        r.denials = [PermissionDenial(tool: "Bash", command: "git fetch")]
+        XCTAssertTrue(DecisionQueue.build(tasks: [], goals: [], runs: [r], agentName: { _ in nil }).isEmpty)
+    }
+}
