@@ -105,7 +105,7 @@ final class AppState {
     var scrollTarget: String?
     var scrollCentered = true
 
-    var pullRequests: [PullRequest] = [] { didSet { prByNumber = nil; inboxVersion &+= 1; refreshRunRows() } }
+    var pullRequests: [PullRequest] = [] { didSet { prByNumber = nil; inboxVersion &+= 1; refreshRunRows(); scheduleListenerCheck() } }
     var stacks: [PRStack] = []
     var prError: String?
     var prLoading = false
@@ -171,6 +171,8 @@ final class AppState {
     var notifications: [AppNotification] = []
     /// The goal the Pipeline board is showing on its own, or nil for the whole board.
     var focusedGoalID: String?
+    var listeners: [Listener] = []
+    @ObservationIgnored var listenerCheck: Task<Void, Never>?
     /// A decision for the Decide page to show first, set by whatever sent you there.
     var decideFocus: String?
     var lineNotes: [LineNote] = LineNote.load() { didSet { LineNote.save(lineNotes) } }
@@ -725,6 +727,7 @@ final class AppState {
         jobRuns = JobStore.load(from: url)
         loadTeam()
         loadGoals()
+        loadListeners()
         resumeExternalWatches()
         Task { await loadWikiVault() }
         loadTasks()

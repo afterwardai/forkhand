@@ -4,7 +4,7 @@ import ForkhandCore
 /// The Agents page: who is on the team, every run they made, the jobs there are to start, and the templates agents are made from.
 struct AgentsPage: View {
     @Environment(AppState.self) private var state
-    enum Tab: String { case team, runs, jobs, templates }
+    enum Tab: String { case team, runs, jobs, templates, listeners }
 
     var body: some View {
         // Runs is the `.jobs` section, so everything that opens a run lands on this tab.
@@ -13,13 +13,15 @@ struct AgentsPage: View {
         let running = RunLedger.running(state.jobRuns).count
         VStack(spacing: 0) {
             UnderlineTabs(items: [(value: Tab.team, title: "Team", count: state.teamAgents.count), (value: Tab.runs, title: "Runs", count: running > 0 ? running : nil),
-                                  (value: Tab.jobs, title: "Jobs", count: nil), (value: Tab.templates, title: "Templates", count: nil)], selection: tab)
+                                  (value: Tab.jobs, title: "Jobs", count: nil), (value: Tab.templates, title: "Templates", count: nil),
+                                  (value: Tab.listeners, title: "Listeners", count: state.listeners.filter(\.enabled).isEmpty ? nil : state.listeners.filter(\.enabled).count)], selection: tab)
                 .padding(.horizontal, 12).padding(.top, 6)
             switch tab.wrappedValue {
             case .team: TeamView()
             case .runs: JobsView(mode: .runs)
             case .jobs: JobsView(mode: .catalog)
             case .templates: TemplatesView()
+            case .listeners: ListenersView()
             }
         }
         .background(Theme.background)
