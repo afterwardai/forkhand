@@ -12,6 +12,10 @@ public struct AgentSkill: Identifiable, Sendable, Hashable {
 }
 
 public enum AgentSkills {
+    /// The start of a SKILL.md, enough to read its front matter. Cutting a file at a byte count can split a character, so a broken one at the end is replaced
+    /// instead of making the whole skill unreadable.
+    public static func head(of data: Data, bytes: Int = 4000) -> String { String(decoding: data.prefix(bytes), as: UTF8.self) }
+
     /// The name and description from a SKILL.md's front matter. A file without them is named after its folder.
     public static func parse(_ text: String, folder: String) -> (name: String, summary: String) {
         var name = folder, summary = ""
@@ -36,8 +40,8 @@ public enum AgentSkills {
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
             return names.compactMap { n in
                 let file = dir.appendingPathComponent(n).appendingPathComponent("SKILL.md")
-                guard let data = try? Data(contentsOf: file), let text = String(data: data.prefix(4000), encoding: .utf8) else { return nil }
-                let p = parse(text, folder: n)
+                guard let data = try? Data(contentsOf: file) else { return nil }
+                let p = parse(head(of: data), folder: n)
                 return AgentSkill(name: p.name, summary: p.summary, path: file.path, source: source)
             }
         }
@@ -95,8 +99,14 @@ public struct AgentTemplate: Identifiable, Codable, Sendable, Hashable {
     public var standing: [String] = []
     public var mine: Bool? = nil            // one you saved, as opposed to the ones the app comes with
     public var isMine: Bool { mine ?? false }
+    /// The team it belongs to ("Marketing", "Security"), so a whole team can be hired in one step.
+    public var team: String? = nil
+    /// What the agent may do without asking, such as the only places it may write.
+    public var permissions: AgentPermissions? = nil
 
-    public init(id: String, name: String, icon: String, summary: String, instructions: String, canEdit: Bool, jobs: [String] = [], skills: [String] = [], standing: [String] = []) {
+    public init(id: String, name: String, icon: String, summary: String, instructions: String, canEdit: Bool, jobs: [String] = [], skills: [String] = [], standing: [String] = [],
+                team: String? = nil, permissions: AgentPermissions? = nil) {
+        self.team = team; self.permissions = permissions
         self.id = id; self.name = name; self.icon = icon; self.summary = summary; self.instructions = instructions; self.canEdit = canEdit
         self.jobs = jobs; self.skills = skills; self.standing = standing
     }
@@ -105,6 +115,7 @@ public struct AgentTemplate: Identifiable, Codable, Sendable, Hashable {
     public func agent(knownSkills: [AgentSkill]) -> FactoryAgent {
         var a = FactoryAgent(id: "", name: name, icon: icon, summary: summary, instructions: instructions, canEdit: canEdit)
         a.custom = true
+        a.permissions = permissions
         a.jobs = jobs.isEmpty ? nil : jobs
         let have = skills.filter { n in knownSkills.contains { $0.name == n } }
         a.skills = have.isEmpty ? nil : have
@@ -124,7 +135,7 @@ public struct AgentTemplate: Identifiable, Codable, Sendable, Hashable {
     }
 
     /// The ones the app comes with: the four of the team, and roles for the work around pull requests.
-    public static let builtIn: [AgentTemplate] = [
+    public static let builtIn: [AgentTemplate] = TeamTemplates.marketing + TeamTemplates.security + [
         of(.engineer, jobs: ["implement", "fixCI", "resolveFeedback", "resolveConflicts"], skills: ["incremental-implementation", "test-driven-development"]),
         of(.qa, jobs: ["reviewPR"], skills: ["test-driven-development"]),
         of(.staff, jobs: ["reviewPR", "improveArchitecture"], skills: ["code-review-and-quality", "api-and-interface-design"]),

@@ -35,6 +35,7 @@ struct AgentsPage: View {
 /// The starting points for an agent: the app's and the ones you saved. Using one opens the new-agent form filled in.
 struct TemplatesView: View {
     @Environment(AppState.self) private var state
+    @State private var confirmPack: SkillPack?
 
     var body: some View {
         PageScroll {
@@ -44,12 +45,54 @@ struct TemplatesView: View {
                     Text("A template is a role ready to hire: its brief, what it may touch, and the jobs, skills and standing work that go with it. Save any agent as one from its profile.")
                         .font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
                 }
+                HStack(alignment: .top, spacing: 12) {
+                    teamCard(TeamTemplates.marketingTeam, icon: "megaphone",
+                             blurb: "Positioning, conversion copy, search and AI visibility, and lifecycle email. Built on Corey Haines's marketing skills.", pack: .marketing)
+                    teamCard(TeamTemplates.securityTeam, icon: "shield.lefthalf.filled",
+                             blurb: "Scan, investigate, re-check, then fix, in the stages Vercel's deepsec uses. Only the last stage may change code.", pack: nil)
+                }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
                     ForEach(state.agentTemplates) { card($0) }
                 }
                 Text("\(state.agentSkills.count) skills found on this Mac in ~/.claude/skills and this repository's .claude/skills. A template only gives an agent the skills you have.")
                     .font(Theme.Font.caption).foregroundStyle(Theme.faint)
             }.padding(20).frame(maxWidth: 1100, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func teamCard(_ team: String, icon: String, blurb: String, pack: SkillPack?) -> some View {
+        let members = state.templates(inTeam: team)
+        let hired = state.hired(inTeam: team).count
+        let cover = state.skillCoverage(inTeam: team)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                AgentGlyph(icon: icon, status: nil)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(team) team").font(Theme.Font.headline)
+                    Text("\(members.count) agents" + (hired > 0 ? ", \(hired) on your team" : "")).font(Theme.Font.caption).foregroundStyle(Theme.faint)
+                }
+            }
+            Text(blurb).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            Text(members.map(\.name).joined(separator: " · ")).font(Theme.Font.caption).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            if cover.total > 0 {
+                Text("\(cover.have) of \(cover.total) of their skills are on this Mac").font(Theme.Font.caption).foregroundStyle(cover.have == cover.total ? Theme.success : Theme.faint)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Button { state.hireTeam(team) } label: { Text(hired >= members.count ? "On your team" : hired > 0 ? "Hire the rest" : "Hire the team") }
+                    .buttonStyle(PrimerButtonStyle(variant: .default, size: .sm)).disabled(hired >= members.count)
+                if let pack {
+                    Button { confirmPack = pack } label: { Text(state.skillPackBusy == pack.id ? "Downloading…" : "Add the skills") }
+                        .buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm)).disabled(state.skillPackBusy != nil)
+                }
+            }
+        }
+        .padding(14).frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading).background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .confirmationDialog("Add \(pack?.name ?? "skills") to this Mac?", isPresented: Binding(get: { confirmPack != nil && confirmPack?.id == pack?.id }, set: { if !$0 { confirmPack = nil } }), titleVisibility: .visible) {
+            if let p = pack { Button("Download and add") { Task { await state.installSkillPack(p) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let p = pack { Text("This downloads \(p.repo.replacingOccurrences(of: "https://github.com/", with: "").replacingOccurrences(of: ".git", with: "")) from GitHub (\(p.license) licence) and copies its skills you do not have into ~/.claude/skills. Only each skill's instructions and notes are copied: no scripts. Skills you already have are not touched.") }
         }
     }
 

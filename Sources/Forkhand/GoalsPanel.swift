@@ -77,6 +77,12 @@ struct GoalComposer: View {
         let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: 10) {
             Text("What should exist when it is done?").font(Theme.Font.bodyStrong)
+            HStack(spacing: 6) {
+                Text("Start from").font(Theme.Font.caption).foregroundStyle(Theme.faint)
+                ForEach(GoalPresets.all) { p in
+                    Button(p.title) { draft = p.prompt }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)).help(p.help)
+                }
+            }
             PromptField(text: $draft, placeholder: "Describe the result, not the steps", maxLines: 8, focus: $focused)
                 .padding(8).background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(focused ? Theme.ring : Theme.borderStrong))

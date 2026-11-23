@@ -171,6 +171,8 @@ final class AppState {
     var notifications: [AppNotification] = []
     /// The goal the Pipeline board is showing on its own, or nil for the whole board.
     var focusedGoalID: String?
+    /// The skill pack being downloaded, if any.
+    var skillPackBusy: String?
     var listeners: [Listener] = []
     @ObservationIgnored var listenerCheck: Task<Void, Never>?
     /// A decision for the Decide page to show first, set by whatever sent you there.
