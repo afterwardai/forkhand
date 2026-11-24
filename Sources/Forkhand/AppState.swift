@@ -539,6 +539,8 @@ final class AppState {
     }
 
     private func remember(_ path: String) {
+        // A snapshot opens a repository only to draw it; it must not become the one the app reopens.
+        guard !Snapshot.active else { return }
         recents.removeAll { $0 == path }
         recents.insert(path, at: 0)
         recents = Array(recents.prefix(10))
