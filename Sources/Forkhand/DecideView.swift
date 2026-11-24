@@ -19,6 +19,7 @@ struct DecideView: View {
     @State private var draft = ""
     @State private var unticked: Set<String> = []
     @State private var changing = false
+    @State private var hovered: String?
     @State private var note = ""
     @FocusState private var typing: Bool
     @FocusState private var focused: Bool
@@ -82,7 +83,8 @@ struct DecideView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
-            .background(on ? Theme.accentFill : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+            .background(on ? Theme.accentFill : hovered == d.id ? Theme.accentFill.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
+            .onHover { hovered = $0 ? d.id : (hovered == d.id ? nil : hovered) }
         }.buttonStyle(.plain).accessibilityLabel(d.title)
     }
 
@@ -114,8 +116,7 @@ struct DecideView: View {
         VStack(alignment: .leading, spacing: 14) {
             if let who = d.agent {
                 HStack(spacing: 10) {
-                    Image(systemName: icon(for: d)).font(.scaled(size: 12)).foregroundStyle(Theme.agent).frame(width: 28, height: 28)
-                        .background(Theme.agent.opacity(0.14), in: Circle()).accessibilityHidden(true)
+                    AgentAvatar(id: d.taskID.flatMap { state.task($0) }.flatMap { state.agent(for: $0) }?.id, icon: icon(for: d), size: 28)
                     Text(verbatim: who).font(Theme.Font.bodyStrong)
                     if let n = d.step { Text("step \(n)").font(Theme.Font.mono).foregroundStyle(Theme.faint) }
                     if d.kind == .question { Chip(text: "Paused, waiting for you", tone: .agent, dot: true) }

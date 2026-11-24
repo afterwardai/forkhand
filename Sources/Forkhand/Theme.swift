@@ -178,7 +178,7 @@ struct Chip: View {
         // With a dot it is a state: a dot and a word, no box. Without one it is a tag: a soft fill, no outline.
         .padding(.horizontal, dot ? 0 : capsule ? 10 : 7).padding(.vertical, dot ? 0 : capsule ? 4 : 2.5)
         .background(dot ? Color.clear : tone == .neutral ? Theme.accentFill : tone == .outline ? Color.clear : tone.color.opacity(0.15), in: shape)
-        .overlay(shape.stroke(tone == .outline && !dot ? Theme.input : Color.clear, lineWidth: 1).padding(0.5))
+        .overlay(shape.stroke(tone == .outline && !dot ? Theme.input : capsule && tone == .neutral && !dot ? Theme.line : Color.clear, lineWidth: 1).padding(0.5))
         .fixedSize()
     }
 }

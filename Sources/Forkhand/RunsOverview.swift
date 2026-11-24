@@ -10,12 +10,12 @@ struct RunsOverview<Catalog: View>: View {
     @ViewBuilder let catalog: Catalog
 
     enum PageTab: Hashable { case runs, jobs }
-    enum Split: Hashable { case status, job }
+    enum Split: Hashable { case agent, status, job }
     enum Status: Hashable { case any, running, needsYou, failed, done }
     enum SortKey: Hashable { case started, title, cost, status }
 
     @State private var tab = PageTab.runs
-    @State private var split = Split.status
+    @State private var split = Split.agent
     @State private var status = Status.any
     @State private var kind = "all"
     /// "all", an agent's id, or "none" for runs no agent of the team did.
@@ -69,20 +69,36 @@ struct RunsOverview<Catalog: View>: View {
     }
     private var kinds: [String] { Array(Set(state.jobRuns.map(\.label))).sorted() }
 
-    /// One column per day, oldest first, each split by status or by job.
+    /// Who the runs of the last month belong to, most first: each agent in its own colour, runs you started yourself in lead blue, the rest folded together.
+    private func agentSeries(_ recent: [JobRun]) -> [(name: String, color: Color)] {
+        var count: [String: Int] = [:]
+        for r in recent { count[state.owner(of: r)?.name ?? "Direct", default: 0] += 1 }
+        let ranked = count.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+        func color(_ n: String) -> Color { n == "Direct" ? Theme.cta : state.teamAgents.first { $0.name == n }.map { Theme.identity($0.id) } ?? Theme.faint }
+        var out = ranked.prefix(7).map { (name: $0, color: color($0)) }
+        if ranked.count > 7 { out.append((name: "Other", color: Theme.faint.opacity(0.55))) }
+        return out
+    }
+
+    /// One column per day, oldest first, each split by who ran it, by status or by job.
     private func bars(names: [String]) -> (values: [[Double]], legend: [(String, Color)], markers: [(Int, String)], total: Int, cost: Double) {
         let today = cal.startOfDay(for: .now)
         let start = cal.date(byAdding: .day, value: -(days - 1), to: today)!
         let recent = state.jobRuns.filter { $0.startedAt >= start }
-        let width = split == .status ? 3 : max(names.count, 1)
+        let who = agentSeries(recent)
+        let width = split == .status ? 3 : split == .agent ? max(who.count, 1) : max(names.count, 1)
         var grid = Array(repeating: Array(repeating: 0.0, count: width), count: days)
         for r in recent {
             let d = cal.dateComponents([.day], from: start, to: cal.startOfDay(for: r.startedAt)).day ?? 0
             guard (0..<days).contains(d) else { continue }
-            let c = split == .status ? (r.status == .failed ? 1 : (r.status == .done ? 0 : 2)) : (names.firstIndex(of: r.label) ?? 0)
+            let c: Int = switch split {
+            case .status: r.status == .failed ? 1 : (r.status == .done ? 0 : 2)
+            case .agent: who.firstIndex { $0.name == (state.owner(of: r)?.name ?? "Direct") } ?? (who.count - 1)
+            case .job: names.firstIndex(of: r.label) ?? 0
+            }
             grid[d][c] += 1
         }
-        let legend: [(String, Color)] = split == .status ? Array(zip(statusNames, statusColors)) : names.enumerated().map { ($0.element, Theme.series($0.offset)) }
+        let legend: [(String, Color)] = split == .status ? Array(zip(statusNames, statusColors)) : split == .agent ? who.map { ($0.name, $0.color) } : names.enumerated().map { ($0.element, Theme.series($0.offset)) }
         var marks = [(Int, String)]()
         for d in stride(from: 0, to: days, by: 7) { marks.append((d, cal.date(byAdding: .day, value: d, to: start)!.formatted(.dateTime.month(.abbreviated).day()))) }
         return (grid, legend, marks, recent.count, recent.reduce(0) { $0 + ($1.costUSD ?? 0) })
@@ -112,9 +128,9 @@ struct RunsOverview<Catalog: View>: View {
             HStack {
                 StatLine("**\(b.total)** run\(b.total == 1 ? "" : "s") in the last \(days) days · **\(String(format: "$%.2f", b.cost))** spent")
                 Spacer()
-                SegmentedTabs(items: [(Split.status, "By Status"), (Split.job, "By Job")], selection: $split)
+                SegmentedTabs(items: [(Split.agent, "By Agent"), (Split.status, "By Status"), (Split.job, "By Job")], selection: $split)
             }
-            StackedBars(values: b.values, colors: split == .status ? statusColors : Theme.series, markers: b.markers.map { (index: $0.0, label: $0.1) }, height: 110)
+            StackedBars(values: b.values, colors: split == .status ? statusColors : split == .agent ? b.legend.map { $0.1 } : Theme.series, markers: b.markers.map { (index: $0.0, label: $0.1) }, height: 110)
             ChartLegend(items: b.legend.map { (name: $0.0, color: $0.1) })
         }.padding(15).panel()
     }
@@ -193,7 +209,10 @@ struct RunsOverview<Catalog: View>: View {
                         if let pr = state.prSummary(for: r) { Text(verbatim: pr.title).font(.scaled(size: 12.5)).foregroundStyle(Theme.mutedForeground).lineLimit(1).opensPR(pr.number) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-                Group { if let a = state.owner(of: r) { Label(a.name, systemImage: a.icon).labelStyle(.titleAndIcon).font(.scaled(size: 13)) } else { Text(verbatim: "–") } }
+                Group {
+                    if let a = state.owner(of: r) { HStack(spacing: 8) { AgentAvatar(id: a.id, icon: a.icon, size: 20); Text(verbatim: a.name).font(.scaled(size: 13)) } }
+                    else { Text(verbatim: "–") }
+                }
                     .foregroundStyle(Theme.mutedForeground).lineLimit(1).frame(width: wWho, alignment: .leading)
                 Text(verbatim: r.costUSD.map { String(format: "$%.2f", $0) } ?? "–").monospacedDigit().foregroundStyle(Theme.mutedForeground).frame(width: wCost, alignment: .trailing)
                 Group { if let m = r.model { ModelLabel(model: m, size: 14, font: .body) } else { Text(verbatim: "–") } }

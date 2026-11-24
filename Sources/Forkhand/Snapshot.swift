@@ -504,6 +504,15 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
                      past(.reviewPR, 3240, 0.62, hours: 0.72, minutes: 8, posted: true), past(.riskScan, 3236, 0.09, hours: 2, minutes: 3),
                      past(.fixCI, 3236, 0.31, hours: 6, minutes: 14, failed: true), past(.riskScan, 3230, 0.1, hours: 14.1, minutes: 3), past(.riskScan, 3229, 0.1, hours: 14.1, minutes: 4),
                      past(.reviewPR, 3229, 0.4, hours: 14.0, minutes: 9), past(.visualizePR, 3230, 0.3, hours: 21, minutes: 6, posted: true)]
+    // Three months of history by several agents, so the activity chart has something to stack.
+    let hands = ["researcher", "engineer", "qa", "staff", "ci-fixer", "security-scanner", "product-marketer"]
+    for d in 1..<88 where d % 11 != 0 {
+        for k in 0..<((d * 7) % 5 + (d % 9 == 0 ? 6 : 1)) {
+            var r = past(.reviewPR, 3000 + d, 0.2, hours: Double(d) * 24 - Double(k), minutes: 4)
+            r.by = hands[(d + k * 3) % hands.count]
+            state.jobRuns.append(r)
+        }
+    }
     return AnyView(MissionControlView().environment(state).frame(maxHeight: .infinity, alignment: .top))
 }
 

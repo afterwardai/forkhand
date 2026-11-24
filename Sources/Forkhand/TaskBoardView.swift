@@ -11,6 +11,7 @@ struct TaskCard: View {
         Button { state.openTaskID = task.id } label: {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 6) {
+                    if let a = state.agent(for: task) { AgentAvatar(id: a.id, icon: a.icon, size: 18).help(a.name) }
                     stateChip
                     if let n = task.prNumber { Text(Theme.prNumber(n)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint).opensPR(n) }
                     Spacer(minLength: 4)

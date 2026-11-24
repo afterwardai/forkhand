@@ -5,6 +5,10 @@
 
 Published review copy: https://claude.ai/artifact/9Joo15dndWHWSgoB5WM7WD
 
+## Darker (2026-11-24)
+
+Surfaces went to near-black with a slight cool tint (canvas `#09090B`, panel `#0E0E10`, card `#131316`), hairlines `#212126`, text `#EDEDF0`, `#A1A1AA`, `#8A8A95`. See README.md for the full table and the series palette. The Graphite values below are superseded for the dark theme.
+
 ## Graphite (2026-11)
 
 The dark theme moved from near-black with outlined cards to Graphite:

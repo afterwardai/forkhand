@@ -3503,15 +3503,15 @@ final class PaletteTests: XCTestCase {
             }
             XCTAssertTrue(p.muted.contrast(with: p.background) >= 3.5, "\(t.rawValue): muted text")
             XCTAssertTrue(p.ctaText.contrast(with: p.cta) >= 4, "\(t.rawValue): button text")
-            XCTAssertEqual(p.lanes.count, 6)
+            XCTAssertTrue(p.lanes.count >= 6, "\(t.rawValue): enough series colours")
             XCTAssertEqual(p.background.luminance < 0.2, t.isDark, t.rawValue)
         }
     }
 
     func testTheDefaultIsForkhandDarkAndColourblindThemesDoNotUseRedAndGreen() {
         XCTAssertEqual(AppTheme.standard, .forkhandDark)
-        XCTAssertEqual(AppTheme.forkhandDark.palette.background.css, "#1c1d22")
-        XCTAssertEqual(AppTheme.forkhandDark.palette.sidebar.css, "#15161a", "the canvas the panels float on is darker than a panel")
+        XCTAssertEqual(AppTheme.forkhandDark.palette.background.css, "#0e0e10")
+        XCTAssertEqual(AppTheme.forkhandDark.palette.sidebar.css, "#09090b", "the canvas the panels float on is darker than a panel")
         XCTAssertEqual(AppTheme.forkhandLight.palette.cta.css, "#2563eb")
         XCTAssertEqual(AppTheme.darkDefault.palette.background.css, "#0d1117")
         XCTAssertEqual(AppTheme.darkDimmed.palette.background.css, "#22272e")

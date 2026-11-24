@@ -1,4 +1,5 @@
 import SwiftUI
+import ForkhandCore
 
 /// The forkhand mark: a fork whose tines are fingers. Blue is the lead tine (you), orange the other two (your agents). Drawn in the same
 /// 64-unit box as the app icon (scripts/make-icon.swift), so the two always match.
@@ -47,5 +48,39 @@ extension View {
     func island(radius: CGFloat = Theme.Radius.island) -> some View {
         clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.line))
+    }
+}
+
+
+// MARK: Agent identity
+
+extension Theme {
+    /// One colour for each agent that is the same wherever it shows: the avatar in a list, the message in a chat, the bar in the activity chart. It comes from
+    /// the agent's place on the team, taken from the series colours without the blue (that is you) and the orange (that is whichever agent is running now).
+    /// Past five agents the same hues come round again, a little quieter, so no two neighbours match.
+    static func identity(_ agentID: String?) -> Color {
+        guard let id = agentID else { return Theme.agent }
+        let hues = Array(palette.lanes.dropFirst().prefix(5)).map { Color($0) }
+        guard !hues.isEmpty else { return Theme.agent }
+        let all = AgentRoster.all.map(\.id)
+        let i = all.firstIndex(of: id) ?? Int(UInt32(truncatingIfNeeded: id.hashValue & 0x7FFF_FFFF) % 97)
+        return hues[i % hues.count].opacity(i / hues.count == 0 ? 1 : 0.62)
+    }
+}
+
+/// An agent as a round mark in its own colour: a soft gradient with its glyph, the way a person's avatar is a coloured dot.
+struct AgentAvatar: View {
+    let id: String?
+    var icon: String? = nil
+    var size: CGFloat = 26
+    var body: some View {
+        let c = Theme.identity(id)
+        Circle().fill(LinearGradient(colors: [c, c.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .frame(width: size, height: size)
+            .overlay {
+                if let icon, size >= 22 { Image(systemName: icon).font(.system(size: size * 0.46, weight: .semibold)).foregroundStyle(Color.black.opacity(0.62)) }
+            }
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+            .accessibilityHidden(true)
     }
 }

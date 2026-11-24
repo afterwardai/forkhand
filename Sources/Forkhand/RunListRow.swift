@@ -8,6 +8,8 @@ struct RunListRow: View, Equatable {
         let id: String
         let title: String
         let icon: String
+        /// The agent that ran it, when it was run as one: its colour marks the row.
+        let by: String?
         let status: JobRun.Status
         let prTitle: String?
         let prNumber: Int?
@@ -25,7 +27,7 @@ struct RunListRow: View, Equatable {
         func selecting(_ on: Bool) -> Model { var m = self; m.selected = on; return m }
 
         init(_ r: JobRun, pr: PRSummary?, selected: Bool) {
-            id = r.id; title = r.title; icon = r.icon; status = r.status; prTitle = pr?.title; prNumber = pr?.number ?? r.prNumber
+            id = r.id; title = r.title; icon = r.icon; by = r.by; status = r.status; prTitle = pr?.title; prNumber = pr?.number ?? r.prNumber
             startedAt = r.startedAt; cost = r.costUSD; post = r.posts.last; self.selected = selected
             taskID = r.taskID; hasError = r.error != nil; isRiskScan = r.kind == .riskScan
             jobKey = r.custom.map { "custom:" + $0.templateID } ?? r.kind.rawValue
@@ -33,6 +35,7 @@ struct RunListRow: View, Equatable {
     }
 
     @Environment(AppState.self) private var state
+    @State private var hover = false
     let model: Model
 
     static func == (a: RunListRow, b: RunListRow) -> Bool { a.model == b.model }
@@ -41,7 +44,10 @@ struct RunListRow: View, Equatable {
         let r = model
         Button { state.selectedJobID = r.id } label: {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.dim).frame(width: 18).padding(.top, 2).accessibilityHidden(true)
+                Group {
+                    if r.by != nil { AgentAvatar(id: r.by, icon: r.icon, size: 22) }
+                    else { Image(systemName: r.icon).font(.scaled(size: 13)).foregroundStyle(Theme.dim).accessibilityHidden(true) }
+                }.frame(width: 22).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: r.title).font(.scaled(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
                     if let t = r.prTitle {
@@ -64,7 +70,8 @@ struct RunListRow: View, Equatable {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(r.selected ? Theme.rowSelected : Color.clear)
+            .background(r.selected ? Theme.rowSelected : hover ? Theme.rowSelected.opacity(0.45) : Color.clear)
+            .onHover { hover = $0 }
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
             .contentShape(Rectangle())
         }.buttonStyle(.plain)

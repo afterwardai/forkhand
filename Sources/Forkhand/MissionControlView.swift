@@ -28,6 +28,7 @@ struct MissionControlView: View {
                 if total > 0 { needsList(questions, plans, needs) }
                 slotsSection(running, queued, slots: slots)
                 logSection(slots: slots)
+                AgentActivityChart()
                 Adaptive(width: width, breakpoint: 900, side: 360, spacing: 28) {
                     finishedSection(since)
                 } second: {
@@ -68,7 +69,7 @@ struct MissionControlView: View {
         let last = state.jobRuns.compactMap(\.finishedAt).max()
         let sub = "\(Self.money(state.spentToday)) spent today of \(Self.money(state.factory.dailyUSD))." + (running == 0 ? (last.map { " The last run finished \(Ago.short($0) == "now" ? "just now" : Ago.short($0) + " ago")." } ?? " Nothing has run yet.") : "")
         return VStack(alignment: .leading, spacing: 8) {
-            t.font(.scaled(size: 24, weight: .semibold)).lineSpacing(2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
+            t.font(.scaled(size: 26, weight: .medium)).tracking(-0.5).lineSpacing(2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
             Text(verbatim: sub).font(.scaled(size: 13.5)).foregroundStyle(state.spentToday >= state.factory.dailyUSD ? Theme.bad : Theme.dim)
         }
     }

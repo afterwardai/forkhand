@@ -48,6 +48,7 @@ struct GoalRoom<Board: View>: View {
         let text: String
         var task: FactoryTask?
         var step: Int?
+        var agentID: String?
         enum Kind { case say, question, answer, result, failed, system, started }
     }
 
@@ -77,7 +78,7 @@ struct GoalRoom<Board: View>: View {
                 case .suspended: (.system, "Factory", "pause.circle")
                 case .followUp, .brief: (.system, "Factory", "clock")
                 }
-                out.append(Line(id: n.id, at: n.at, who: who, icon: icon, mine: kind == .answer, kind: kind, text: n.text, task: t, step: t.step))
+                out.append(Line(id: n.id, at: n.at, who: who, icon: icon, mine: kind == .answer, kind: kind, text: n.text, task: t, step: t.step, agentID: agent?.id))
             }
         }
         for m in goal.messages where !(m.from == "you" && answered.contains(m.text)) {
@@ -85,7 +86,7 @@ struct GoalRoom<Board: View>: View {
             let a = FactoryAgent.named(m.from)
             let to = m.to == "team" || m.to == "you" ? "" : " to \(TeamMessage.name(m.to))"
             out.append(Line(id: m.id, at: m.at, who: (fromYou ? "You" : sys ? "Factory" : (a?.name ?? m.from)) + to, icon: fromYou ? "person.fill" : (a?.icon ?? "gearshape"),
-                            mine: fromYou, kind: sys ? .system : .say, text: m.text, step: m.step))
+                            mine: fromYou, kind: sys ? .system : .say, text: m.text, step: m.step, agentID: a?.id))
         }
         return out.sorted { $0.at < $1.at }
     }
@@ -163,8 +164,7 @@ struct GoalRoom<Board: View>: View {
             }
         } else {
             HStack(alignment: .top, spacing: 10) {
-                Image(systemName: l.icon).font(.scaled(size: 12)).foregroundStyle(l.kind == .failed ? Theme.danger : Theme.agent)
-                    .frame(width: 26, height: 26).background(Theme.card, in: Circle()).accessibilityHidden(true)
+                AgentAvatar(id: l.agentID, icon: l.icon, size: 26)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(verbatim: l.who).font(Theme.Font.bodyStrong)
@@ -310,8 +310,7 @@ struct LiveStep: View {
     var body: some View {
         let run = task.lastRun.flatMap { state.jobRun($0) }
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: agent?.icon ?? "sparkles").font(.scaled(size: 12)).foregroundStyle(Theme.agent)
-                .frame(width: 26, height: 26).background(Theme.agent.opacity(0.14), in: Circle()).accessibilityHidden(true)
+            AgentAvatar(id: agent?.id, icon: agent?.icon ?? "sparkles", size: 26)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(verbatim: agent?.name ?? "Agent").font(Theme.Font.bodyStrong)

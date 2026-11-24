@@ -90,3 +90,36 @@ final class EditScopeTests: XCTestCase {
         XCTAssertNil(AgentPermissions.cleanPath(""))
     }
 }
+
+final class RunTallyTests: XCTestCase {
+    private func run(_ daysAgo: Int, status: JobRun.Status = .done, title: String = "x", now: Date) -> JobRun {
+        var r = JobRun(kind: .custom, prNumber: nil, title: title)
+        r.startedAt = Calendar.current.date(byAdding: .day, value: -daysAgo, to: now)!.addingTimeInterval(3600)
+        r.status = status
+        return r
+    }
+
+    func testRunsAreCountedPerDayAndPerSeries() {
+        let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+        let runs = [run(0, title: "a", now: now), run(0, title: "a", now: now), run(0, title: "b", now: now), run(2, title: "a", now: now)]
+        let t = RunTally.byDay(runs, days: 7, now: now) { $0.title }
+        XCTAssertEqual(t.total, 4)
+        XCTAssertEqual(t.series, ["a", "b"])
+        XCTAssertEqual(t.days.count, 7)
+        XCTAssertEqual(t.buckets.filter { $0.series == "a" }.map(\.count).sorted(), [1, 2])
+    }
+
+    func testQueuedRunsAndRunsOutsideTheWindowAreLeftOut() {
+        let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+        let t = RunTally.byDay([run(0, status: .queued, now: now), run(40, now: now), run(1, now: now)], days: 30, now: now) { $0.title }
+        XCTAssertEqual(t.total, 1)
+    }
+
+    func testTheSmallestSeriesAreFoldedIntoOther() {
+        let now = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+        let runs = ["a", "a", "a", "b", "b", "c", "d"].map { run(0, title: $0, now: now) }
+        let t = RunTally.byDay(runs, days: 3, now: now, maxSeries: 2) { $0.title }
+        XCTAssertEqual(t.series, ["a", "b", "Other"])
+        XCTAssertEqual(t.buckets.first { $0.series == "Other" }?.count, 2)
+    }
+}

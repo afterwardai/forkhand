@@ -148,9 +148,13 @@ struct AgentGlyph: View {
     let icon: String
     let status: AgentDesk.Status?
     var size: CGFloat = 30
+    /// The agent this is, when it is one: its own colour tints the mark, so the same agent looks the same in every list.
+    var identity: String? = nil
     var body: some View {
-        Image(systemName: icon).font(.scaled(size: size * 0.45)).foregroundStyle(Theme.foreground).accessibilityHidden(true)
-            .frame(width: size, height: size).background(Theme.secondary, in: RoundedRectangle(cornerRadius: 8))
+        let tint = identity.map { Theme.identity($0) }
+        Image(systemName: icon).font(.scaled(size: size * 0.45)).foregroundStyle(tint ?? Theme.foreground).accessibilityHidden(true)
+            .frame(width: size, height: size).background(tint.map { $0.opacity(0.16) } ?? Theme.secondary, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(tint.map { $0.opacity(0.28) } ?? Color.clear))
             .overlay(alignment: .bottomTrailing) {
                 if let status { Circle().fill(status.color).frame(width: 9, height: 9).overlay(Circle().strokeBorder(Theme.background, lineWidth: 2)).offset(x: 3, y: 3).accessibilityLabel(status.word) }
             }
@@ -231,7 +235,7 @@ struct TeamView: View {
         Button { setEditing(nil); selected = a.id } label: {
             HStack(alignment: .top, spacing: 0) {
                 HStack(alignment: .top, spacing: 10) {
-                    AgentGlyph(icon: a.icon, status: d.status)
+                    AgentGlyph(icon: a.icon, status: d.status, identity: a.id)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: a.name).font(Theme.Font.bodyStrong.weight(.semibold)).foregroundStyle(Theme.foreground).lineLimit(1)
                         HStack(spacing: 6) {
@@ -332,7 +336,7 @@ struct AgentPanel: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let back { Button(action: back) { Label("All agents", systemImage: "chevron.left") }.buttonStyle(.plain).foregroundStyle(Theme.info).font(Theme.Font.body) }
                 HStack(alignment: .top, spacing: 10) {
-                    AgentGlyph(icon: agent.icon, status: desk.status)
+                    AgentGlyph(icon: agent.icon, status: desk.status, identity: agent.id)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: agent.name).font(.scaled(size: 16, weight: .semibold)).lineLimit(1)
                         Text(verbatim: agent.summary).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
