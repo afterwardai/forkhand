@@ -32,6 +32,7 @@ enum Snapshot {
         if view.hasPrefix("shell") {
             switch view {
             case "shell-activity": state.section = .activity; await state.loadActivity()
+            case "shell-mission": state.section = .mission; state.injectSamplePRs(); await state.loadInbox(); missionData(state)
             case "shell-owners": state.section = .owners; state.injectSamplePRs()
             case "shell-stacks": state.section = .owners; state.injectSamplePRs()
             case "shell-changes", "shell-changes-commits": state.section = .changes; state.ahead = view == "shell-changes" ? 0 : 2
@@ -40,11 +41,20 @@ enum Snapshot {
                 state.agentsTab = view == "shell-team-templates" ? "templates" : view == "shell-team-jobs" ? "jobs" : "team"
                 if view == "shell-team-runs" { state.section = .jobs }
                 if view == "shell-team-new" { state.teamDraft = AgentDraft(from: AgentTemplate.builtIn[4].agent(knownSkills: state.agentSkills), new: true, copy: true, keepName: true) }
-            case "shell-tasks", "shell-tasks-thread", "shell-tasks-team", "shell-goals":
+            case "shell-tasks", "shell-tasks-thread", "shell-tasks-team", "shell-goals", "shell-goalroom":
                 state.section = .pipeline; state.injectSamplePRs(); state.githubUser = "ann"; injectTasks(state)
                 UserDefaults.standard.set(view == "shell-tasks" ? "mine" : "team", forKey: "pipelineScope")
                 if view == "shell-tasks-thread" { state.openTaskID = state.heldTasks.first?.id }
-                if view == "shell-goals" { injectGoals(state) }
+                if view == "shell-goals" || view == "shell-goalroom" { injectGoals(state) }
+                if view == "shell-goalroom" { state.focusedGoalID = state.goals.first { $0.plan != nil && $0.state != .awaitingApproval }?.id ?? state.goals.first?.id }
+            case "shell-decide":
+                state.section = .decide; state.injectSamplePRs(); state.githubUser = "ann"; injectTasks(state); injectGoals(state)
+                var rs: [JobRun] = []
+                for (i, cmds) in [["git status", "git fetch origin main"], ["git rev-parse HEAD", "grep -r token rs"], ["git diff --stat"]].enumerated() {
+                    var r = JobRun(kind: .fixCI, prNumber: 101 + i, title: "Fix CI · #\(101 + i)"); r.status = .done
+                    r.denials = cmds.map { PermissionDenial(tool: "Bash", command: $0) }; rs.append(r)
+                }
+                state.jobRuns = rs
             case "shell-review", "shell-review-full", "shell-review-tree":
                 UserDefaults.standard.set(view == "shell-review-tree", forKey: "reviewFilesAsTree")
                 state.section = .pipeline; state.injectSamplePRs(); injectReview(state)
@@ -486,6 +496,11 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
 
 
 @MainActor private func missionFixture(_ state: AppState) -> AnyView {
+    missionData(state)
+    return AnyView(MissionControlView().environment(state).frame(maxHeight: .infinity, alignment: .top))
+}
+
+@MainActor func missionData(_ state: AppState) {
     func run(_ k: JobKind, _ n: Int, _ cost: Double?, _ st: JobRun.Status, ago: Double) -> JobRun {
         var r = JobRun(kind: k, prNumber: n, title: "\(k.title) · #\(n)")
         r.status = st; r.costUSD = cost; r.startedAt = .now.addingTimeInterval(-ago); if st != .running { r.finishedAt = .now }
@@ -513,7 +528,6 @@ private func jobsFixture(_ state: AppState, selected: Bool, live: Bool = false) 
             state.jobRuns.append(r)
         }
     }
-    return AnyView(MissionControlView().environment(state).frame(maxHeight: .infinity, alignment: .top))
 }
 
 

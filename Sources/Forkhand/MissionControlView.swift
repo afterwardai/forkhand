@@ -6,40 +6,41 @@ import ForkhandCore
 struct MissionControlView: View {
     @Environment(AppState.self) private var state
     @State private var width: CGFloat = 0
+    @State private var conflictsOpen = false
 
     var body: some View {
-        let since = RunLedger.startOfDay()
         let running = RunLedger.running(state.jobRuns)
-        let queued = state.queuedRuns
         let plans = state.jobRuns.filter { $0.status == .awaitingApproval }
         let needs = NeedsYou.rank(state.inboxItems, risk: state.prRisks.mapValues(\.tier))
         let questions = state.heldTasks.filter { $0.hold == .needsInput }
         let total = needs.count + plans.count + questions.count
         let slots = max(state.factory.slots, 1)
+        let side = width > 0 ? max((width - 48 - 12) * 0.37, 300) : 360
         PageScroll {
-            VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("Mission Control").font(.scaled(size: 15, weight: .semibold))
-                    Text(verbatim: state.repoDisplayName).font(Theme.Font.mono).foregroundStyle(Theme.faint)
-                    Spacer()
-                    Button { state.agentsTab = "jobs"; state.section = .agents } label: { Label("Run a job", systemImage: "play.fill") }.buttonStyle(PrimerButtonStyle(accent: true))
-                }
-                sentence(total: total, running: running.count, queued: queued.count, slots: slots)
-                if total > 0 { needsList(questions, plans, needs) }
-                slotsSection(running, queued, slots: slots)
-                logSection(slots: slots)
-                AgentActivityChart()
-                Adaptive(width: width, breakpoint: 900, side: 360, spacing: 28) {
-                    finishedSection(since)
-                } second: {
-                    budgetSection(since)
-                }
+            VStack(alignment: .leading, spacing: 16) {
+                LaunchHoldBanner()
+                headline(total: total, running: running.count, queued: state.queuedRuns.count, slots: slots)
+                tiles(total: total, needs: needs, asks: questions.count + plans.count)
+                pair(side: side) { RunsByAgentChart() } and: { waitingPanel(questions, plans, needs) }
+                pair(side: nil) { slotsPanel(running, slots: slots) } and: { ClearedCard() }
             }
-            .padding(22).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
+            .padding(24).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
             .measuredWidth($width)
         }
         .onAppear { state.loadJobs() }
         .task(id: state.repo?.url.path ?? "") { if !Snapshot.active { await state.loadInbox() } }
+    }
+
+    /// Two boxes side by side, as tall as each other; stacked when the page is narrow.
+    @ViewBuilder private func pair<A: View, B: View>(side: CGFloat?, @ViewBuilder _ a: () -> A, @ViewBuilder and b: () -> B) -> some View {
+        if width == 0 || width >= 900 {
+            HStack(alignment: .top, spacing: 12) {
+                a().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                if let side { b().frame(width: side).frame(maxHeight: .infinity, alignment: .topLeading) } else { b().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+            }.fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 12) { a(); b() }
+        }
     }
 
     static func money(_ v: Double) -> String { v < 10 ? String(format: "$%.2f", v) : String(format: "$%.0f", v) }
@@ -52,61 +53,162 @@ struct MissionControlView: View {
         return t.isEmpty ? "–" : "\(Int((Double(t.filter { $0.status == .failed }.count) / Double(t.count) * 100).rounded()))%"
     }
 
-    // MARK: the sentence
+    // MARK: the headline
 
-    private func sentence(total: Int, running: Int, queued: Int, slots: Int) -> some View {
-        let free = max(slots - running, 0)
-        var t = Text("")
-        if total == 0 { t = t + Text("All clear. ").foregroundStyle(Theme.success) + Text("Nothing needs you") }
-        else { t = t + Text(total == 1 ? "1 thing" : "\(total) things").foregroundStyle(Theme.warning) + Text(total == 1 ? " needs you" : " need you") }
-        if running == 0 {
-            t = t + Text(total == 0 ? " and \(slots == 1 ? "the slot is" : "all \(slots) slots are") free." : ". No agent is working.")
-        } else {
-            t = t + Text(total == 0 ? ". " : ". ") + Text(running == 1 ? "1 agent" : "\(running) agents").foregroundStyle(Theme.agent) + Text(running == 1 ? " is working" : " are working")
-            if queued > 0 { t = t + Text(queued == 1 ? " and 1 run is waiting for a slot." : " and \(queued) runs are waiting for a slot.") }
-            else { t = t + Text(free == 0 ? " and every slot is in use." : free == 1 ? " and 1 slot is free." : " and \(free) slots are free.") }
-        }
+    private func headline(total: Int, running: Int, queued: Int, slots: Int) -> some View {
+        let first = total == 0
+            ? Text("Nothing needs you.")
+            : Text(total == 1 ? "1 thing" : "\(total) things").foregroundStyle(Theme.agent) + Text(total == 1 ? " needs you." : " need you.")
+        let second: String = running == 0
+            ? (total == 0 ? (slots == 1 ? "The slot is free." : "All \(slots) slots are free.") : "No agent is working.")
+            : (running == 1 ? "1 agent is working." : "\(running) agents are working.") + (queued > 0 ? " \(queued) waiting for a slot." : "")
         let last = state.jobRuns.compactMap(\.finishedAt).max()
         let sub = "\(Self.money(state.spentToday)) spent today of \(Self.money(state.factory.dailyUSD))." + (running == 0 ? (last.map { " The last run finished \(Ago.short($0) == "now" ? "just now" : Ago.short($0) + " ago")." } ?? " Nothing has run yet.") : "")
         return VStack(alignment: .leading, spacing: 8) {
-            t.font(.scaled(size: 26, weight: .medium)).tracking(-0.5).lineSpacing(2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
+            (first + Text("\n" + second)).font(.scaled(size: 30)).tracking(-0.9).lineSpacing(1).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 640, alignment: .leading)
             Text(verbatim: sub).font(.scaled(size: 13.5)).foregroundStyle(state.spentToday >= state.factory.dailyUSD ? Theme.bad : Theme.dim)
         }
     }
 
-    // MARK: needs you
+    // MARK: tiles
 
-    private func needsList(_ questions: [FactoryTask], _ plans: [JobRun], _ items: [InboxItem]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(questions) { t in
-                needRow(tag: "An agent asks", tagColor: Theme.warn, title: t.title, detail: t.question ?? "An agent stopped to ask you.", action: "Answer") {
-                    state.decideFocus = "task:" + t.id; state.section = .decide
-                }
+    private func tiles(total: Int, needs: [InboxItem], asks: Int) -> some View {
+        let cap = state.factory.dailyUSD, spent = state.spentToday
+        let filled = cap > 0 ? min(40, Int((spent / (cap / 40)).rounded(.down))) : 0
+        let ch = RunTrend.change(state.jobRuns, days: 30)
+        let runs90 = RunTally.byDay(state.jobRuns, days: 90) { _ in "all" }.total
+        let prs = state.pullRequests
+        let conflicting = prs.filter { $0.mergeable == .conflicting }.count, drafts = prs.filter(\.isDraft).count, failing = prs.filter { $0.checks == .failing }.count
+        let prTicks = (prs.filter { $0.mergeable == .conflicting }.map { _ in Theme.bad } + prs.filter { $0.mergeable != .conflicting && $0.checks == .failing }.map { _ in Theme.warning }
+                       + prs.filter { $0.mergeable != .conflicting && $0.checks != .failing && $0.isDraft }.map { _ in Theme.faint.opacity(0.7) }
+                       + prs.filter { $0.mergeable != .conflicting && $0.checks != .failing && !$0.isDraft }.map { _ in Theme.success }).prefix(48)
+        let rest = total - asks
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 12), count: width > 0 && width < 760 ? 2 : 4)
+        return LazyVGrid(columns: cols, spacing: 12) {
+            StatTile(title: "Needs you", value: String(total), caption: total == 0 ? "Nothing is waiting" : asks == 0 ? "\(rest) to review" : rest == 0 ? "\(asks) to answer" : "\(asks) to answer, \(rest) to review",
+                     footer: "Open Decide", action: { state.section = .decide }) {
+                TickGauge(colors: Array(repeating: Theme.agent, count: asks) + Array(repeating: Theme.bad, count: max(rest, 0)), maxTick: 6)
             }
-            ForEach(plans) { r in
-                needRow(tag: "Approve a plan", tagColor: Theme.accent, title: r.title.replacingOccurrences(of: "Implement · ", with: ""),
-                        detail: "Nothing is written until you approve the plan.", action: "Read the plan") { state.selectedJobID = r.id; state.section = .jobs }
+            StatTile(title: "Spent today", value: Self.money(spent), tag: TagChip(text: "of \(Self.money(cap))"), caption: "One tick is \(Self.money(cap / 40))",
+                     footer: "See today's runs", action: { state.section = .jobs }) {
+                TickGauge(colors: (0..<40).map { $0 < filled ? (spent >= cap ? Theme.bad : Theme.agent) : Theme.faint.opacity(0.38) }, maxTick: 8,
+                          pointer: (at: cap > 0 ? spent / cap : 0, label: Self.money(spent)), axis: ("$0", Self.money(cap)))
             }
-            ForEach(items.prefix(6)) { item in
-                let tier = item.pr.flatMap { state.prRisks[$0.number]?.tier }
-                let gates = item.pr.map { state.gateHits($0.number) } ?? []
-                // What an agent can fix is started from here, and the row then shows how that run is going. You stay on this page.
-                let fix: JobKind? = item.pr == nil ? nil : item.kind == .ciFailing ? .fixCI : item.kind == .conflicts ? .resolveConflicts : nil
-                let run = fix.flatMap { k in item.pr.flatMap { recentRun(k, pr: $0.number) } }
-                needRow(tag: tag(item, tier), tagColor: color(item.kind), title: item.title,
-                        detail: gates.first.map { "\($0.name): \($0.note). " + item.detail } ?? item.detail,
-                        action: fix != nil ? "Fix with agent" : "Open", pr: item.pr?.number, run: run) {
-                    if let fix, let pr = item.pr { state.runJob(fix, pr: pr) }
-                    else if let pr = item.pr { state.openPR(pr.number) } else { state.section = .inbox }
-                }
+            StatTile(title: "Runs, 90 days", value: runs90.formatted(),
+                     tag: ch.percent.map { TagChip(text: ($0 >= 0 ? "↑ " : "↓ ") + "\(abs($0))%", tone: $0 >= 0 ? .good : .warn) },
+                     caption: ch.percent == nil ? "by week, all agents" : "against the 30 days before", footer: "See all runs", action: { state.section = .jobs }) {
+                MiniSpark(values: RunTrend.weekly(state.jobRuns, weeks: 13))
             }
-            if items.count > 6 {
-                Button("\(items.count - 6) more in Review") { state.section = .inbox }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accent)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
+            StatTile(title: "Open pull requests", value: prs.count.formatted(), tag: conflicting > 0 ? TagChip(text: "↑ \(conflicting)", tone: .warn) : nil,
+                     caption: [conflicting > 0 ? "\(conflicting) conflict" : nil, failing > 0 ? "\(failing) failing" : nil, drafts > 0 ? "\(drafts) draft" : nil].compactMap { $0 }.joined(separator: ", ").nonEmpty ?? "all clear",
+                     footer: "Open Pipeline", action: { state.section = .pipeline }) {
+                TickGauge(colors: Array(prTicks), maxTick: 5)
             }
         }
+    }
+
+    // MARK: waiting on you
+
+    private func waitingPanel(_ questions: [FactoryTask], _ plans: [JobRun], _ items: [InboxItem]) -> some View {
+        let total = questions.count + plans.count + items.count
+        let rest = ungrouped(items)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Waiting on you").font(.scaled(size: 14))
+                Text(verbatim: String(total)).font(.scaled(size: 12.5).monospacedDigit()).foregroundStyle(Theme.faint)
+                Spacer(minLength: 0)
+            }
+            if total == 0 {
+                Text("Nothing is waiting for you. Agents carry on by themselves.").font(Theme.Font.body).foregroundStyle(Theme.faint).padding(.vertical, 10)
+            }
+            VStack(spacing: 0) {
+                ForEach(questions) { t in
+                    waitRow(agent: t.assignee, icon: state.agent(for: t)?.icon, title: t.title, sub: "An agent asks, " + (state.agent(for: t)?.name ?? "an agent"), action: "Answer", variant: .outline) {
+                        state.decideFocus = "task:" + t.id; state.section = .decide
+                    }
+                }
+                ForEach(plans) { r in
+                    waitRow(agent: nil, icon: "list.bullet.clipboard", title: r.title.replacingOccurrences(of: "Implement · ", with: ""), sub: "Approve the plan", action: "Read", variant: .outline) { state.selectedJobID = r.id; state.section = .jobs }
+                }
+                conflictGroup(items)
+                ForEach(rest.prefix(5)) { itemRow($0) }
+            }
+            if rest.count > 5 {
+                Button("\(rest.count - 5) more in Review") { state.section = .inbox }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accent)
+            }
+            Spacer(minLength: 0)
+            Button("Open Decide") { state.section = .decide }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+        }
+        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
+    }
+
+    /// One compact row: who, what, and the one thing to do about it. A run already started from here shows how it is going in the button's place.
+    private func waitRow(agent: String?, icon: String?, title: String, sub: String, action: String, variant: PrimerButtonStyle.Variant, run: JobRun? = nil, pr: Int? = nil, indent: Bool = false, perform: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            if !indent { AgentAvatar(id: agent, icon: icon, size: 26) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.scaled(size: 13, weight: .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true).opensPR(pr)
+                Text(sub).font(.scaled(size: 12)).foregroundStyle(Theme.faint).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if let run { HStack(spacing: 8) { runStatus(run, again: perform) }.lineLimit(1).fixedSize() }
+            else {
+                Button(action, action: perform).buttonStyle(PrimerButtonStyle(variant: variant, size: .sm)).lineLimit(1).fixedSize()
+                    .disabled(variant == .agent && !state.scanProvider.ready)
+                    .help(variant == .agent ? (state.scanProvider.ready ? "Starts an agent on it. You stay on this page." : "Add an API key in Settings first") : "")
+            }
+        }
+        .padding(.vertical, 8).padding(.leading, indent ? 36 : 0)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+    }
+
+    /// Merge conflicts, when there are several: they are one row with one button, not the same row repeated.
+    private func isGroupedConflict(_ i: InboxItem) -> Bool { i.kind == .conflicts && i.pr != nil }
+    private func conflictRows(_ items: [InboxItem]) -> [InboxItem] { items.filter(isGroupedConflict) }
+    private func ungrouped(_ items: [InboxItem]) -> [InboxItem] { conflictRows(items).count >= 3 ? items.filter { !isGroupedConflict($0) } : items }
+
+    @ViewBuilder private func conflictGroup(_ items: [InboxItem]) -> some View {
+        let all = conflictRows(items)
+        if all.count >= 3 {
+            let free = max(max(state.factory.slots, 1) - RunLedger.running(state.jobRuns).count, 0)
+            let todo = all.filter { i in i.pr.map { recentRun(.resolveConflicts, pr: $0.number)?.status != .running && recentRun(.resolveConflicts, pr: $0.number)?.status != .queued } ?? false }
+            let k = min(max(free, 1), todo.count, 4)
+            HStack(spacing: 10) {
+                AgentAvatar(id: "ci-fixer", icon: "wrench.and.screwdriver", size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(all.count) merge conflicts").font(.scaled(size: 13, weight: .medium))
+                    Text(todo.isEmpty ? "An agent is on each of them." : "CI Fixer can take \(k) now, one in each free slot").font(.scaled(size: 12)).foregroundStyle(Theme.faint).lineLimit(2)
+                }
+                Spacer(minLength: 6)
+                if !todo.isEmpty {
+                    Button("Fix \(k) now") { state.previewStart(.resolveConflicts, prs: todo.prefix(k).compactMap(\.pr)) }
+                        .buttonStyle(PrimerButtonStyle(variant: .agent, size: .sm)).fixedSize().disabled(!state.scanProvider.ready)
+                        .help(state.scanProvider.ready ? "Shows what the agents will do and cost, then starts them" : "Add an API key in Settings first")
+                }
+                Button { withAnimation(.snappy(duration: 0.18)) { conflictsOpen.toggle() } } label: {
+                    Image(systemName: "chevron.right").font(.scaled(size: 11, weight: .semibold)).rotationEffect(.degrees(conflictsOpen ? 90 : 0)).foregroundStyle(Theme.faint)
+                        .frame(width: 24, height: 24).contentShape(Rectangle()).accessibilityLabel(conflictsOpen ? "Hide the conflicts" : "Show the conflicts")
+                }.buttonStyle(.plain)
+            }
+            .padding(.vertical, 8)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+            if conflictsOpen { ForEach(all.prefix(8)) { itemRow($0, indent: true) } }
+        }
+    }
+
+    @ViewBuilder private func itemRow(_ item: InboxItem, indent: Bool = false) -> some View {
+        let tier = item.pr.flatMap { state.prRisks[$0.number]?.tier }
+        // What an agent can fix is started from here, and the row then shows how that run is going. You stay on this page.
+        let fix: JobKind? = item.pr == nil ? nil : item.kind == .ciFailing ? .fixCI : item.kind == .conflicts ? .resolveConflicts : nil
+        let run = fix.flatMap { k in item.pr.flatMap { recentRun(k, pr: $0.number) } }
+        waitRow(agent: fix == nil ? nil : "ci-fixer", icon: fix == nil ? "arrow.triangle.pull" : "wrench.and.screwdriver", title: item.title,
+                sub: tag(item, tier) + (item.pr.map { " · " + Theme.prNumber($0.number) } ?? ""), action: fix != nil ? "Fix" : "Open", variant: fix != nil ? .agent : .outline,
+                run: run, pr: item.pr?.number, indent: indent) {
+            if let fix, let pr = item.pr { state.previewStart(fix, prs: [pr]) }
+            else if let pr = item.pr { state.openPR(pr.number) } else { state.section = .inbox }
+        }
     }
 
     private func tag(_ item: InboxItem, _ tier: RiskTier?) -> String {
@@ -190,32 +292,37 @@ struct MissionControlView: View {
         return NextJobs.suggest(prs: state.pullRequests, unresolved: state.feedbackSummaries.mapValues(\.unresolved), me: state.githubUser, skip: skip, limit: n)
     }
 
-    private func slotsSection(_ running: [JobRun], _ queued: [JobRun], slots: Int) -> some View {
+    private func slotsPanel(_ running: [JobRun], slots: Int) -> some View {
         let shown = Array(running.sorted { $0.startedAt < $1.startedAt }.prefix(slots))
         let free = slots - shown.count
         let ideas = suggestions(free)
-        let perRow = width > 0 && width < 620 ? 1 : width > 0 && width < 980 ? 2 : min(slots, 4)
-        return VStack(alignment: .leading, spacing: 10) {
-            heading("Agent slots", "\(shown.count) of \(slots) in use")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: perRow), spacing: 10) {
+        let conflicts = state.inboxItems.filter { $0.kind == .conflicts && $0.pr != nil }
+        let todo = conflicts.filter { i in i.pr.map { recentRun(.resolveConflicts, pr: $0.number)?.status != .running && recentRun(.resolveConflicts, pr: $0.number)?.status != .queued } ?? false }
+        let k = min(free, todo.count)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Agent slots").font(.scaled(size: 14))
+                Text(verbatim: "\(shown.count) of \(slots) in use").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint)
+                Spacer(minLength: 0)
+                if k > 0 {
+                    Button("Start all \(k)") { state.previewStart(.resolveConflicts, prs: todo.prefix(k).compactMap(\.pr)) }
+                        .buttonStyle(PrimerButtonStyle(variant: .agent, size: .sm)).disabled(!state.scanProvider.ready)
+                        .help("Shows what the agents will do and cost, then starts one on each conflict")
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
                 ForEach(0..<slots, id: \.self) { i in
                     if i < shown.count { busyBay(i + 1, shown[i]) }
                     else { freeBay(i + 1, i - shown.count < ideas.count ? ideas[i - shown.count] : nil, explain: i - shown.count == ideas.count) }
                 }
             }
-            if !queued.isEmpty {
-                FlowLayout(spacing: 8) {
-                    Text("Waiting for a slot:").font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
-                    ForEach(queued.prefix(4)) { r in
-                        HStack(spacing: 6) {
-                            Text(verbatim: r.title).font(.scaled(size: 12.5, weight: .medium)).lineLimit(1)
-                            Button("Cancel") { state.cancelQueued(r.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
-                        }
-                    }
-                    if queued.count > 4 { Text("and \(queued.count - 4) more").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint) }
-                }
+            if !state.queuedRuns.isEmpty {
+                Text("\(state.queuedRuns.count) waiting for a slot").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint)
             }
         }
+        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
     }
 
     private func busyBay(_ n: Int, _ r: JobRun) -> some View {
@@ -239,7 +346,7 @@ struct MissionControlView: View {
                     Button("Stop") { state.stopRun(r.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs))
                 }
             }
-            .padding(10).frame(maxWidth: .infinity, minHeight: 115, alignment: .topLeading)
+            .padding(10).frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
             .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
             .overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: Theme.Radius.card, topTrailingRadius: Theme.Radius.card).fill(Theme.agent).frame(height: 2) }
             .contentShape(Rectangle())
@@ -274,7 +381,8 @@ struct MissionControlView: View {
                 Spacer(minLength: 2)
             }
         }
-        .padding(10).frame(maxWidth: .infinity, minHeight: 115, alignment: .topLeading)
+        .padding(10).frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .background(DotField().clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card)))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 

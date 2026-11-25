@@ -72,6 +72,7 @@ struct ForkhandApp: App {
             // The Settings scene below supplies "Settings…" and ⌘, itself; these two are the app's own.
             CommandGroup(after: .appSettings) {
                 Button("Command Palette…") { state.showCommand.toggle() }.keyboardShortcut("k", modifiers: .command)
+                Button("Search Branches…") { state.showBranches.toggle() }.keyboardShortcut("b", modifiers: .command).disabled(state.repo == nil)
                 Button("Find or Open a Pull Request…") { state.showCommand = true }.keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("Views") {

@@ -27,7 +27,30 @@ public struct Decision: Identifiable, Sendable, Hashable {
     public var taskID: String?
     public var refusals: [Refusal] = []
     public var rule: String?
+    /// When this one decision stands for several rules (the read-only set), all of them. Empty for an ordinary decision.
+    public var rules: [String] = []
     public var at: Date
+}
+
+/// Commands that only read: they cannot change a file, a branch or the history, so they can be allowed once for every agent.
+/// The list is exact on purpose. `git branch` can delete, `sed -i` and `find -exec` can write, `cat >` can redirect, so none of those are here.
+public enum SafeCommands {
+    static let git: Set<String> = ["status", "rev-parse", "diff", "log", "show", "ls-files", "merge-base", "rev-list", "cat-file", "blame"]
+    static let shell: Set<String> = ["pwd", "ls", "cd", "grep", "rg", "wc", "head", "tail"]
+
+    /// The command a Bash rule allows: `Bash(git status:*)` is `git status`. Nil for anything that is not a Bash rule.
+    public static func command(of rule: String) -> String? {
+        guard rule.hasPrefix("Bash("), rule.hasSuffix(":*)") else { return nil }
+        return String(rule.dropFirst(5).dropLast(3)).trimmingCharacters(in: .whitespaces)
+    }
+
+    public static func isReadOnly(rule: String) -> Bool {
+        guard let c = command(of: rule) else { return false }
+        let words = c.split(separator: " ").map(String.init)
+        if words.count == 1 { return shell.contains(words[0]) }
+        if words.count == 2, words[0] == "git" { return git.contains(words[1]) }
+        return false
+    }
 }
 
 public enum DecisionQueue {
@@ -86,6 +109,19 @@ public enum DecisionQueue {
                                 body: "These were refused because a background run has nobody to ask, so each stopped short. Allowing the rule lets them carry on.",
                                 recommendation: nil, goalID: nil, goal: "Permissions", agent: nil, step: nil, taskID: nil, refusals: refusals, rule: rule,
                                 at: hits.map { $0.0.finishedAt ?? $0.0.startedAt }.min() ?? .now))
+        }
+
+        // Read-only commands are one decision, not one each: allowing them is safe and the queue stays about real choices.
+        let safe = out.filter { $0.kind == .permission && $0.rule.map(SafeCommands.isReadOnly(rule:)) == true }
+        if safe.count >= 2 {
+            let rules = safe.compactMap(\.rule).sorted()
+            let names = rules.compactMap(SafeCommands.command(of:))
+            let agents = Set(safe.flatMap(\.refusals).map(\.runID)).count
+            out.removeAll { d in safe.contains(where: { $0.id == d.id }) }
+            out.append(Decision(id: "perm:read-only", kind: .permission, title: "Allow \(rules.count) read-only commands for every agent",
+                                body: "\(agents) agent\(agents == 1 ? "" : "s") stopped on \(names.joined(separator: ", ")). None of them change files, branches or history, so they can be allowed once for everyone.",
+                                recommendation: nil, goalID: nil, goal: "Permissions", agent: nil, step: nil, taskID: nil,
+                                refusals: safe.flatMap(\.refusals), rule: nil, rules: rules, at: safe.map(\.at).min() ?? .now))
         }
 
         func rank(_ k: Decision.Kind) -> Int { switch k { case .plan: 0; case .question: 1; case .permission: 2 } }

@@ -54,6 +54,37 @@ final class DecisionsTests: XCTestCase {
         XCTAssertTrue(q[0].title.hasPrefix("3 agents"))
     }
 
+    private func refused(_ n: Int, _ commands: [String]) -> JobRun {
+        var r = JobRun(kind: .custom, prNumber: n, title: "Fix #\(n)"); r.status = .done
+        r.denials = commands.map { PermissionDenial(tool: "Bash", command: $0) }
+        return r
+    }
+
+    func testReadOnlyCommandsAreOneDecisionAndTheRestStayApart() {
+        let runs = [refused(1, ["git status", "git fetch origin main"]), refused(2, ["git rev-parse HEAD", "grep -r token rs"]), refused(3, ["git status --short"])]
+        let q = DecisionQueue.build(tasks: [], goals: [], runs: runs, agentName: { _ in nil })
+        let safe = q.filter { !$0.rules.isEmpty }
+        XCTAssertEqual(safe.count, 1)
+        XCTAssertEqual(safe[0].rules, ["Bash(git rev-parse:*)", "Bash(git status:*)", "Bash(grep:*)"])
+        XCTAssertEqual(safe[0].title, "Allow 3 read-only commands for every agent")
+        XCTAssertEqual(Set(safe[0].refusals.map(\.command)), ["git status", "git rev-parse HEAD", "grep -r token rs", "git status --short"])
+        // git fetch changes the repository, so it is still its own question.
+        XCTAssertEqual(q.filter { $0.rule == "Bash(git fetch:*)" }.count, 1)
+        XCTAssertEqual(q.count, 2)
+    }
+
+    func testASingleReadOnlyCommandIsNotBatched() {
+        let q = DecisionQueue.build(tasks: [], goals: [], runs: [refused(1, ["git status"]), refused(2, ["git status"])], agentName: { _ in nil })
+        XCTAssertEqual(q.count, 1)
+        XCTAssertTrue(q[0].rules.isEmpty)
+        XCTAssertEqual(q[0].rule, "Bash(git status:*)")
+    }
+
+    func testOnlyCommandsThatCannotWriteAreReadOnly() {
+        for ok in ["Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(grep:*)", "Bash(cd:*)", "Bash(ls:*)"] { XCTAssertTrue(SafeCommands.isReadOnly(rule: ok), ok) }
+        for no in ["Bash(git branch:*)", "Bash(git fetch:*)", "Bash(git merge:*)", "Bash(git switch:*)", "Bash(sed:*)", "Bash(find:*)", "Bash(cat:*)", "Bash(python3:*)", "Edit(a.rs)", "Bash"] { XCTAssertFalse(SafeCommands.isReadOnly(rule: no), no) }
+    }
+
     func testARunThatIsStillRunningHasNoDecision() {
         var r = JobRun(kind: .custom, prNumber: nil, title: "x"); r.status = .running
         r.denials = [PermissionDenial(tool: "Bash", command: "git fetch")]
@@ -121,5 +152,80 @@ final class RunTallyTests: XCTestCase {
         let t = RunTally.byDay(runs, days: 3, now: now, maxSeries: 2) { $0.title }
         XCTAssertEqual(t.series, ["a", "b", "Other"])
         XCTAssertEqual(t.buckets.first { $0.series == "Other" }?.count, 2)
+    }
+}
+
+final class RunPreviewTests: XCTestCase {
+    private func run(_ kind: JobKind, cost: Double, daysAgo: Int = 0, status: JobRun.Status = .done) -> JobRun {
+        var r = JobRun(kind: kind, prNumber: 1, title: "x"); r.status = status; r.costUSD = cost
+        r.startedAt = Date().addingTimeInterval(Double(-daysAgo) * 86_400)
+        return r
+    }
+
+    func testTheEstimateIsTheMeanOfRecentRunsOfThatKind() {
+        let runs = [run(.fixCI, cost: 1.0), run(.fixCI, cost: 2.0), run(.resolveConflicts, cost: 9.0)]
+        XCTAssertEqual(RunPreview.estimate(.fixCI, runs: runs, fallback: 1.5), 1.5, accuracy: 0.001)
+    }
+
+    func testWithoutHistoryTheEstimateIsThePerRunCap() {
+        XCTAssertEqual(RunPreview.estimate(.fixCI, runs: [], fallback: 1.5), 1.5, accuracy: 0.001)
+        XCTAssertEqual(RunPreview.estimate(.fixCI, runs: [run(.fixCI, cost: 0)], fallback: 1.5), 1.5, accuracy: 0.001)
+        XCTAssertEqual(RunPreview.estimate(.fixCI, runs: [run(.fixCI, cost: 3, status: .running)], fallback: 1.5), 1.5, accuracy: 0.001)
+    }
+
+    func testOnlyTheLastTenRunsCount() {
+        let old = (0..<5).map { run(.fixCI, cost: 100, daysAgo: 30 + $0) }
+        let recent = (0..<10).map { run(.fixCI, cost: 1, daysAgo: $0) }
+        XCTAssertEqual(RunPreview.estimate(.fixCI, runs: old + recent, fallback: 1.5), 1.0, accuracy: 0.001)
+    }
+
+    func testTheCapIsCrossedOnlyWhenTheTotalGoesPastIt() {
+        XCTAssertFalse(RunPreview.overBudget(spent: 36, estimate: 1, count: 4, cap: 40))
+        XCTAssertTrue(RunPreview.overBudget(spent: 36, estimate: 1.5, count: 4, cap: 40))
+        XCTAssertFalse(RunPreview.overBudget(spent: 99, estimate: 5, count: 1, cap: 0))
+    }
+
+    func testAListIsCutForASheet() {
+        let r = RunPreview.head([1, 2, 3, 4, 5, 6], limit: 4)
+        XCTAssertEqual(r.shown, [1, 2, 3, 4]); XCTAssertEqual(r.more, 2)
+        XCTAssertEqual(RunPreview.head([1], limit: 4).more, 0)
+    }
+}
+
+final class RunTrendTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func run(_ kind: JobKind = .reviewPR, daysAgo: Double, status: JobRun.Status = .done) -> JobRun {
+        var r = JobRun(kind: kind, prNumber: 1, title: "x"); r.status = status
+        r.startedAt = now.addingTimeInterval(-daysAgo * 86_400); r.finishedAt = r.startedAt.addingTimeInterval(60)
+        return r
+    }
+
+    func testRunsAreComparedWithTheSameStretchBefore() {
+        let runs = (0..<6).map { run(daysAgo: Double($0) + 1) } + (0..<4).map { run(daysAgo: 31 + Double($0)) }
+        let c = RunTrend.change(runs, days: 30, now: now)
+        XCTAssertEqual(c.current, 6); XCTAssertEqual(c.previous, 4); XCTAssertEqual(c.percent, 50)
+    }
+
+    func testThereIsNoPercentWithNothingBefore() {
+        XCTAssertNil(RunTrend.change([run(daysAgo: 2)], days: 30, now: now).percent)
+    }
+
+    func testQueuedRunsHaveNotStarted() {
+        XCTAssertEqual(RunTrend.change([run(daysAgo: 1, status: .queued)], days: 30, now: now).current, 0)
+    }
+
+    func testWeeklyBucketsEndAtNow() {
+        let w = RunTrend.weekly([run(daysAgo: 1), run(daysAgo: 2), run(daysAgo: 9)], weeks: 3, now: now)
+        XCTAssertEqual(w, [0, 1, 2])
+    }
+
+    func testConflictsClearedThisWeekAreCountedPerDayAndAgainstLastWeek() {
+        let runs = [run(.resolveConflicts, daysAgo: 0.5), run(.resolveConflicts, daysAgo: 0.6), run(.resolveConflicts, daysAgo: 3.5),
+                    run(.resolveConflicts, daysAgo: 8), run(.resolveConflicts, daysAgo: 9), run(.resolveConflicts, daysAgo: 10), run(.resolveConflicts, daysAgo: 2, status: .failed), run(.fixCI, daysAgo: 1)]
+        let w = RunTrend.cleared(runs, kind: .resolveConflicts, now: now)
+        XCTAssertEqual(w.total, 3); XCTAssertEqual(w.previous, 3); XCTAssertEqual(w.perDay.count, 7)
+        XCTAssertEqual(w.perDay.last, 2)
+        XCTAssertEqual(w.cumulative.last, 3)
+        XCTAssertEqual(w.change.percent, 0)
     }
 }

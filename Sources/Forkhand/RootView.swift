@@ -36,6 +36,8 @@ struct RootView: View {
         }
         .background(Theme.canvas)
         .sheet(isPresented: $state.showJobEditor) { JobEditorSheet() }
+        .sheet(item: $state.startPreview) { StartPreviewSheet(request: $0) }
+        .sheet(isPresented: $state.showShortcuts) { ShortcutsSheet() }
         .overlay(alignment: .bottomTrailing) { ToasterView() }
         .overlay { if let r = state.fullReview, let pr = state.pullRequest(r.pr) { CodeReviewOverlay(pr: pr).transition(.opacity) } }
         .overlay { if let id = state.fullRun, let run = state.jobRun(id) { JobResultView(run: run, full: true).id(id).background(Theme.background).transition(.opacity) } }
@@ -100,45 +102,24 @@ struct RootView: View {
 
 struct SidebarView: View {
     @Environment(AppState.self) private var state
-    @State private var filter = ""
-    @State private var localOpen = true
-    @State private var remoteOpen = true
     @State private var repoOpen = true
-    @State private var closedRemotes: Set<String> = []
-
-    private func matches(_ b: Branch) -> Bool { filter.isEmpty || b.name.localizedCaseInsensitiveContains(filter) }
 
     var body: some View {
-        let locals = state.branches.filter { !$0.isRemote && matches($0) }
-        let remotes = Dictionary(grouping: state.branches.filter { $0.isRemote && matches($0) }) {
-            $0.name.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
-        }
         VStack(spacing: 0) {
-            jumpField.padding(.horizontal, 10).padding(.top, 10)
-            filterField.padding(.horizontal, 10).padding(.vertical, 6)
+            jumpField.padding(.horizontal, 10).padding(.vertical, 10)
             SnapScroll(spacing: 1) {
+                GroupLabel(text: "Work")
                 ForEach(Section.top) { navRow($0) }
+                GroupLabel(text: "Team")
+                navRow(.agents)
+                listenersRow
                 repositoryHeader
                 if repoOpen || Section.repository.contains(state.section) { ForEach(Section.repository) { navRow($0).padding(.leading, 10) } }
                 GroupLabel(text: "Insight")
                 ForEach(Section.knowledge) { navRow($0) }
-                divider
-
-                sectionHeader("Local", count: locals.count, open: $localOpen)
-                if localOpen { ForEach(locals) { branchRow($0) } }
-
-                sectionHeader("Remote", count: remotes.values.reduce(0) { $0 + $1.count }, open: $remoteOpen)
-                if remoteOpen {
-                    ForEach(remotes.keys.sorted(), id: \.self) { remote in
-                        remoteHeader(remote, count: remotes[remote]?.count ?? 0)
-                        if !closedRemotes.contains(remote) {
-                            ForEach(remotes[remote] ?? []) { b in remoteRow(b, remote: remote) }
-                        }
-                    }
-                }
             }
             Rectangle().fill(Theme.lineMuted).frame(height: 1)
-            VStack(spacing: 1) { navRow(.factory); navRow(.settings) }.padding(.vertical, 4)
+            VStack(spacing: 1) { branchesRow; navRow(.factory); navRow(.settings) }.padding(.vertical, 4)
         }
     }
 
@@ -159,20 +140,6 @@ struct SidebarView: View {
         }.buttonStyle(.plain).help("Go to a page or run a job (⌘K)")
     }
 
-    private var filterField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint).accessibilityHidden(true)
-            TextField("Filter branches", text: $filter).textFieldStyle(.plain).font(.scaled(size: 13))
-            if !filter.isEmpty {
-                Button { filter = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear filter") }
-                    .buttonStyle(.plain).foregroundStyle(Theme.faint)
-            }
-        }
-        .padding(.horizontal, 10).frame(height: 27)
-        .background(Theme.inset, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
-    }
-
     private var repositoryHeader: some View {
         Button { repoOpen.toggle() } label: {
             HStack(spacing: 5) {
@@ -183,12 +150,39 @@ struct SidebarView: View {
         }.buttonStyle(.plain)
     }
 
-    private var divider: some View {
-        Rectangle().fill(Theme.lineMuted).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 6)
+    /// The branch list is not a page of its own to scroll past every time: one row, and ⌘B.
+    private var branchesRow: some View {
+        Button { state.showBranches = true } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.triangle.branch").font(.scaled(size: 13)).frame(width: 18).accessibilityHidden(true).foregroundStyle(Theme.dim)
+                Text("Branches").font(.scaled(size: 13)).foregroundStyle(Theme.dim)
+                Spacer(minLength: 0)
+                Text(verbatim: state.branches.count.formatted()).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint)
+            }
+            .padding(.horizontal, 8).frame(height: 29).actionRow().contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 8).disabled(state.repo == nil)
+        .help("Search branches (⌘B)")
+    }
+
+    /// Listeners are a tab of Agents, and a place of their own in the sidebar: they are how events start agents.
+    private var listenersRow: some View {
+        let selected = state.section == .agents && state.agentsTab == "listeners"
+        let n = state.listeners.filter(\.enabled).count
+        return Button { state.agentsTab = "listeners"; state.section = .agents } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform.path.ecg").font(.scaled(size: 13)).frame(width: 18).accessibilityHidden(true).foregroundStyle(selected ? Theme.text : Theme.dim)
+                Text("Listeners").font(.scaled(size: 13, weight: selected ? .medium : .regular)).foregroundStyle(selected ? Theme.text : Theme.dim)
+                Spacer(minLength: 0)
+                if n > 0 { NavBadge(n: n, tone: .neutral) }
+            }
+            .padding(.horizontal, 8).frame(height: 29).actionRow(selected: selected).contentShape(Rectangle())
+        }.buttonStyle(.plain).padding(.horizontal, 8)
     }
 
     private func navRow(_ s: Section) -> some View {
-        let selected = state.section == s || (s == .agents && state.section == .jobs)
+        let onListeners = state.section == .agents && state.agentsTab == "listeners"
+        let selected = (state.section == s || (s == .agents && state.section == .jobs)) && !(s == .agents && onListeners)
         let n = badge(s)
         return Button { state.section = s } label: {
             HStack(spacing: 10) {
@@ -204,72 +198,6 @@ struct SidebarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).padding(.horizontal, 8)
-    }
-
-    private func sectionHeader(_ title: String, count: Int, open: Binding<Bool>) -> some View {
-        Button { withAnimation(.snappy(duration: 0.18)) { open.wrappedValue.toggle() } } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
-                    .rotationEffect(.degrees(open.wrappedValue ? 90 : 0)).frame(width: 12)
-                Text(title).font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
-                Spacer()
-                Counter(n: count)
-            }
-            .padding(.horizontal, 14).frame(height: 27).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
-
-    private func remoteHeader(_ remote: String, count: Int) -> some View {
-        let open = !closedRemotes.contains(remote)
-        return Button {
-            if open { closedRemotes.insert(remote) } else { closedRemotes.remove(remote) }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right").font(.scaled(size: 8, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
-                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
-                Image(systemName: "cloud").font(.scaled(size: 12)).foregroundStyle(Theme.dim).accessibilityHidden(true)
-                Text(verbatim: remote).font(.scaled(size: 13)).foregroundStyle(Theme.text)
-                Spacer()
-                Text(verbatim: String(count)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 8).frame(height: 25).actionRow().contentShape(Rectangle())
-        }.buttonStyle(.plain).padding(.horizontal, 8).padding(.leading, 6)
-    }
-
-    private func branchRow(_ b: Branch) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: b.isCurrent ? "checkmark" : "arrow.triangle.branch")
-                .font(.scaled(size: 11, weight: b.isCurrent ? .bold : .regular))
-                .foregroundStyle(b.isCurrent ? Theme.good : Theme.faint).frame(width: 16).accessibilityLabel("Current branch").accessibilityHidden(!b.isCurrent)
-            Text(verbatim: b.name).font(.scaled(size: 13, weight: b.isCurrent ? .semibold : .regular))
-                .foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 4)
-            if b.isCurrent && (state.ahead > 0 || state.behind > 0) {
-                Text(verbatim: [state.ahead > 0 ? "↑\(state.ahead)" : nil, state.behind > 0 ? "↓\(state.behind)" : nil]
-                        .compactMap { $0 }.joined(separator: " "))
-                    .font(.scaled(size: 11).monospacedDigit()).foregroundStyle(Theme.dim)
-            }
-        }
-        .padding(.horizontal, 8).frame(height: 25).actionRow()
-        .padding(.horizontal, 8)
-        .contentShape(Rectangle())
-        .onTapGesture { Task { await state.jump(to: b) } }
-        .simultaneousGesture(TapGesture(count: 2).onEnded { Task { await state.checkout(b) } })
-        .contextMenu { Button("Check out") { Task { await state.checkout(b) } } }
-    }
-
-    private func remoteRow(_ b: Branch, remote: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "arrow.triangle.branch").font(.scaled(size: 11)).foregroundStyle(Theme.faint).frame(width: 16).accessibilityHidden(true)
-            Text(verbatim: String(b.name.dropFirst(remote.count + 1))).font(.scaled(size: 13))
-                .foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 8).frame(height: 25).actionRow()
-        .padding(.horizontal, 8).padding(.leading, 18)
-        .contentShape(Rectangle())
-        .onTapGesture { Task { await state.jump(to: b) } }
-        .contextMenu { Button("Check out") { Task { await state.checkout(b) } } }
     }
 
     private func badge(_ s: Section) -> Int {

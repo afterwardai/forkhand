@@ -16,6 +16,9 @@ struct ToasterView: View {
                         if let d = t.detail { Text(d).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true) }
                     }
                     Spacer(minLength: 8)
+                    if let undo = t.undo {
+                        Button("Undo") { state.dismissToast(t.id); undo() }.buttonStyle(.plain).font(Theme.Font.bodyStrong).foregroundStyle(Theme.accent)
+                    }
                     Button { state.dismissToast(t.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .medium)).accessibilityLabel("Dismiss") }
                         .buttonStyle(.plain).foregroundStyle(Theme.faint).help("Dismiss")
                 }
@@ -78,12 +81,18 @@ struct CommandPalette: View {
             }
         }
         all.append(PaletteItem(id: "jobs-editor", group: "Run", title: "Customize agent jobs…", icon: "slider.horizontal.3") { $0.showJobEditor = true })
+        all.append(PaletteItem(id: "do-branches", group: "Do", title: "Search branches", icon: "arrow.triangle.branch", shortcut: "⌘B") { $0.showBranches = true })
+        if !state.launchHeld.isEmpty {
+            let n = state.launchHeld.count
+            all.append(PaletteItem(id: "do-resume", group: "Do", title: "Resume \(n) held step\(n == 1 ? "" : "s")", icon: "play.circle") { st in st.resumeHeld(); st.toast(.success, "Resumed \(n) step\(n == 1 ? "" : "s")") })
+        }
+        all.append(PaletteItem(id: "do-shortcuts", group: "Do", title: "Keyboard shortcuts", icon: "keyboard", shortcut: "?") { $0.showShortcuts = true })
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         if let link = PRLinkParser.parse(query) {
             all.insert(PaletteItem(id: "link-\(link.number)", group: "Pull requests", title: "Open pull request \(Theme.prNumber(link.number))" + (link.slug.map { " in \($0)" } ?? ""), icon: "link") { st in Task { await st.openPullRequest(link) } }, at: 0)
             return [all[0]]
         }
-        let filtered = q.isEmpty ? Array(all.filter { $0.group == "Go to" || $0.id == "jobs-editor" }) : all.filter { $0.title.lowercased().contains(q) }
+        let filtered = q.isEmpty ? Array(all.filter { $0.group == "Go to" || $0.group == "Do" || $0.id == "jobs-editor" }) : all.filter { $0.title.lowercased().contains(q) }
         return Array(filtered.prefix(12))
     }
 

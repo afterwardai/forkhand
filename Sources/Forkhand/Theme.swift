@@ -91,8 +91,9 @@ enum Theme {
 
     /// 6 for a chip, 7 for a control or a row, 10 for a card, 12 for an island (a panel on the canvas) or a sheet.
     enum Radius {
-        static let base: CGFloat = 10
-        static let sm: CGFloat = 6, md: CGFloat = 7, lg: CGFloat = 10, xl: CGFloat = 10, xxl: CGFloat = 12
+        // Nearly square, like the design system: 3 for controls and tags, 4 for cards and rows, 6 for windows and sheets.
+        static let base: CGFloat = 6
+        static let sm: CGFloat = 3, md: CGFloat = 4, lg: CGFloat = 4, xl: CGFloat = 6, xxl: CGFloat = 6
         static let control = md, row = md, chip = sm, card = lg, island = xxl
     }
     /// Control heights, and the gap between islands.

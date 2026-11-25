@@ -21,6 +21,7 @@ struct DecideView: View {
     @State private var changing = false
     @State private var hovered: String?
     @State private var note = ""
+    @State private var startCount = 0
     @FocusState private var typing: Bool
     @FocusState private var focused: Bool
 
@@ -44,7 +45,8 @@ struct DecideView: View {
         }
         .background(Theme.card)
         .focusable().focused($focused).focusEffectDisabled()
-        .onAppear { focused = true; if let f = state.decideFocus { current = f; state.decideFocus = nil } }
+        .onAppear { startCount = max(startCount, state.decisions.count); focused = true; if let f = state.decideFocus { current = f; state.decideFocus = nil } }
+        .onChange(of: state.decisions.count) { _, n in startCount = max(startCount, n) }
         .onChange(of: state.decideFocus) { _, f in if let f { current = f; state.decideFocus = nil } }
         .onKeyPress(.return) { guard !typing, let d = shown else { return .ignored }; primary(d); return .handled }
         .onKeyPress("s") { guard !typing, let d = shown, all.count > 1 else { return .ignored }; skip(d); return .handled }
@@ -59,17 +61,30 @@ struct DecideView: View {
         let groups = Dictionary(grouping: all) { $0.goal ?? "Other" }
         let order = all.reduce(into: [String]()) { out, d in let g = d.goal ?? "Other"; if !out.contains(g) { out.append(g) } }
         return VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("Decide").font(Theme.Font.title); Counter(n: all.count); Spacer() }.padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(order, id: \.self) { g in
-                        Text(verbatim: g).font(Theme.Font.caption.weight(.semibold)).foregroundStyle(Theme.faint).lineLimit(1).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
-                        ForEach(groups[g] ?? []) { d in row(d, on: d.id == shown?.id) }
-                    }
-                }.padding(.horizontal, 6).padding(.bottom, 10)
-            }
+            HStack { Text("Queue").font(.scaled(size: 12, weight: .regular)).foregroundStyle(Theme.faint); Spacer(); Text("\(all.count) open").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 6)
+            SnapScroll(spacing: 2) {
+                ForEach(order, id: \.self) { g in
+                    HStack {
+                        Text(verbatim: g).font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(verbatim: "\(groups[g]?.count ?? 0)").font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
+                    }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
+                    ForEach(groups[g] ?? []) { d in row(d, on: d.id == shown?.id) }
+                }
+            }.padding(.horizontal, 6)
+            railFooter(open: all.count)
         }
         .frame(width: 270).background(Theme.bg)
+    }
+
+    /// How far through the queue you are: decided so far, out of what was waiting when you came.
+    private func railFooter(open: Int) -> some View {
+        let total = max(startCount, open), done = total - open
+        return VStack(alignment: .leading, spacing: 6) {
+            Capsule().fill(Theme.line).frame(height: 4).overlay(alignment: .leading) { GeometryReader { g in Capsule().fill(Theme.success).frame(width: total == 0 ? 0 : g.size.width * Double(done) / Double(total)) } }
+            Text("\(done) of \(total) decided").font(Theme.Font.caption).foregroundStyle(Theme.faint)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12).overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     private func row(_ d: Decision, on: Bool) -> some View {
@@ -97,7 +112,7 @@ struct DecideView: View {
 
     private func stage(_ d: Decision, _ all: [Decision]) -> some View {
         let pos = (all.firstIndex(of: d) ?? 0) + 1
-        return ScrollView {
+        return SnapScroll(spacing: 0) {
             VStack(spacing: 14) {
                 HStack(spacing: 8) {
                     Chip(text: label(d).components(separatedBy: " · ").first ?? "", tone: d.kind == .question ? .warn : d.kind == .plan ? .accent : .neutral)
@@ -122,7 +137,7 @@ struct DecideView: View {
                     if d.kind == .question { Chip(text: "Paused, waiting for you", tone: .agent, dot: true) }
                 }
             }
-            Text(verbatim: d.title).font(.scaled(size: 19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: d.title).font(.scaled(size: 21)).tracking(-0.3).fixedSize(horizontal: false, vertical: true)
             if d.body != d.title, !d.body.hasPrefix(d.title) {
                 Text(verbatim: d.body).font(Theme.Font.body).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             } else if d.body.count > d.title.count + 4 {
@@ -296,11 +311,11 @@ struct DecideView: View {
         }.background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.Radius.md)).overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(Theme.lineMuted))
         let chosen = d.refusals.filter { !unticked.contains($0.id) }
         HStack(spacing: 8) {
-            Button { allow(d, forEveryone: true) } label: { HStack(spacing: 6) { Text("Always allow \(d.rule ?? "")"); Text("⏎").font(Theme.Font.mono).opacity(0.7) } }
+            Button { allow(d, forEveryone: true) } label: { HStack(spacing: 6) { Text(d.rules.isEmpty ? "Always allow \(d.rule ?? "")" : "Always allow these \(d.rules.count)"); Text("⏎").font(Theme.Font.mono).opacity(0.7) } }
                 .buttonStyle(PrimerButtonStyle(variant: .default)).disabled(chosen.isEmpty || !state.scanProvider.ready)
                 .help("Adds the rule to the app's allowed list, so no agent is refused it again, and runs each agent again")
             let who = Array(Set(runs(d).compactMap(\.by))).sorted()
-            if !who.isEmpty {
+            if !who.isEmpty && d.rules.isEmpty {
                 Menu("Just for…") {
                     ForEach(who, id: \.self) { id in Button(FactoryAgent.named(id)?.name ?? id) { allow(d, agent: id) } }
                 }.menuStyle(.button).buttonStyle(PrimerButtonStyle(variant: .outline)).fixedSize().disabled(!state.scanProvider.ready)
@@ -320,9 +335,13 @@ struct DecideView: View {
     }
     private func allow(_ d: Decision, forEveryone: Bool) {
         let rs = runs(d)
-        for r in rs {
-            let pr = r.prNumber.flatMap { state.pullRequest($0) }
-            if forEveryone { state.alwaysAllow(r, pr: pr, forAgent: false) } else { state.resolveDenials(r, pr: pr, yolo: false) }
+        if forEveryone && !d.rules.isEmpty {
+            state.allowRules(d.rules, in: rs)      // the read-only set: these rules only, never what else a run was refused
+        } else {
+            for r in rs {
+                let pr = r.prNumber.flatMap { state.pullRequest($0) }
+                if forEveryone { state.alwaysAllow(r, pr: pr, forAgent: false) } else { state.resolveDenials(r, pr: pr, yolo: false) }
+            }
         }
         state.toast(.success, forEveryone ? "Allowed for every agent" : "Allowed once", "\(rs.count) agent\(rs.count == 1 ? "" : "s") started again.")
     }

@@ -16,6 +16,8 @@ extension AppState {
             TaskBoard.fail(t.id, reason: "The app closed while this was running.", in: &tasks)
         }
         saveTasks()
+        // What was waiting for a turn when the app was closed stays waiting until you say so; opening the app must not start agents and spend money.
+        heldAtLaunch = Set(tasks.filter { $0.state == .ready && $0.assignee != nil }.map(\.id)); launchBannerDismissed = false
         Task { await runDueFollowUps() }            // anything that came due while the app was closed
         if followUpLoop == nil {
             followUpLoop = Task { [weak self] in
@@ -111,7 +113,7 @@ extension AppState {
     /// Starts every task that can start. Slots and the daily budget are enforced by the run itself, which queues or refuses.
     func dispatchTasks() {
         untangleTeamWaits()
-        for t in TaskBoard.next(tasks) where agentMayTake(t) {
+        for t in TaskBoard.next(tasks) where agentMayTake(t) && !heldAtLaunch.contains(t.id) {
             guard let c = agentChoice(for: t) else { TaskBoard.fail(t.id, reason: "This job no longer exists.", in: &tasks); continue }
             var pr: PullRequest?
             if c.isPR {
@@ -129,6 +131,12 @@ extension AppState {
         }
         saveTasks()
     }
+
+    /// The steps held since the app opened that are still waiting, in the order they would start.
+    var launchHeld: [FactoryTask] { tasks.filter { heldAtLaunch.contains($0.id) && $0.state == .ready } }
+
+    /// Lets the held steps start, as a normal queue would.
+    func resumeHeld() { heldAtLaunch = []; launchBannerDismissed = true; dispatchTasks() }
 
     /// Your answer to a held task. It goes back to the queue with the question and the answer for the next agent.
     func answerTask(_ id: String, _ text: String) {

@@ -116,30 +116,71 @@ struct TopBar: View {
             }
             .buttonStyle(ChromeButtonStyle()).help("Show or hide the sidebar")
 
-            ToolbarSegment(icon: "folder", label: "Current repository",
-                           value: state.repo == nil ? "None" : state.repoDisplayName) { dismiss in RepoPicker(dismiss: dismiss) }
-            if state.worktrees.count > 1 {
-                ToolbarSegment(icon: "rectangle.stack", label: "Current worktree", value: state.worktreeName) { dismiss in
-                    WorktreePicker(dismiss: dismiss)
-                }
-            }
-            ToolbarSegment(icon: "arrow.triangle.branch", label: "Current branch",
-                           value: state.currentBranch ?? (state.repo == nil ? "None" : "Detached HEAD"),
-                           badge: state.currentPR.map { (Theme.prNumber($0.number), statusColor($0)) },
-                           enabled: state.repo != nil) { dismiss in BranchPicker(dismiss: dismiss) }
+            CrumbButton()
 
-            Spacer(minLength: 8)
+            SearchField().padding(.horizontal, 10)
             if state.agentYolo { YoloChip() }
-            ViewsButton()
-            NotificationsButton()
             if state.loading || state.prLoading { ProgressView().controlSize(.small).padding(.horizontal, 10) }
             FetchButton()
+            if state.repo != nil { SpendMeter() }
+            RunJobButton()
+            NotificationsButton()
+            ViewsButton()
             PullPreviewButton()
             PushPreviewButton()
+            UserMark().padding(.horizontal, 10)
         }
         .frame(height: 52)
         .padding(.horizontal, 4)
         .background(Theme.canvas)          // the toolbar sits on the canvas, not on a panel
         .background(WindowDragArea())
+    }
+}
+
+// MARK: Top bar parts from the design system
+
+/// The search field in the top bar. It opens the same palette as ⌘K: pages, pull requests and jobs.
+struct SearchField: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        Button { state.showCommand = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint).accessibilityHidden(true)
+                Text("Search runs, goals and pull requests").font(Theme.Font.body).foregroundStyle(Theme.faint).lineLimit(1)
+                Spacer(minLength: 4)
+                Kbd(keys: "⌘K")
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.line))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).frame(minWidth: 140, maxWidth: 440).help("Go to a page, a pull request or a job (⌘K)")
+    }
+}
+
+/// Start a job: the one orange outlined button, because starting a job starts an agent.
+struct RunJobButton: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        Button { state.agentsTab = "jobs"; state.section = .agents } label: {
+            HStack(spacing: 6) { Image(systemName: "plus").font(.scaled(size: 11, weight: .semibold)); Text("Run a job") }
+                .font(.scaled(size: 13, weight: .medium)).foregroundStyle(Theme.agent)
+                .padding(.horizontal, 12).frame(height: 30)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.agent))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).padding(.horizontal, 6).disabled(state.repo == nil).help("Start an agent on a job")
+    }
+}
+
+/// You, as the round mark everyone else has in a list.
+struct UserMark: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        let name = state.githubUser ?? "You"
+        Text(Theme.initials(name)).font(.scaled(size: 10.5, weight: .semibold)).foregroundStyle(Theme.personColor(name))
+            .frame(width: 26, height: 26).background(Theme.personColor(name).opacity(0.16), in: Circle())
+            .help(name).accessibilityLabel("Signed in as \(name)")
     }
 }

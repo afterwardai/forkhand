@@ -35,11 +35,11 @@ struct RunQuickAction: View {
                     Button { state.openRun(r.id) } label: { Label("Result", systemImage: "checkmark") }
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)).help("\(kind.title) finished. Open its result.")
                 case .failed:
-                    Button { state.runJob(kind, pr: pr) } label: { Label("Retry", systemImage: "arrow.clockwise") }
+                    Button { state.previewStart(kind, prs: [pr]) } label: { Label("Retry", systemImage: "arrow.clockwise") }
                         .buttonStyle(PrimerButtonStyle(variant: .agent, size: .xs)).help(r.error ?? "The run failed. Try again.")
                 }
             } else {
-                Button { state.runJob(kind, pr: pr) } label: { Label(label, systemImage: "sparkles") }
+                Button { state.previewStart(kind, prs: [pr]) } label: { Label(label, systemImage: "sparkles") }
                     .buttonStyle(PrimerButtonStyle(variant: .agent, size: .xs)).disabled(!state.scanProvider.ready)
                     .help(state.scanProvider.ready ? "\(kind.title) with an agent. You stay on this page." : "Add an API key in Settings first")
             }
@@ -59,71 +59,75 @@ struct ReviewTable: View {
     /// Beside an open item the list is a narrow column: the row keeps its two icons and drops the worded button.
     private var narrow: Bool { width > 0 && width < 640 }
     private var actionsWidth: CGFloat { narrow ? 60 : 196 }
+    @State private var query = ""
+    @State private var hoverID: String?
+
+    private func matches(_ i: InboxItem) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty || i.title.lowercased().contains(q) || i.detail.lowercased().contains(q) || (i.pr.map { "#\($0.number) \($0.head)".lowercased().contains(q) } ?? false)
+    }
 
     var body: some View {
-        let cols = TableCols.forWidth(max(width - 32 - (actionsWidth - 60), 0), showAuthor: true)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("Review").font(.scaled(size: 20, weight: .semibold))
+        let shown = items.filter(matches)
+        let conflicts = shown.filter { $0.kind == .conflicts && $0.pr != nil }
+        let free = max(max(state.factory.slots, 1) - RunLedger.running(state.jobRuns).count, 0)
+        let todo = conflicts.filter { i in i.pr.map { !hasRun(.resolveConflicts, $0, activeOnly: true) } ?? false }
+        let k = min(max(free, 1), todo.count, 4)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                Text("Review").font(.scaled(size: 22)).tracking(-0.5)
+                TagChip(text: query.isEmpty ? "\(items.count) need\(items.count == 1 ? "s" : "") you" : "\(shown.count) match")
                 if state.inboxLoading || state.fleetLoading { ProgressView().controlSize(.small) }
-                Spacer()
+                Spacer(minLength: 8)
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint).accessibilityHidden(true)
+                    TextField("Filter by title, number or branch", text: $query).textFieldStyle(.plain).font(Theme.Font.body)
+                    if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear the filter") }.buttonStyle(.plain).foregroundStyle(Theme.faint) }
+                }
+                .padding(.horizontal, 10).frame(width: narrow ? 160 : 280, height: 30)
+                .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.control)).overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.line))
+                if !todo.isEmpty && !narrow {
+                    Button { state.previewStart(.resolveConflicts, prs: todo.prefix(k).compactMap(\.pr)) } label: { Label("Fix \(k) now", systemImage: "plus") }
+                        .buttonStyle(PrimerButtonStyle(variant: .agent)).disabled(!state.scanProvider.ready)
+                        .help("Shows what the agents will do and cost, then starts one on each conflict")
+                }
                 if !state.inboxDismissed.isEmpty {
                     Button("Bring back \(state.inboxDismissed.count) dismissed") { state.restoreDismissed() }.buttonStyle(PrimerButtonStyle(variant: .ghost, size: .sm))
                 }
             }
             VStack(spacing: 0) {
-                summary
-                Rectangle().fill(Theme.line).frame(height: 1)
-                columnHeader(cols)
-                Rectangle().fill(Theme.line).frame(height: 1)
-                SnapScroll(spacing: 0) {
-                    ForEach(InboxKind.allCases, id: \.self) { kind in
-                        // A pull request sent back, or approved and still open, is listed under that heading whatever else is wrong with it.
-                        let group = InboxBuilder.members(of: kind, in: items, me: state.githubUser)
-                        if !group.isEmpty {
-                            groupHeader(kind, count: group.count)
-                            if !collapsed.contains(kind) { ForEach(group) { row($0, cols, in: kind) } }
+                if shown.isEmpty && !items.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Nothing matches “\(query)”").font(Theme.Font.bodyStrong)
+                        Text("Check the number or the branch name, or clear the filter to see all \(items.count).").font(Theme.Font.body).foregroundStyle(Theme.dim)
+                        Button("Clear filter") { query = "" }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+                    }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    SnapScroll(spacing: 0) {
+                        ForEach(InboxKind.allCases, id: \.self) { kind in
+                            // A pull request sent back, or approved and still open, is listed under that heading whatever else is wrong with it.
+                            let group = InboxBuilder.members(of: kind, in: shown, me: state.githubUser)
+                            if !group.isEmpty {
+                                groupHeader(kind, count: group.count)
+                                if !collapsed.contains(kind) || !query.isEmpty { ForEach(group) { row($0, in: kind) } }
+                            }
                         }
                     }
                 }
             }
-            .background(Theme.bg)
+            .background(Theme.card)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
         }
-        .padding(.horizontal, narrow ? 12 : 20).padding(.top, 14).padding(.bottom, 16)
+        .padding(.horizontal, narrow ? 12 : 24).padding(.top, 18).padding(.bottom, 16)
         .measuredWidth($width)
     }
 
-    private var summary: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "tray.full").font(.scaled(size: 13)).foregroundStyle(Theme.good).accessibilityHidden(true)
-            Text("\(items.count) need\(items.count == 1 ? "s" : "") you").font(.scaled(size: 13, weight: .semibold))
-            Spacer()
-            ForEach(InboxKind.allCases, id: \.self) { k in
-                let n = InboxBuilder.members(of: k, in: items, me: state.githubUser).count
-                if n > 0, !narrow {
-                    HStack(spacing: 5) { Circle().fill(k.color).frame(width: 6, height: 6).accessibilityHidden(true); Text(verbatim: "\(n) \(Self.title(k).lowercased())") }
-                        .font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
-                }
-            }
-        }
-        .padding(.horizontal, 16).frame(height: 40).background(Theme.panel)
-    }
-
-    private func columnHeader(_ c: TableCols) -> some View {
-        HStack(spacing: 12) {
-            Text("Title").padding(.leading, 30).frame(minWidth: TableCols.titleMin - 30, maxWidth: .infinity, alignment: .leading)
-            if c.review { Text("Review").frame(width: 128, alignment: .leading) }
-            if c.checks { Text("Checks").frame(width: 48) }
-            if c.risk { Text("Risk").frame(width: 68, alignment: .leading) }
-            if c.changes { Text("Changes").frame(width: c.compact ? 92 : 150, alignment: .trailing) }
-            if c.updated { Text("Updated").frame(width: 84, alignment: .trailing) }
-            if c.author { Text("Author").frame(width: 140, alignment: .leading) }
-            Color.clear.frame(width: actionsWidth)
-        }
-        .font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
-        .padding(.horizontal, 16).frame(height: 31).background(Theme.panel)
+    /// Whether this job already has a run on the pull request that is under way (or, unless `activeOnly`, finished in the last day).
+    private func hasRun(_ kind: JobKind, _ pr: PullRequest, activeOnly: Bool = false) -> Bool {
+        guard let r = state.latestRun(of: .builtin(kind), pr: pr.number) else { return false }
+        if r.status == .running || r.status == .queued { return true }
+        return !activeOnly && Date().timeIntervalSince(r.finishedAt ?? r.startedAt) < 86_400
     }
 
     private func groupHeader(_ kind: InboxKind, count: Int) -> some View {
@@ -160,52 +164,40 @@ struct ReviewTable: View {
 
     // MARK: rows
 
-    @ViewBuilder private func row(_ item: InboxItem, _ c: TableCols, in group: InboxKind) -> some View {
-        if let pr = item.pr { prRow(item, pr, c, in: group) } else { worktreeRow(item) }
+    @ViewBuilder private func row(_ item: InboxItem, in group: InboxKind) -> some View {
+        if let pr = item.pr { prRow(item, pr, in: group) } else { worktreeRow(item) }
     }
 
-    private func prRow(_ item: InboxItem, _ pr: PullRequest, _ c: TableCols, in group: InboxKind) -> some View {
-        HStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                PRIcon(color: pr.isDraft ? Theme.faint : Theme.good, size: 16).frame(width: 18).padding(.top, 2)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: pr.title).font(.scaled(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
-                    HStack(spacing: 8) {
-                        Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 12, design: .monospaced)).foregroundStyle(Theme.dim)
-                        BranchRef(name: pr.head)
-                        PostedIcons(pr: pr.number); FeedbackBadges(pr: pr)
-                        if !c.updated, let d = item.date { Text(verbatim: shortAge(d)).font(.scaled(size: 12)).foregroundStyle(Theme.faint) }
-                        // In the approved group, what still stands between it and a merge.
-                        if group == .readyToMerge, let b = InboxBuilder.blocker(pr) { Text(verbatim: b).font(.scaled(size: 12)).foregroundStyle(Theme.warn).lineLimit(1) }
-                    }
-                    if !(c.review && c.risk && c.changes) {
-                        HStack(spacing: 10) {
-                            if !c.review { PRCells.review(pr) }
-                            if !c.risk { RiskLabel(risk: state.prRisks[pr.number], scanning: false) }
-                            if !c.changes { PRCells.changes(pr) }
-                            if !c.checks { PRCells.checks(pr) }
-                        }
-                    } else if !c.checks { PRCells.checks(pr) }
+    /// The dot says why it is here; everything else is quiet unless it is not the default. A passing check, a read review and a small risk show nothing.
+    private func prRow(_ item: InboxItem, _ pr: PullRequest, in group: InboxKind) -> some View {
+        let tier = state.prRisks[pr.number]?.tier
+        let kind: InboxKind = group == .readyToMerge ? (pr.mergeable == .conflicting ? .conflicts : pr.checks == .failing ? .ciFailing : .readyToMerge) : group
+        let job: JobKind? = kind == .conflicts ? .resolveConflicts : kind == .ciFailing ? .fixCI : kind == .changesRequested ? .resolveFeedback : kind == .reviewRequested ? .reviewPR : nil
+        let live = job.map { hasRun($0, pr) } ?? false
+        let hover = hoverID == item.id
+        return HStack(spacing: 12) {
+            Circle().fill(pr.isDraft && kind != .conflicts ? Theme.faint : group.color).frame(width: 7, height: 7).accessibilityHidden(true)
+                .help(pr.isDraft ? "Draft" : Self.title(group))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: pr.title).font(.scaled(size: 13.5, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                HStack(spacing: 8) {
+                    Text(verbatim: Theme.prNumber(pr.number) + " " + pr.head).font(Theme.Font.mono).foregroundStyle(Theme.faint).lineLimit(1).truncationMode(.middle)
+                    PostedIcons(pr: pr.number); FeedbackBadges(pr: pr)
+                    if group == .readyToMerge, let b = InboxBuilder.blocker(pr) { Text(verbatim: b).font(.scaled(size: 12)).foregroundStyle(Theme.warn).lineLimit(1) }
                 }
-            }.frame(minWidth: TableCols.titleMin - 30, maxWidth: .infinity, alignment: .leading)
-            if c.review { PRCells.review(pr).frame(width: 128, alignment: .leading) }
-            if c.checks { PRCells.checks(pr).frame(width: 48) }
-            if c.risk { RiskLabel(risk: state.prRisks[pr.number], scanning: false).frame(width: 68, alignment: .leading) }
-            if c.changes {
-                HStack(spacing: 8) { PRCells.changes(pr); if !c.compact { DiffStat(add: pr.additions, del: pr.deletions) } }.frame(width: c.compact ? 92 : 150, alignment: .trailing)
-            }
-            if c.updated { Text(item.date.map(shortAge) ?? "—").font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 84, alignment: .trailing) }
-            if c.author {
-                HStack(spacing: 6) {
-                    Avatar(login: pr.author, size: 20)
-                    Text(verbatim: pr.author).font(.scaled(size: 13)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
-                }.frame(width: 140, alignment: .leading)
-            }
-            actions(item, pr, in: group)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if pr.checks == .failing && kind != .ciFailing { TagChip(text: "Checks failing", tone: .bad) }
+            if let tier, tier == .high { TagChip(text: "High risk", tone: .bad) } else if let tier, tier == .medium { TagChip(text: "Medium risk", tone: .warn) }
+            if pr.review == .changesRequested && kind != .changesRequested { TagChip(text: "Changes requested", tone: .bad) }
+            if !narrow { SizeBar(add: pr.additions, del: pr.deletions) }
+            Text(item.date.map(shortAge) ?? "").font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 30, alignment: .trailing)
+            actions(item, pr, kind: kind, visible: hover || live)
         }
-        .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 50)
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 48)
+        .background(hover ? Theme.inset : .clear)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
         .contentShape(Rectangle())
+        .onHover { hoverID = $0 ? item.id : (hoverID == item.id ? nil : hoverID) }
         .onTapGesture { state.openPR(pr.number) }
         .contextMenu {
             if let u = pr.url { Button("Open on GitHub") { NSWorkspace.shared.open(u) } }
@@ -216,11 +208,9 @@ struct ReviewTable: View {
         }
     }
 
-    /// The action that settles this kind of item, then the two every row has: open it, and set it aside.
-    private func actions(_ item: InboxItem, _ pr: PullRequest, in group: InboxKind) -> some View {
-        // The action is the one for the heading it is listed under, except that an approved one is first unblocked.
-        let kind: InboxKind = group == .readyToMerge ? (pr.mergeable == .conflicting ? .conflicts : pr.checks == .failing ? .ciFailing : .readyToMerge) : group
-        return HStack(spacing: 4) {
+    /// The action that settles this kind of item, then the two every row has: open it, and set it aside. They appear when you point at the row.
+    private func actions(_ item: InboxItem, _ pr: PullRequest, kind: InboxKind, visible: Bool) -> some View {
+        HStack(spacing: 4) {
             Spacer(minLength: 0)
             if !narrow { switch kind {
             case .conflicts: RunQuickAction(kind: .resolveConflicts, pr: pr, label: "Resolve")
@@ -240,20 +230,20 @@ struct ReviewTable: View {
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Open this pull request")
             Button { state.dismiss(item) } label: { Image(systemName: "bell.slash").frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("Dismiss until it changes") }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Dismiss until it changes")
-        }.frame(width: actionsWidth, alignment: .trailing)
+        }
+        .frame(width: actionsWidth, alignment: .trailing).opacity(visible ? 1 : 0).animation(.easeOut(duration: 0.1), value: visible)
     }
 
     private func worktreeRow(_ item: InboxItem) -> some View {
         let isSelected = item.id == selectedID
+        let hover = hoverID == item.id
         return HStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "cpu").font(.scaled(size: 13)).foregroundStyle(Theme.done).frame(width: 18).padding(.top, 2).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: item.title).font(.scaled(size: 14, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
-                    Text(verbatim: item.detail).font(.scaled(size: 12)).foregroundStyle(Theme.dim).lineLimit(1)
-                }
+            Circle().fill(item.kind.color).frame(width: 7, height: 7).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: item.title).font(.scaled(size: 13.5, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                Text(verbatim: item.detail).font(.scaled(size: 12)).foregroundStyle(Theme.faint).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if let d = item.date { Text(verbatim: shortAge(d)).font(.scaled(size: 12).monospacedDigit()).foregroundStyle(Theme.dim) }
+            Text(item.date.map(shortAge) ?? "").font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 30, alignment: .trailing)
             HStack(spacing: 4) {
                 Spacer(minLength: 0)
                 if !narrow, let path = item.worktreePath {
@@ -264,13 +254,35 @@ struct ReviewTable: View {
                     .buttonStyle(.plain).foregroundStyle(Theme.dim).help("See what is in it")
                 Button { state.dismiss(item) } label: { Image(systemName: "bell.slash").frame(width: 26, height: 26).contentShape(Rectangle()).accessibilityLabel("Dismiss until it changes") }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim).help("Dismiss until it changes")
-            }.frame(width: actionsWidth, alignment: .trailing)
+            }.frame(width: actionsWidth, alignment: .trailing).opacity(hover || isSelected ? 1 : 0)
         }
-        .padding(.horizontal, 16).padding(.vertical, 6).frame(minHeight: 50)
-        .background(isSelected ? Theme.accent.opacity(0.10) : .clear)
+        .padding(.horizontal, 16).padding(.vertical, 8).frame(minHeight: 48)
+        .background(isSelected ? Theme.accent.opacity(0.10) : hover ? Theme.inset : .clear)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
         .contentShape(Rectangle())
+        .onHover { hoverID = $0 ? item.id : (hoverID == item.id ? nil : hoverID) }
         .onTapGesture { selectedID = item.id }
+    }
+}
+
+/// How big a change is: the numbers, and a thin bar split between what was added and what was removed.
+struct SizeBar: View {
+    let add: Int, del: Int
+    var body: some View {
+        let share = add + del > 0 ? Double(add) / Double(add + del) : 1
+        VStack(alignment: .trailing, spacing: 3) {
+            HStack(spacing: 5) {
+                Text(verbatim: "+\(add.formatted())").foregroundStyle(Theme.good)
+                Text(verbatim: "−\(del.formatted())").foregroundStyle(Theme.bad)
+            }.font(.scaled(size: 11.5).monospacedDigit())
+            GeometryReader { g in
+                HStack(spacing: 0) {
+                    Rectangle().fill(Theme.good).frame(width: g.size.width * share)
+                    Rectangle().fill(Theme.bad)
+                }.clipShape(Capsule())
+            }.frame(width: 76, height: 3)
+        }
+        .frame(width: 92, alignment: .trailing).accessibilityLabel("\(add) added, \(del) removed")
     }
 }
 

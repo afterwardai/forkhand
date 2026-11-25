@@ -199,14 +199,11 @@ struct TeamView: View {
         let n = { (s: AgentDesk.Status) in desks.values.filter { $0.status == s }.count }
         let cost = desks.values.reduce(0) { $0 + $1.costToday }
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Agents").font(Theme.Font.title)
-                (Text("\(team.count) agents. ").fontWeight(.semibold).foregroundStyle(Theme.foreground)
-                 + Text("\(n(.working)) working").foregroundStyle(Theme.agent) + Text(", ")
-                 + Text("\(n(.needsYou)) waiting for you").foregroundStyle(n(.needsYou) > 0 ? Theme.warning : Theme.mutedForeground)
-                 + Text(", \(n(.free)) free" + (n(.paused) > 0 ? ", \(n(.paused)) paused" : "") + ". ")
-                 + Text(MissionControlView.money(cost)).fontWeight(.semibold).foregroundStyle(Theme.foreground) + Text(" spent today."))
-                    .font(Theme.Font.body).foregroundStyle(Theme.mutedForeground)
+            HStack(alignment: .center, spacing: 10) {
+                Text("Agents").font(.scaled(size: 22)).tracking(-0.5)
+                if n(.working) > 0 { Chip(text: "\(n(.working)) working", tone: .agent, dot: true) }
+                if n(.needsYou) > 0 { Chip(text: "\(n(.needsYou)) needs you", tone: .warn, dot: true) }
+                if cost > 0 { TagChip(text: MissionControlView.money(cost) + " today") }
             }
             Spacer(minLength: 8)
             Button { setEditing(AgentDraft(from: .engineer, new: true)) } label: { Text("New agent") }.buttonStyle(PrimerButtonStyle(accent: true))
@@ -258,19 +255,24 @@ struct TeamView: View {
 
     @ViewBuilder private func now(_ d: AgentDesk.Summary) -> some View {
         if let item = d.now.first(where: { $0.state == .blocked }) ?? d.now.first {
+            HStack(alignment: .top, spacing: 10) {
+            Chip(text: item.state == .blocked ? "Needs you" : "Working", tone: item.state == .blocked ? .warn : .agent, dot: true).fixedSize()
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.foreground).lineLimit(1)
                 Text(verbatim: item.context).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
                 if item.state == .blocked { Text(verbatim: "Asks you: " + (item.question ?? "a decision")).font(Theme.Font.caption).foregroundStyle(Theme.warning).lineLimit(1) }
                 else if let live = state.liveLine(item.runID) { Text(verbatim: live).font(Theme.Font.mono).foregroundStyle(Theme.agent).lineLimit(1) }
             }
+            }
         } else {
-            Text(d.status == .paused ? "Paused. It takes no new work." : "Nothing. It takes the next step that is ready.").font(Theme.Font.body).foregroundStyle(Theme.faint).lineLimit(2)
+            // An idle agent says nothing: a hatched strip marks time with no work on it, and a paused agent says so once.
+            if d.status == .paused { Text("Paused").font(Theme.Font.body).foregroundStyle(Theme.faint) }
+            else { HatchStrip().frame(maxWidth: 200).help("Free. It takes the next step that is ready.").accessibilityLabel("Idle") }
         }
     }
 
     @ViewBuilder private func next(_ d: AgentDesk.Summary) -> some View {
-        if d.next.isEmpty { Text("Nothing queued").font(Theme.Font.body).foregroundStyle(Theme.faint) }
+        if d.next.isEmpty { Color.clear.frame(height: 1).accessibilityHidden(true) }
         else {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(d.next.prefix(3)) { q in
@@ -284,7 +286,11 @@ struct TeamView: View {
         }
     }
 
-    private func today(_ d: AgentDesk.Summary) -> some View {
+    @ViewBuilder private func today(_ d: AgentDesk.Summary) -> some View {
+        if d.doneToday == 0 && d.costToday == 0 && d.backToday == 0 { Color.clear.frame(height: 1).accessibilityHidden(true) } else { todayFull(d) }
+    }
+
+    private func todayFull(_ d: AgentDesk.Summary) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             (Text("\(d.doneToday)").fontWeight(.semibold).foregroundStyle(Theme.foreground) + Text(" done, " + MissionControlView.money(d.costToday)))
                 .font(Theme.Font.caption.monospacedDigit()).foregroundStyle(Theme.mutedForeground)

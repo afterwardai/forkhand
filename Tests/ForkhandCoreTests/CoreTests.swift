@@ -3489,7 +3489,8 @@ final class PaletteTests: XCTestCase {
                 }
             }
             XCTAssertTrue(p.ctaText.contrast(with: p.cta) >= 4.5, "\(t.rawValue): text on the one filled button")
-            XCTAssertEqual(p.cta, p.accentEmphasis, "the main action and the selected state are the same blue")
+            XCTAssertTrue(p.cta != p.accentEmphasis, "the one filled button is neutral; blue is for selection and for you")
+            XCTAssertTrue(p.cta.contrast(with: p.background) >= 7, "\(t.rawValue): the filled button stands out from the page")
         }
     }
 
@@ -3512,7 +3513,8 @@ final class PaletteTests: XCTestCase {
         XCTAssertEqual(AppTheme.standard, .forkhandDark)
         XCTAssertEqual(AppTheme.forkhandDark.palette.background.css, "#0e0e10")
         XCTAssertEqual(AppTheme.forkhandDark.palette.sidebar.css, "#09090b", "the canvas the panels float on is darker than a panel")
-        XCTAssertEqual(AppTheme.forkhandLight.palette.cta.css, "#2563eb")
+        XCTAssertEqual(AppTheme.forkhandLight.palette.cta.css, "#16181d")
+        XCTAssertEqual(AppTheme.forkhandDark.palette.cta.css, "#ededf0")
         XCTAssertEqual(AppTheme.darkDefault.palette.background.css, "#0d1117")
         XCTAssertEqual(AppTheme.darkDimmed.palette.background.css, "#22272e")
         XCTAssertEqual(AppTheme.lightDefault.palette.background.css, "#ffffff")

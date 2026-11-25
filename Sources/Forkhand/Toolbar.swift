@@ -207,6 +207,75 @@ struct BranchPicker: View {
     }
 }
 
+// MARK: One crumb for repository, worktree and branch
+
+/// One button where there were three. It names the repository and the branch; its menu changes either, and the branch search (⌘B) opens from it.
+struct CrumbButton: View {
+    @Environment(AppState.self) private var state
+    @State private var open = false
+
+    var body: some View {
+        let branch = state.currentBranch ?? (state.repo == nil ? "None" : "Detached HEAD")
+        Button { open.toggle() } label: {
+            HStack(spacing: 8) {
+                Text(state.repo == nil ? "No repository" : state.repoDisplayName).font(.scaled(size: 13, weight: .medium)).lineLimit(1)
+                if state.repo != nil {
+                    Text(verbatim: branch).font(Theme.Font.mono).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                    if let pr = state.currentPR {
+                        Text(verbatim: Theme.prNumber(pr.number)).font(.scaled(size: 11).monospacedDigit()).foregroundStyle(statusColor(pr))
+                    }
+                }
+                Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
+            }
+            .padding(.horizontal, 12).frame(minWidth: 90, maxWidth: 380, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(ChromeButtonStyle(active: open))
+        .help("Repository, worktree and branch. ⌘B searches branches.")
+        .accessibilityLabel("Repository \(state.repoDisplayName), branch \(branch)")
+        .popover(isPresented: $open, arrowEdge: .bottom) { menu }
+        .overlay(alignment: .bottom) {
+            Color.clear.frame(width: 1, height: 1)
+                .popover(isPresented: Binding(get: { state.showBranches }, set: { state.showBranches = $0 }), arrowEdge: .bottom) {
+                    BranchPicker(dismiss: { state.showBranches = false })
+                }
+        }
+    }
+
+    private func heading(_ t: String) -> some View {
+        Text(t).font(Theme.Font.micro).foregroundStyle(Theme.faint).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
+    }
+
+    private var menu: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                heading("Repository")
+                ForEach(Array(state.recents.prefix(6)), id: \.self) { path in
+                    PickerRow(title: URL(fileURLWithPath: path).lastPathComponent, subtitle: nil, icon: "folder", selected: state.repo?.url.path == path) {
+                        open = false; Task { await state.open(URL(fileURLWithPath: path)) }
+                    } trailing: { EmptyView() }
+                }
+                PickerRow(title: "Open repository…", subtitle: nil, icon: "plus") { open = false; state.pickRepository() } trailing: { EmptyView() }
+                if state.worktrees.count > 1 {
+                    heading("Worktree")
+                    let current = state.currentWorktree?.path
+                    ForEach(state.worktrees.prefix(8)) { w in
+                        PickerRow(title: w.name, subtitle: w.branch ?? "Detached HEAD", icon: w.isMain ? "house" : "rectangle.stack", selected: w.path == current) {
+                            open = false; Task { await state.open(URL(fileURLWithPath: w.path)) }
+                        } trailing: { if w.isMain { Pill(text: "main", color: Theme.accent) } }
+                    }
+                    if state.worktrees.count > 8 { Text("\(state.worktrees.count - 8) more in Worktrees").font(Theme.Font.caption).foregroundStyle(Theme.faint).padding(.horizontal, 12).padding(.vertical, 4) }
+                }
+                heading("Branch")
+                PickerRow(title: "Search \(state.branches.count.formatted()) branches", subtitle: state.currentBranch, icon: "arrow.triangle.branch") {
+                    open = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { state.showBranches = true }
+                } trailing: { Kbd(keys: "⌘B") }
+            }.padding(.bottom, 6)
+        }
+        .frame(width: 320).frame(maxHeight: 460).background(Theme.panel)
+    }
+}
+
 // MARK: Fetch status
 
 struct FetchButton: View {
@@ -311,5 +380,30 @@ struct FailureSheet: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+// MARK: Spend meter
+
+/// What has been spent today against the day's cap, always in view, so a run never comes as a surprise on the bill.
+struct SpendMeter: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let spent = state.spentToday, cap = state.factory.dailyUSD
+        let share = cap > 0 ? min(spent / cap, 1) : 0
+        let tone: Color = spent >= cap && cap > 0 ? Theme.bad : share > 0.8 ? Theme.warning : Theme.agent
+        Button { state.section = .mission } label: {
+            HStack(spacing: 7) {
+                Text(MissionControlView.money(spent)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.foreground)
+                Text("/ " + MissionControlView.money(cap)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
+                Capsule().fill(Theme.line).frame(width: 40, height: 4)
+                    .overlay(alignment: .leading) { Capsule().fill(tone).frame(width: 40 * share, height: 4) }
+            }
+            .padding(.horizontal, 10).frame(maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(ChromeButtonStyle())
+        .help("Spent today against the daily cap. Click for the day's runs.")
+        .accessibilityLabel("Spent today").accessibilityValue("\(MissionControlView.money(spent)) of \(MissionControlView.money(cap))")
     }
 }

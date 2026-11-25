@@ -31,4 +31,11 @@ extension AppState {
         }
         return resolveDenials(run, pr: pr, yolo: false)
     }
+
+    /// Allows exactly these rules for every agent, nothing else the runs were refused, then runs each refused run again.
+    /// What a run was refused beyond them comes back as its own question.
+    func allowRules(_ rules: [String], in runs: [JobRun]) {
+        for r in rules where !agentAllow.contains(r) { agentAllow.append(r) }
+        for run in runs { _ = resolveDenials(run, pr: run.prNumber.flatMap { pullRequest($0) }, yolo: false) }
+    }
 }

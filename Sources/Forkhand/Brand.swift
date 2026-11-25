@@ -84,3 +84,28 @@ struct AgentAvatar: View {
             .accessibilityHidden(true)
     }
 }
+
+/// Diagonal hairlines for time with nothing on it: an idle agent, an empty stretch of a chart. Quiet on purpose.
+struct HatchStrip: View {
+    var height: CGFloat = 6
+    var body: some View {
+        Canvas { ctx, size in
+            var path = Path()
+            var x: CGFloat = -size.height
+            while x < size.width { path.move(to: CGPoint(x: x, y: size.height)); path.addLine(to: CGPoint(x: x + size.height, y: 0)); x += 6 }
+            ctx.stroke(path, with: .color(Theme.faint.opacity(0.35)), lineWidth: 1)
+        }
+        .frame(height: height).frame(maxWidth: .infinity, alignment: .leading)
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+    }
+}
+
+/// A field of small dots, for a place that is open and waiting: a free slot.
+struct DotField: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var y: CGFloat = 4
+            while y < size.height { var x: CGFloat = 4; while x < size.width { ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.2, height: 1.2)), with: .color(Theme.faint.opacity(0.4))); x += 7 }; y += 7 }
+        }.accessibilityHidden(true)
+    }
+}

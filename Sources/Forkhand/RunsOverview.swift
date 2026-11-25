@@ -74,7 +74,7 @@ struct RunsOverview<Catalog: View>: View {
         var count: [String: Int] = [:]
         for r in recent { count[state.owner(of: r)?.name ?? "Direct", default: 0] += 1 }
         let ranked = count.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
-        func color(_ n: String) -> Color { n == "Direct" ? Theme.cta : state.teamAgents.first { $0.name == n }.map { Theme.identity($0.id) } ?? Theme.faint }
+        func color(_ n: String) -> Color { n == "Direct" ? Theme.accent : state.teamAgents.first { $0.name == n }.map { Theme.identity($0.id) } ?? Theme.faint }
         var out = ranked.prefix(7).map { (name: $0, color: color($0)) }
         if ranked.count > 7 { out.append((name: "Other", color: Theme.faint.opacity(0.55))) }
         return out

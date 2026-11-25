@@ -12,10 +12,10 @@ enum CommitSheet: Identifiable {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case mission = "Mission Control", decide = "Decide", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", owners = "Pull Requests", agents = "Agents", worktrees = "Worktrees", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
+    case mission = "Overview", decide = "Decide", pipeline = "Pipeline", jobs = "Runs", inbox = "Review", history = "History", changes = "Changes", owners = "Pull Requests", agents = "Agents", worktrees = "Worktrees", activity = "Activity", wiki = "Wiki", readiness = "Readiness", insights = "Insights", factory = "Factory", settings = "Settings"
     var id: String { rawValue }
     /// Runs are a tab of Agents now. `.jobs` is kept so everything that opens a run still has somewhere to go: it shows that tab.
-    static let top: [Section] = [.mission, .decide, .pipeline, .agents, .inbox]
+    static let top: [Section] = [.mission, .decide, .pipeline, .inbox]
     static let repository: [Section] = [.history, .changes, .owners, .worktrees, .activity]
     static let knowledge: [Section] = [.wiki, .readiness, .insights]
     var icon: String {
@@ -62,6 +62,8 @@ struct AppToast: Identifiable {
     let detail: String?
     /// Where clicking the toast goes, when it is about something that has a page.
     var open: (() -> Void)? = nil
+    /// Takes back what the toast reports, for a few seconds after it. Nil when there is nothing to take back.
+    var undo: (() -> Void)? = nil
 }
 
 /// A toast kept after it goes away, so the bell in the top bar can list what you missed.
@@ -177,6 +179,15 @@ final class AppState {
     @ObservationIgnored var listenerCheck: Task<Void, Never>?
     /// A decision for the Decide page to show first, set by whatever sent you there.
     var decideFocus: String?
+    /// The branch search (⌘B), opened from the crumb in the top bar or the Branches row in the sidebar.
+    var showBranches = false
+    var showShortcuts = false
+    /// Tasks that were waiting to start when the app was opened. They stay put until you choose Resume, so opening the app never spends money by itself.
+    var heldAtLaunch: Set<String> = []
+    /// Whether the banner about those held tasks has been dealt with.
+    var launchBannerDismissed = false
+    /// The sheet that says what an agent will do and cost before it starts. Nil when none is open.
+    var startPreview: StartPreviewRequest?
     var lineNotes: [LineNote] = LineNote.load() { didSet { LineNote.save(lineNotes) } }
     var unreadNotifications: Int { notifications.filter { !$0.read }.count }
     var showCommand = false
@@ -711,12 +722,12 @@ final class AppState {
     // MARK: Toasts
 
     /// Confirms something that finished. Success and info go away after a few seconds; warnings and errors stay until dismissed.
-    func toast(_ kind: AppToast.Kind, _ title: String, _ detail: String? = nil, open: (() -> Void)? = nil) {
-        let t = AppToast(kind: kind, title: title, detail: detail, open: open)
+    func toast(_ kind: AppToast.Kind, _ title: String, _ detail: String? = nil, open: (() -> Void)? = nil, undo: (() -> Void)? = nil) {
+        let t = AppToast(kind: kind, title: title, detail: detail, open: open, undo: undo)
         if kind != .loading { notifications = Array(([AppNotification(kind: kind, title: title, detail: detail, open: open)] + notifications).prefix(50)) }
         toasts = Array((toasts + [t]).suffix(3))
         if kind == .success || kind == .info {
-            Task { try? await Task.sleep(for: .seconds(4)); dismissToast(t.id) }
+            Task { try? await Task.sleep(for: .seconds(undo == nil ? 4 : 6)); dismissToast(t.id) }
         }
     }
     func dismissToast(_ id: UUID) { withAnimation(.snappy(duration: 0.2)) { toasts.removeAll { $0.id == id } } }

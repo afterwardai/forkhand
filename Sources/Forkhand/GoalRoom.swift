@@ -97,20 +97,34 @@ struct GoalRoom<Board: View>: View {
             Rectangle().fill(Theme.line).frame(height: 1)
             ScrollViewReader { proxy in
                 let all = lines
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if goal.state == .awaitingApproval { approval }
-                        ForEach(all) { l in row(l).id(l.id) }
-                        ForEach(running) { t in LiveStep(task: t, agent: agentOf(t), detailed: everyStep).id("live-" + t.id) }
-                        if all.isEmpty && goal.state == .planning { Text("The planner is reading the repository…").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
-                    }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                let feed = VStack(alignment: .leading, spacing: 22) {
+                    if goal.state == .awaitingApproval { approval }
+                    ForEach(all) { l in row(l).id(l.id) }
+                    ForEach(running) { t in LiveStep(task: t, agent: agentOf(t), detailed: everyStep).id("live-" + t.id) }
+                    if all.isEmpty && goal.state == .planning { Text("The planner is reading the repository…").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
+                }.padding(.leading, 24).padding(.trailing, 40).padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if Snapshot.active { feed.frame(maxHeight: .infinity, alignment: .bottom) }
+                    else { ScrollView { feed }.defaultScrollAnchor(.bottom) }
                 }
-                .defaultScrollAnchor(.bottom)
                 .onChange(of: all.last?.id) { _, id in if let id { withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) } } }
+                .overlay(alignment: .topTrailing) { minimap(all, proxy: proxy) }
             }
             Rectangle().fill(Theme.line).frame(height: 1)
             composer
         }
+    }
+
+    /// A tick for each message down the edge: short for yours, long for an agent's. Click one to jump there.
+    private func minimap(_ all: [Line], proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            ForEach(all.suffix(40)) { l in
+                Button { withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(l.id, anchor: .top) } } label: {
+                    Capsule().fill(l.id == all.last?.id ? Theme.foreground : Theme.line).frame(width: l.mine ? 9 : 17, height: 2)
+                        .frame(width: 22, height: 7, alignment: .trailing).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Jump to \(l.who), \(l.at.formatted(date: .omitted, time: .shortened))")
+            }
+        }.padding(.top, 14).padding(.trailing, 6)
     }
 
     /// The steps an agent has right now.
@@ -157,33 +171,37 @@ struct GoalRoom<Board: View>: View {
             HStack {
                 Spacer(minLength: 60)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(verbatim: l.text).font(Theme.Font.body).padding(.horizontal, 12).padding(.vertical, 8)
-                        .background(Theme.secondary, in: RoundedRectangle(cornerRadius: 14)).textSelection(.enabled)
+                    Text(verbatim: l.text).font(.scaled(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xl).strokeBorder(Theme.lineMuted)).textSelection(.enabled)
                     Text(l.at, style: .time).font(Theme.Font.caption).foregroundStyle(Theme.faint)
                 }
             }
         } else {
-            HStack(alignment: .top, spacing: 10) {
-                AgentAvatar(id: l.agentID, icon: l.icon, size: 26)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(verbatim: l.who).font(Theme.Font.bodyStrong)
-                        if let n = l.step { Text("step \(n)").font(Theme.Font.mono).foregroundStyle(Theme.faint) }
-                        if l.kind == .question { Chip(text: "Asks you", tone: .warn, dot: true) }
-                        if l.kind == .failed { Chip(text: "Failed", tone: .bad) }
-                        Text(l.at, style: .time).font(Theme.Font.caption).foregroundStyle(Theme.faint)
-                    }
-                    Text(verbatim: l.text).font(Theme.Font.body).foregroundStyle(l.kind == .failed ? Theme.danger : Theme.foreground)
-                        .lineLimit(l.kind == .result ? 12 : nil).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    if l.kind == .result || l.kind == .failed || l.kind == .question, let run = l.task?.lastRun.flatMap({ state.jobRun($0) }), state.events(of: run).contains(where: { $0.kind == .tool || $0.kind == .thought }) {
-                        WorkLog(run: run, live: false)
-                    }
-                    if l.kind == .question, let t = l.task, t.state == .blocked, t.question == l.text { QuickAnswer(task: t) }
-                    if l.kind == .result || l.kind == .failed, let t = l.task, let run = t.lastRun, state.jobRun(run) != nil {
-                        Button("Open the run") { state.openRun(run) }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.info)
-                    }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    AgentAvatar(id: l.agentID, icon: l.icon, size: 20)
+                    Text(verbatim: l.who).font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.dim)
+                    if let n = l.step { Text("step \(n)").font(Theme.Font.caption).foregroundStyle(Theme.faint) }
+                    if l.kind == .question { Chip(text: "Asks you", tone: .warn, dot: true) }
+                    if l.kind == .failed { Chip(text: "Failed", tone: .bad) }
                 }
-            }
+                if l.kind == .result || l.kind == .failed || l.kind == .question, let run = l.task?.lastRun.flatMap({ state.jobRun($0) }), state.events(of: run).contains(where: { $0.kind == .tool || $0.kind == .thought }) {
+                    WorkLog(run: run, live: false)
+                }
+                Text(verbatim: l.text).font(.scaled(size: 15)).lineSpacing(5).foregroundStyle(l.kind == .failed ? Theme.danger : Theme.foreground)
+                    .lineLimit(l.kind == .result ? 14 : nil).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if l.kind == .question, let t = l.task, t.state == .blocked, t.question == l.text { QuickAnswer(task: t) }
+                HStack(spacing: 8) {
+                    Text(l.at, style: .time).font(Theme.Font.mono).foregroundStyle(Theme.faint)
+                    Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l.text, forType: .string) } label: {
+                        Image(systemName: "doc.on.doc").font(.scaled(size: 11)).frame(width: 22, height: 22).contentShape(Rectangle()).accessibilityLabel("Copy this message")
+                    }.buttonStyle(.plain).foregroundStyle(Theme.faint).help("Copy")
+                    if l.kind == .result || l.kind == .failed, let t = l.task, let run = t.lastRun, state.jobRun(run) != nil {
+                        Button("Open the run") { state.openRun(run) }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.dim)
+                    }
+                }.font(Theme.Font.caption)
+            }.frame(maxWidth: 640, alignment: .leading)
         }
     }
 
@@ -204,19 +222,23 @@ struct GoalRoom<Board: View>: View {
                     Divider()
                     ForEach(agents) { a in Button { to = a.id } label: { Label(a.name, systemImage: a.icon) } }
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: to == "team" ? "person.3" : (FactoryAgent.named(to)?.icon ?? "person")).font(.scaled(size: 10)).accessibilityHidden(true)
-                        Text(verbatim: "To " + (to == "team" ? "the team" : TeamMessage.name(to))).font(.scaled(size: 11.5, weight: .medium))
-                    }.foregroundStyle(Theme.info)
+                    HStack(spacing: 6) {
+                        if to == "team" { Image(systemName: "person.3").font(.scaled(size: 10)).accessibilityHidden(true) } else { AgentAvatar(id: to, icon: nil, size: 14) }
+                        Text(verbatim: to == "team" ? "Everyone" : TeamMessage.name(to)).font(.scaled(size: 12.5))
+                    }
+                    .foregroundStyle(Theme.foreground).padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.sm)).overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(Theme.line))
                 }.menuStyle(.borderlessButton).fixedSize().help("Who this is for. Each agent reads it when its step starts.")
-                Text(waiting ? "Answers the agent that is waiting for you" : "↵ send   ⇧↵ new line").font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
+                Text(waiting ? "Answers the agent that is waiting for you" : "").font(Theme.Font.caption).foregroundStyle(Theme.faint).lineLimit(1)
                 Spacer(minLength: 4)
-                Button { send() } label: { Label("Send", systemImage: "arrow.up") }
-                    .buttonStyle(PrimerButtonStyle(variant: .default, size: .xs)).disabled(empty)
+                Button { send() } label: {
+                    Image(systemName: "arrow.up").font(.scaled(size: 12, weight: .semibold)).foregroundStyle(Theme.ctaText)
+                        .frame(width: 28, height: 28).background(Theme.cta.opacity(empty ? 0.3 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.md)).accessibilityLabel("Send")
+                }.buttonStyle(.plain).disabled(empty).keyboardShortcut(.return, modifiers: [])
             }.padding(.horizontal, 10).padding(.vertical, 5)
         }
-        .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(focused ? Theme.ring : Theme.input))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.xl))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.xl).strokeBorder(focused ? Theme.ring : Theme.line))
         .padding(12)
     }
 

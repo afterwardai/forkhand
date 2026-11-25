@@ -17,7 +17,7 @@ struct AgentActivityChart: View {
         if s == RunTally.other { return Theme.faint.opacity(0.55) }
         if by == "agent" {
             // An agent keeps its own colour here and everywhere else; runs you started yourself are blue, as you are.
-            if s == "Direct" { return Theme.cta }
+            if s == "Direct" { return Theme.accent }
             if let a = state.teamAgents.first(where: { $0.name == s }) { return Theme.identity(a.id) }
         }
         let lanes = Theme.palette.lanes
