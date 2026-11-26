@@ -72,7 +72,7 @@ struct CommandPalette: View {
         }
         let prs = state.pullRequests.sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }.prefix(40)
         for pr in prs {
-            all.append(PaletteItem(id: "open-\(pr.number)", group: "Pull requests", title: "Open \(Theme.prNumber(pr.number)) \(pr.title.prefix(56))", icon: "arrow.triangle.pull") { $0.openPR(pr.number) })
+            all.append(PaletteItem(id: "open-\(pr.number)", group: "Pull requests", title: "Open \(Theme.prNumber(pr.number)) \(pr.title.prefix(56))", icon: "arrow.triangle.pull") { $0.openPR(pr.number, force: true) })
         }
         for pr in prs {
             for choice in state.jobChoices(pullRequest: true).filter({ !$0.writes }) {

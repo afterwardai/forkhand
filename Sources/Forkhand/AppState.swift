@@ -239,12 +239,13 @@ final class AppState {
     /// Opens a pull request or a run as a full page and adds it to Views. With ⌘ held it is only added, so you can collect several and stay
     /// where you are. Something already in Views isn't added twice.
     @discardableResult
-    func openPR(_ number: Int, from parent: UUID? = nil) -> UUID { pushDrawer(.pr(number), from: parent) }
+    func openPR(_ number: Int, from parent: UUID? = nil, force: Bool = false) -> UUID { pushDrawer(.pr(number), from: parent, force: force) }
     @discardableResult
     func openRun(_ id: String, from parent: UUID? = nil) -> UUID { pushDrawer(.run(id), from: parent) }
 
-    private func pushDrawer(_ kind: DrawerItem.Kind, from parent: UUID?) -> UUID {
-        let keepHere = !Snapshot.active && NSEvent.modifierFlags.contains(.command)
+    /// `force` opens the page whatever keys are down: a pull request chosen from search is meant to be seen, even if ⌘ is still held from ⌘K.
+    private func pushDrawer(_ kind: DrawerItem.Kind, from parent: UUID?, force: Bool = false) -> UUID {
+        let keepHere = !force && !Snapshot.active && NSEvent.modifierFlags.contains(.command)
         if case .pr(let n) = kind { lastOpenedPR = n }
         if let existing = drawers.first(where: { $0.kind == kind }) {
             if !keepHere { activeView = existing.id }
@@ -289,13 +290,13 @@ final class AppState {
             toast(.warning, "That pull request is in \(want)", "This window is \(have). Open that repository first.")
             return
         }
-        if pullRequests.contains(where: { $0.number == link.number }) { openPR(link.number); return }
+        if pullRequests.contains(where: { $0.number == link.number }) { openPR(link.number, force: true); return }
         toast(.loading, "Looking up \(Theme.prNumber(link.number))")
         do {
             let pr = try await GitHubClient(repoURL: repo.url).pullRequest(number: link.number)
             toasts.removeAll { $0.kind == .loading }
             linkedPRs[pr.number] = pr
-            openPR(pr.number)
+            openPR(pr.number, force: true)
         } catch {
             toasts.removeAll { $0.kind == .loading }
             toast(.error, "Couldn't find \(Theme.prNumber(link.number))", String(error.localizedDescription.split(separator: "\n").first ?? "GitHub didn't answer."))

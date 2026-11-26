@@ -325,7 +325,6 @@ struct PRPage: View {
 struct ViewsButton: View {
     @Environment(AppState.self) private var state
     @State private var open = false
-
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 7) {
@@ -338,53 +337,126 @@ struct ViewsButton: View {
             .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
         }
         .buttonStyle(.plain).help("Pull requests and runs you have opened. ⌘-click one anywhere to add it here.")
-        .popover(isPresented: $open, arrowEdge: .bottom) { list }
+        .popover(isPresented: $open, arrowEdge: .bottom) { ViewsPopover(open: $open) }
+    }
+}
+
+/// The Views menu: what you have open, searched, sorted, and gathered into stacks.
+struct ViewsPopover: View {
+    @Environment(AppState.self) private var state
+    @Binding var open: Bool
+    @State private var query = ""
+    @AppStorage("viewsSort") private var sortRaw = ViewsList.Sort.newest.rawValue
+
+    private var sort: ViewsList.Sort { ViewsList.Sort(rawValue: sortRaw) ?? .newest }
+
+    private var items: [ViewsList.Item] {
+        state.drawers.map { d in
+            switch d.kind {
+            case .pr(let n):
+                let p = state.pullRequest(n)
+                return ViewsList.Item(id: d.id.uuidString, pr: n, isRun: false, title: p?.title ?? "Pull request", date: p?.updatedAt)
+            case .run(let id):
+                let r = state.jobRun(id)
+                return ViewsList.Item(id: d.id.uuidString, pr: r?.prNumber, isRun: true, title: r?.label ?? "Run",
+                                      extra: (r?.title ?? "") + " " + (r.map { Self.status($0) } ?? ""), date: r?.startedAt)
+            }
+        }
     }
 
-    private var list: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private static func status(_ r: JobRun) -> String { r.status == .running ? "Running" : r.status == .failed ? "Failed" : r.status == .done ? "Done" : "Waiting" }
+    private func drawer(_ item: ViewsList.Item) -> DrawerItem? { state.drawers.first { $0.id.uuidString == item.id } }
+
+    var body: some View {
+        let sections = ViewsList.sections(items: items, prs: state.pullRequests, query: query, sort: sort)
+        return VStack(alignment: .leading, spacing: 0) {
             if state.drawers.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No views yet").font(Theme.Font.bodyStrong)
                     Text("Open a pull request or a run and it is kept here. Hold ⌘ while you click to add it without leaving the page you are on.")
                         .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
-                }.padding(12)
+                }.padding(14)
             } else {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(groups) { g in
-                            if let item = g.prItem { row(item) } else if let n = g.pr { prHeader(n) }
-                            ForEach(g.runs) { run in row(run, nested: g.pr != nil) }
-                        }
-                    }
-                }.frame(maxHeight: 420)
+                header
                 Rectangle().fill(Theme.line).frame(height: 1)
-                HStack {
+                if sections.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Nothing matches “\(query)”").font(Theme.Font.bodyStrong)
+                        Text("Search a title, a number such as #3916, an author or a branch.").font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground)
+                        Button("Clear search") { query = "" }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
+                    }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    SnapScroll(spacing: 0) {
+                        ForEach(sections) { sectionView($0) }
+                    }.frame(maxHeight: 440)
+                }
+                Rectangle().fill(Theme.line).frame(height: 1)
+                HStack(spacing: 8) {
                     if state.activeView != nil { Button("Back to the page") { state.toggleDrawer(); open = false }.buttonStyle(PrimerButtonStyle(variant: .ghost, size: .sm)) }
+                    Text("\(state.drawers.count) open").font(Theme.Font.caption).foregroundStyle(Theme.faint)
                     Spacer()
                     Button("Close all") { state.closeAllDrawers(); open = false }.buttonStyle(PrimerButtonStyle(variant: .ghost, size: .sm))
                 }.padding(8)
             }
         }
-        .frame(width: 420).background(Theme.popover)
+        .frame(width: 440).background(Theme.popover)
     }
 
-    /// Views grouped by pull request: the pull request first, then the agent runs on it. Runs on the repository itself come last.
-    private struct ViewGroup: Identifiable { let id: String; let pr: Int?; var prItem: DrawerItem?; var runs: [DrawerItem] }
-    private var groups: [ViewGroup] {
-        var out = [ViewGroup]()
-        for item in state.drawers {
-            let pr: Int? = { switch item.kind { case .pr(let n): n; case .run(let id): state.jobRun(id)?.prNumber } }()
-            let key = pr.map { "pr:\($0)" } ?? "repo"
-            let i = out.firstIndex { $0.id == key } ?? { out.append(ViewGroup(id: key, pr: pr, prItem: nil, runs: [])); return out.count - 1 }()
-            if case .pr = item.kind { out[i].prItem = item } else { out[i].runs.append(item) }
+    private var header: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint).accessibilityHidden(true)
+                TextField("Search by title, number or author", text: $query).textFieldStyle(.plain).font(Theme.Font.body)
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill").accessibilityLabel("Clear search") }.buttonStyle(.plain).foregroundStyle(Theme.faint)
+                }
+            }
+            .padding(.horizontal, 9).frame(height: 28)
+            .background(Theme.inset, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.line))
+            Menu {
+                Picker("Sort", selection: $sortRaw) {
+                    Text("Newest first").tag(ViewsList.Sort.newest.rawValue)
+                    Text("PR number").tag(ViewsList.Sort.number.rawValue)
+                }.pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 6) {
+                    Text(sort == .newest ? "Newest" : "PR number").font(.scaled(size: 12.5)).foregroundStyle(Theme.foreground)
+                    Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.dim)
+                }
+                .padding(.horizontal, 9).frame(height: 28)
+                .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.line))
+            }.menuStyle(.button).buttonStyle(.plain).fixedSize().help("Sort the list")
+        }.padding(10)
+    }
+
+    @ViewBuilder private func sectionView(_ s: ViewsList.Section) -> some View {
+        switch s.kind {
+        case .stack:
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.stack.3d.up").font(.scaled(size: 11)).foregroundStyle(Theme.faint).accessibilityHidden(true)
+                    Text("Stack of \(s.stackSize)").font(.scaled(size: 12, weight: .medium)).foregroundStyle(Theme.dim)
+                    if let t = s.trunk { Text(verbatim: "on " + t).font(Theme.Font.mono).foregroundStyle(Theme.faint).lineLimit(1) }
+                    Spacer(minLength: 4)
+                    Text("\(s.groups.count) open").font(Theme.Font.caption).foregroundStyle(Theme.faint)
+                }.padding(.horizontal, 12).frame(height: 28).background(Theme.card)
+                ForEach(s.groups) { g in groupView(g, stacked: true) }
+            }
+            .overlay(alignment: .topLeading) { Rectangle().fill(Theme.borderStrong).frame(width: 1).padding(.top, 36).padding(.bottom, 14).padding(.leading, 21) }
+        case .single, .repo:
+            ForEach(s.groups) { g in groupView(g, stacked: false) }
         }
-        // Runs with no pull request go to the end, so the pull requests read as one list.
-        return out.filter { $0.pr != nil } + out.filter { $0.pr == nil }
+    }
+
+    @ViewBuilder private func groupView(_ g: ViewsList.Group, stacked: Bool) -> some View {
+        if let item = g.prItem { row(item, indent: stacked ? 14 + CGFloat(min(g.depth, 3)) * 10 : 0, nested: false) }
+        else if let n = g.pr { prHeader(n, indent: stacked ? 14 + CGFloat(min(g.depth, 3)) * 10 : 0) }
+        ForEach(g.runs) { run in row(run, indent: (stacked ? 14 + CGFloat(min(g.depth, 3)) * 10 : 0) + (g.pr != nil ? 22 : 0), nested: g.pr != nil) }
     }
 
     /// A pull request that isn't a view itself but has runs that are: its name, as the heading of its runs. Click to open it.
-    private func prHeader(_ n: Int) -> some View {
+    private func prHeader(_ n: Int, indent: CGFloat) -> some View {
         let pr = state.pullRequest(n)
         return Button { state.openPR(n); open = false } label: {
             HStack(spacing: 10) {
@@ -393,41 +465,37 @@ struct ViewsButton: View {
                 Spacer(minLength: 4)
                 Text("Open").font(Theme.Font.caption).foregroundStyle(Theme.info)
             }
-            .padding(.leading, 12).padding(.trailing, 12).frame(height: 27).contentShape(Rectangle())
+            .padding(.leading, 12 + indent).padding(.trailing, 12).frame(height: 28).contentShape(Rectangle())
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
         }.buttonStyle(.plain).help("Open this pull request and add it to Views")
     }
 
-    private func row(_ item: DrawerItem, nested: Bool = false) -> some View {
-        let on = item.id == state.activeView
-        let (icon, tint, title, sub): (String, Color, String, String) = {
-            switch item.kind {
-            case .pr(let n):
-                let pr = state.pullRequest(n)
-                return ("arrow.triangle.pull", pr?.isDraft == true ? Theme.mutedForeground : Theme.success, pr?.title ?? "Pull request", Theme.prNumber(n) + (pr.map { " by " + $0.author } ?? ""))
-            case .run(let id):
-                let r = state.jobRun(id)
-                let status = r.map { $0.status == .running ? "Running" : $0.status == .failed ? "Failed" : $0.status == .done ? "Done" : "Waiting" } ?? ""
-                // Under its pull request a run only needs its job's name; the pull request is already named above it.
-                return (r?.icon ?? "sparkles", Theme.agent, nested ? (r?.label ?? "Run") : (r?.title ?? "Run"),
-                        status + (r.map { " · " + $0.startedAt.formatted(.relative(presentation: .named)) } ?? ""))
-            }
-        }()
-        return HStack(spacing: 10) {
-            Button { state.activeView = item.id; open = false } label: {
+    private func row(_ item: ViewsList.Item, indent: CGFloat, nested: Bool) -> some View {
+        let d = drawer(item)
+        let on = d?.id == state.activeView
+        let p = item.pr.flatMap { state.pullRequest($0) }
+        let run = d.flatMap { dd -> JobRun? in if case .run(let id) = dd.kind { return state.jobRun(id) }; return nil }
+        let icon = item.isRun ? (run?.icon ?? "sparkles") : "arrow.triangle.pull"
+        let tint: Color = item.isRun ? Theme.agent : (p?.isDraft == true ? Theme.faint : Theme.success)
+        let sub: String = item.isRun
+            ? (run.map { Self.status($0) + " · " + $0.startedAt.formatted(.relative(presentation: .named)) } ?? "")
+            : [item.pr.map { Theme.prNumber($0) }, p.map { "by " + $0.author }, p?.updatedAt.map { $0.formatted(.relative(presentation: .named)) }].compactMap { $0 }.joined(separator: " · ")
+        return HStack(spacing: 8) {
+            Button { if let d { state.activeView = d.id }; open = false } label: {
                 HStack(spacing: 10) {
                     Image(systemName: icon).font(.scaled(size: 12)).foregroundStyle(tint).frame(width: 18).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.foreground).lineLimit(1)
-                        Text(verbatim: sub).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: item.title).font(.scaled(size: 13, weight: .medium)).foregroundStyle(Theme.foreground).lineLimit(1)
+                        Text(verbatim: sub).font(Theme.Font.mono).foregroundStyle(Theme.faint).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Button { state.closeDrawer(item.id) } label: { Image(systemName: "xmark").font(.scaled(size: 10, weight: .semibold)).accessibilityLabel("Remove from Views").foregroundStyle(Theme.faint).frame(width: 22, height: 22).contentShape(Rectangle()) }
-                .buttonStyle(.plain).help("Remove from Views")
+            Button { if let d { state.closeDrawer(d.id) } } label: {
+                Image(systemName: "xmark").font(.scaled(size: 10, weight: .semibold)).accessibilityLabel("Remove from Views").foregroundStyle(Theme.faint).frame(width: 22, height: 22).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Remove from Views")
         }
-        .padding(.leading, nested ? 34 : 12).padding(.trailing, 8).frame(height: nested ? 40 : 44)
+        .padding(.leading, 12 + indent).padding(.trailing, 8).frame(height: nested ? 40 : 46)
         .background(on ? Theme.accentFill : Color.clear)
         .overlay(alignment: .leading) { if on { LaneRail(color: Theme.primary) } }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }

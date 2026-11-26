@@ -229,3 +229,61 @@ final class RunTrendTests: XCTestCase {
         XCTAssertEqual(w.change.percent, 0)
     }
 }
+
+final class ViewsListTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func pr(_ n: Int, head: String, base: String = "main", author: String = "ann") -> PullRequest {
+        PullRequest(number: n, title: "Change \(n)", head: head, base: base, author: author)
+    }
+    private func view(_ n: Int, hoursAgo: Double) -> ViewsList.Item {
+        ViewsList.Item(id: "pr\(n)", pr: n, isRun: false, title: "Change \(n)", date: now.addingTimeInterval(-hoursAgo * 3600))
+    }
+    private func run(_ id: String, on n: Int?, hoursAgo: Double) -> ViewsList.Item {
+        ViewsList.Item(id: id, pr: n, isRun: true, title: "Review PR", extra: "running", date: now.addingTimeInterval(-hoursAgo * 3600))
+    }
+
+    func testPullRequestsOfOneStackAreGatheredBottomFirst() {
+        let prs = [pr(11, head: "a"), pr(12, head: "b", base: "a"), pr(13, head: "c", base: "b"), pr(20, head: "z")]
+        let s = ViewsList.sections(items: [view(13, hoursAgo: 1), view(20, hoursAgo: 2), view(11, hoursAgo: 3)], prs: prs)
+        XCTAssertEqual(s.count, 2)
+        XCTAssertEqual(s[0].kind, .stack)
+        XCTAssertEqual(s[0].groups.compactMap(\.pr), [11, 13])
+        XCTAssertEqual(s[0].groups.map(\.depth), [0, 2])
+        XCTAssertEqual(s[0].stackSize, 3)
+        XCTAssertEqual(s[1].kind, .single)
+    }
+
+    func testOneOpenViewOfAStackIsJustAPullRequest() {
+        let prs = [pr(11, head: "a"), pr(12, head: "b", base: "a")]
+        let s = ViewsList.sections(items: [view(12, hoursAgo: 1)], prs: prs)
+        XCTAssertEqual(s.count, 1); XCTAssertEqual(s[0].kind, .single)
+    }
+
+    func testRunsSitUnderTheirPullRequestAndRepositoryRunsComeLast() {
+        let prs = [pr(5, head: "x")]
+        let s = ViewsList.sections(items: [run("r1", on: nil, hoursAgo: 0.1), run("r2", on: 5, hoursAgo: 2), view(5, hoursAgo: 5), run("r3", on: 5, hoursAgo: 1)], prs: prs)
+        XCTAssertEqual(s.count, 2)
+        XCTAssertEqual(s[0].groups[0].prItem?.id, "pr5")
+        XCTAssertEqual(s[0].groups[0].runs.map(\.id), ["r3", "r2"])
+        XCTAssertEqual(s[1].kind, .repo)
+    }
+
+    func testSortByDateOrByNumber() {
+        let prs = [pr(1, head: "a"), pr(2, head: "b"), pr(3, head: "c")]
+        let items = [view(1, hoursAgo: 1), view(2, hoursAgo: 9), view(3, hoursAgo: 5)]
+        XCTAssertEqual(ViewsList.sections(items: items, prs: prs, sort: .newest).map(\.topNumber), [1, 3, 2])
+        XCTAssertEqual(ViewsList.sections(items: items, prs: prs, sort: .number).map(\.topNumber), [3, 2, 1])
+    }
+
+    func testSearchLooksInNumberTitleAuthorAndBranch() {
+        let prs = [pr(3916, head: "tin/pull-token", author: "tin"), pr(3887, head: "tin/pp9", author: "tin"), pr(3946, head: "claude/gui", author: "bot")]
+        let items = [view(3916, hoursAgo: 1), view(3887, hoursAgo: 2), view(3946, hoursAgo: 3)]
+        func nums(_ q: String) -> [Int] { ViewsList.sections(items: items, prs: prs, query: q).map(\.topNumber).sorted() }
+        XCTAssertEqual(nums("3887"), [3887])
+        XCTAssertEqual(nums("#39"), [3916, 3946])
+        XCTAssertEqual(nums("bot"), [3946])
+        XCTAssertEqual(nums("pull-token"), [3916])
+        XCTAssertEqual(nums("tin change"), [3887, 3916])
+        XCTAssertEqual(nums("nothing here"), [])
+    }
+}

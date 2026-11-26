@@ -175,6 +175,7 @@ enum Snapshot {
         case "failure": failureView(worktreeCase: false)
         case "failure-wt": failureView(worktreeCase: true)
         case "stacks", "stacks-canvas": stacksFixture(state)
+        case "viewsfx": viewsFixture(state)
         case "owners", "owners-ann", "owners-cy": AnyView(PullRequestsView())
         case "pr-runs": prRunsFixture(state)
         default: AnyView(HistoryView())
@@ -796,4 +797,14 @@ struct PatternsGallery: View {
     return ModelPickerPanel(options: ModelOptions.make(liquid: liquid.filter { $0.isText }, liquidFallback: "claude-sonnet-5-5", zen: zen),
                             selection: .constant(AgentChoice(source: .opencode, model: "claude-sonnet-5-5")),
                             state: .init(liquidTitle: "Liquid Inference", liquidHasKey: true, openCodeHasKey: true), query: query, addKey: {}, dismiss: {})
+}
+
+
+@MainActor private func viewsFixture(_ state: AppState) -> AnyView {
+    _ = stacksFixture(state)
+    for n in [3296, 3307, 3305, 3499, 2571, 2573, 3243] { _ = state.openPR(n) }
+    var r = JobRun(kind: .fixCI, prNumber: 3499, title: "Fix CI · #3499"); r.status = .running; r.startedAt = .now.addingTimeInterval(-240)
+    state.jobRuns = [r]
+    _ = state.openRun(r.id)
+    return AnyView(ViewsPopover(open: .constant(true)).environment(state).frame(width: 440).background(Theme.popover).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line)).padding(24))
 }
