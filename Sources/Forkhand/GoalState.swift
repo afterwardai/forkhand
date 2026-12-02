@@ -89,7 +89,7 @@ extension AppState {
                 changeGoal(g.id) { $0.state = .failed; $0.error = "The planner's answer couldn't be read as a plan. Plan it again." }
             }
         case .failed:
-            changeGoal(g.id) { $0.state = .failed; $0.error = run.error ?? "Planning failed." }
+            changeGoal(g.id) { $0.state = .failed; $0.error = run.error?.isEmpty == false ? run.failureText : "Planning failed." }
         default: break
         }
     }

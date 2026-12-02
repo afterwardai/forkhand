@@ -71,8 +71,8 @@ extension AppState {
                 mirror(.completed(Self.resultLine(run)), task: id)
             }
         case .failed:
-            TaskBoard.fail(id, reason: run.error ?? "The job failed.", in: &tasks)
-            mirror(.failed(run.error ?? "The job failed."), task: id)
+            TaskBoard.fail(id, reason: run.failureText, in: &tasks)
+            mirror(.failed(run.failureText), task: id)
         case .awaitingApproval:
             TaskBoard.block(id, .awaitingApproval, question: "Approve the plan before anything is written.", in: &tasks)
             mirror(.blocked("A plan is waiting for approval in forkhand.", .awaitingApproval), task: id)

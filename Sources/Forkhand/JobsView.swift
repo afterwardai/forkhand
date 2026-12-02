@@ -217,7 +217,7 @@ struct JobResultView: View {
         case .failed:
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 24)).foregroundStyle(Theme.warn).accessibilityHidden(true)
-                Text(verbatim: live.error ?? "The job failed.").font(.scaled(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
+                Text(verbatim: live.failureText).font(.scaled(size: 13)).multilineTextAlignment(.center).frame(maxWidth: 480)
                 HStack {
                     Button("Settings") { state.section = .settings }.buttonStyle(PrimerButtonStyle())
                     Button { rerun(live) } label: { Label("Run again", systemImage: "arrow.clockwise") }.buttonStyle(PrimerButtonStyle(accent: true))
@@ -600,7 +600,7 @@ struct JobConversationView: View {
         } else if upTo == nil, run.status == .failed {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.scaled(size: 12)).foregroundStyle(Theme.warning).padding(.top, 2).accessibilityHidden(true)
-                Text(verbatim: run.error ?? "The job failed.").font(.scaled(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(verbatim: run.failureText).font(.scaled(size: 13)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }.padding(.horizontal, 14).padding(.vertical, 8)
         }
     }

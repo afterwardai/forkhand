@@ -36,7 +36,7 @@ struct RunQuickAction: View {
                         .buttonStyle(PrimerButtonStyle(variant: .outline, size: .xs)).help("\(kind.title) finished. Open its result.")
                 case .failed:
                     Button { state.previewStart(kind, prs: [pr]) } label: { Label("Retry", systemImage: "arrow.clockwise") }
-                        .buttonStyle(PrimerButtonStyle(variant: .agent, size: .xs)).help(r.error ?? "The run failed. Try again.")
+                        .buttonStyle(PrimerButtonStyle(variant: .agent, size: .xs)).help(r.failureText)
                 }
             } else {
                 Button { state.previewStart(kind, prs: [pr]) } label: { Label(label, systemImage: "sparkles") }

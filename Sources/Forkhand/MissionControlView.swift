@@ -243,7 +243,7 @@ struct MissionControlView: View {
             Label("Done", systemImage: "checkmark").font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.good)
             Button("View result") { state.openRun(r.id) }.buttonStyle(PrimerButtonStyle(variant: .outline, size: .sm))
         case .failed:
-            Label("Failed", systemImage: "xmark").font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.bad).help(r.error ?? "The run failed.")
+            Label("Failed", systemImage: "xmark").font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(Theme.bad).help(r.failureText)
             Button("Try again", action: again).buttonStyle(PrimerButtonStyle(variant: .agent, size: .sm))
         }
     }
@@ -457,7 +457,7 @@ struct MissionControlView: View {
 
     /// What a finished run came to, in a line.
     private func outcome(_ r: JobRun) -> String {
-        if r.status == .failed { return r.error ?? "It failed." }
+        if r.status == .failed { return r.failureText }
         if let risk = r.prNumber.flatMap({ state.prRisks[$0] }), r.kind == .riskScan { return "\(risk.tier.title) risk." }
         if let rev = r.review { let n = rev.findings.count; return n == 0 ? "No findings." : n == 1 ? "1 finding." : "\(n) findings." }
         if r.writes, let info = state.worktreeInfo[r.id] { let n = info.commits.count; return n == 0 ? "No commits." : (n == 1 ? "1 commit" : "\(n) commits") + " on its own branch." + (info.pushed ? "" : " Not pushed yet.") }
