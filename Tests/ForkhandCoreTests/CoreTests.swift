@@ -1934,6 +1934,43 @@ final class JobStreamTests: XCTestCase {
         XCTAssertEqual(JobStream.summarize(tool: "WebFetch", input: ["url": "https://x"]), "https://x")
     }
 
+    func test_aFailedRunAlwaysSaysWhyItStopped() {
+        // A turn that hits --max-budget-usd reports subtype and errors, and leaves `result` empty. Reading only `result` left the
+        // reason blank, so the run failed saying "The scan failed: " and showed no way to tell what happened.
+        let budget = JobStream.final(fromLine: #"{"type":"result","subtype":"error_max_budget_usd","is_error":true,"errors":["Reached maximum budget ($1.50)"],"total_cost_usd":1.52}"#)
+        XCTAssertEqual(budget?.isError, true)
+        XCTAssertEqual(budget?.text, "")
+        XCTAssertEqual(budget?.errors, ["Reached maximum budget ($1.50)"])
+        XCTAssertEqual(budget?.subtype, "error_max_budget_usd")
+        XCTAssertEqual(budget?.failureReason, "Reached maximum budget ($1.50)")
+
+        // Even with nothing but the subtype, the reason is a sentence instead of an empty string.
+        let bare = JobStream.final(fromLine: #"{"type":"result","subtype":"error_max_budget_usd","is_error":true}"#)
+        XCTAssertTrue(bare?.failureReason.contains("budget") == true)
+        XCTAssertEqual(AgentFailure.reason(text: "", subtype: "error_max_turns").contains("turns"), true)
+        XCTAssertFalse(AgentFailure.reason(text: "   ").isEmpty)                       // never blank, whatever the CLI sent
+        XCTAssertEqual(AgentFailure.reason(text: "the model returned 529", errors: ["ignored"]), "the model returned 529")
+        XCTAssertEqual(AgentFailure.reason(text: "", errors: ["a", "b"]), "a (and 1 more)")
+
+        // A good answer is untouched.
+        let ok = JobStream.final(fromLine: #"{"type":"result","subtype":"success","is_error":false,"result":"All done."}"#)
+        XCTAssertEqual(ok?.failureReason, "All done.")
+        XCTAssertEqual(ok?.errors, []); XCTAssertEqual(ok?.subtype, "success")
+    }
+
+    func test_aBlankFailureReasonNeverReachesThePage() {
+        // Runs saved before the reason was kept have an error that stops at the colon.
+        var run = JobRun(kind: .visualizePR, prNumber: 4266, title: "Visualize PR · #4266")
+        run.status = .failed; run.error = "The scan failed: "
+        XCTAssertNotEqual(run.failureText, "The scan failed: ")
+        XCTAssertTrue(run.failureText.hasPrefix("The scan failed:"))
+        run.error = nil
+        XCTAssertFalse(run.failureText.isEmpty)
+        run.error = "The scan failed: API Error: 503 upstream"
+        XCTAssertEqual(run.failureText, "The scan failed: API Error: 503 upstream")   // a real reason is left alone
+        XCTAssertEqual(AgentScanError.failed("").errorDescription?.hasSuffix(": "), false)
+    }
+
     func test_olderSavedRunsStillLoad() throws {
         let old = #"[{"id":"1","kind":"visualizePR","prNumber":3,"title":"t","startedAt":"2026-11-19T10:00:00Z","status":"done","output":"x"}]"#
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
