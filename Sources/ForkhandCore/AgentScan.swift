@@ -69,12 +69,16 @@ public enum AgentScanError: Error, LocalizedError {
     case noKey, notSignedIn, notInstalled, failed(String), badOutput(String), timedOut
     public var errorDescription: String? {
         switch self {
-        case .noKey: "Add an API key and model in Settings to scan with an agent."
-        case .notSignedIn: "The scanner couldn't authenticate. Check the API key in the scan settings, or run `claude` in a terminal to sign in."
-        case .notInstalled: "The Claude CLI wasn't found. Install Claude Code to scan with an agent."
-        case .failed(let m): "The scan failed: \(m)"
-        case .badOutput(let m): "The agent's answer couldn't be read: \(m)"
-        case .timedOut: "The scan took too long and was stopped."
+        case .noKey: return "Add an API key and model in Settings to scan with an agent."
+        case .notSignedIn: return "The scanner couldn't authenticate. Check the API key in the scan settings, or run `claude` in a terminal to sign in."
+        case .notInstalled: return "The Claude CLI wasn't found. Install Claude Code to scan with an agent."
+        case .failed(let m):
+            // A reason can be blank when the CLI said nothing; never show a dangling "The scan failed:".
+            let said = m.trimmingCharacters(in: .whitespacesAndNewlines)
+            if said.isEmpty || said.hasSuffix(":") { return "The scan failed without saying why. Run it again; if it keeps happening, check the model and key in Settings." }
+            return "The scan failed: \(said)"
+        case .badOutput(let m): return "The agent's answer couldn't be read: \(m)"
+        case .timedOut: return "The scan took too long and was stopped."
         }
     }
 }
@@ -172,12 +176,16 @@ public enum AgentScanner {
         }
         let result = root["result"] as? String ?? ""
         if root["is_error"] as? Bool == true {
-            let low = result.lowercased()
+            // The reason is in `result`, in `errors`, or only in the subtype; most failures leave `result` empty.
+            let errors = ((root["errors"] as? [Any]) ?? []).compactMap { $0 as? String }
+            let reason = AgentFailure.reason(text: result, errors: errors, subtype: (root["subtype"] as? String) ?? "",
+                                             terminalReason: root["terminal_reason"] as? String)
+            let low = reason.lowercased()
             if low.contains("authenticate") || low.contains("login") || low.contains("oauth") || low.contains("api key") || low.contains("401") || low.contains("unauthorized") { throw AgentScanError.notSignedIn }
             if low.contains("no offer met") || low.contains("guardrail") {
-                throw AgentScanError.failed(String(result.prefix(240)) + " A guardrail on your key can require zero-retention providers, and a request can't loosen it. Relax the guardrail in the console, or pick another model.")
+                throw AgentScanError.failed(String(reason.prefix(240)) + " A guardrail on your key can require zero-retention providers, and a request can't loosen it. Relax the guardrail in the console, or pick another model.")
             }
-            throw AgentScanError.failed(String(result.prefix(200)))
+            throw AgentScanError.failed(String(reason.prefix(300)))
         }
         var payload: Data?
         if let so = root["structured_output"], JSONSerialization.isValidJSONObject(so) { payload = try? JSONSerialization.data(withJSONObject: so) }
@@ -212,7 +220,11 @@ public enum AgentScanner {
         let out = await Shell.capture("claude", args, cwd: repo, stdin: text, timeout: timeout, env: provider.environment)
         if out.timedOut { throw AgentScanError.timedOut }
         if out.status == 127 || (out.stdout.isEmpty && (out.stderr.contains("not found") || out.stderr.contains("No such file"))) { throw AgentScanError.notInstalled }
-        if out.stdout.isEmpty { throw AgentScanError.failed(String(out.stderr.prefix(200))) }
+        // Nothing on stdout: the reason is on stderr, or nowhere at all.
+        if out.stdout.isEmpty {
+            let said = out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw AgentScanError.failed(String((said.isEmpty ? AgentFailure.reason(text: "") : said).prefix(200)))
+        }
         var v = try parse(out.stdout)
         v.key = key; v.truncated = truncated; v.scannedAt = .now
         return v

@@ -336,12 +336,60 @@ public struct JobGrants: Codable, Sendable, Hashable {
     public var isEmpty: Bool { allow.isEmpty && !yolo }
 }
 
+/// Why an agent stopped, as a sentence a person can act on. `claude` reports a failed turn in several places and only sometimes in
+/// `result`, so reading that field alone leaves the reason blank: a run then fails saying "The scan failed:" with nothing after it.
+public enum AgentFailure {
+    /// The CLI's own short name for a failure, in the words the person needs.
+    public static func explain(subtype: String) -> String? {
+        switch subtype {
+        case "success", "": nil
+        case "error_max_budget_usd": "The run reached its budget limit and was stopped. Raise the budget per run in Settings, or give the job a smaller one, and run it again."
+        case "error_max_turns": "The run used up its turns before it finished. Run it again, or give the agent a narrower question."
+        case "error_max_structured_output_retries": "The agent kept answering in a shape the app couldn't read, so it was stopped."
+        case "error_during_execution": "The agent stopped with an execution error."
+        default: "The agent stopped (\(subtype.replacingOccurrences(of: "error_", with: "").replacingOccurrences(of: "_", with: " ")))."
+        }
+    }
+
+    /// The reason for a failure, in order of how much it says: what the agent itself reported, the error list, then the subtype.
+    /// Returns a usable sentence even when the CLI gave nothing at all.
+    public static func reason(text: String, errors: [String] = [], subtype: String = "", terminalReason: String? = nil) -> String {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !said.isEmpty { return said }
+        let listed = errors.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if let first = listed.first {
+            let more = listed.count > 1 ? " (and \(listed.count - 1) more)" : ""
+            return first + more
+        }
+        if let explained = explain(subtype: subtype) { return explained }
+        if let t = terminalReason, !t.isEmpty {
+            return "The agent stopped early (\(t.replacingOccurrences(of: "_", with: " ")))."
+        }
+        return "The agent stopped without saying why. Run it again; if it keeps happening, copy the diagnostics from Settings and check the model and key."
+    }
+}
+
 /// Reads `claude -p --output-format stream-json --verbose`: one JSON object per line.
 public enum JobStream {
     public static let maxText = 1500
     public static let maxEvents = 600
 
-    public struct Final: Sendable { public let text: String; public let isError: Bool; public let cost: Double?; public let model: String?; public var denials: [PermissionDenial] = [] }
+    public struct Final: Sendable {
+        public let text: String; public let isError: Bool; public let cost: Double?; public let model: String?
+        public var denials: [PermissionDenial] = []
+        /// The `errors` on a failed result. Most failures put their reason only here, leaving `result` empty, so a run that reads
+        /// just `result` fails with nothing to show.
+        public var errors: [String] = []
+        /// `success`, `error_max_budget_usd`, `error_max_turns`, `error_during_execution`, and so on.
+        public var subtype = ""
+        /// Why the turn ended, when the CLI names a cause such as `aborted_tools`.
+        public var terminalReason: String?
+
+        /// Why it stopped. Never empty, so a failed run always has something to show beside its way out.
+        public var failureReason: String {
+            AgentFailure.reason(text: text, errors: errors, subtype: subtype, terminalReason: terminalReason)
+        }
+    }
 
     static func clip(_ s: String, _ n: Int) -> (String, Int) { s.count > n ? (String(s.prefix(n)), s.count) : (s, 0) }
 
@@ -426,6 +474,10 @@ public enum JobStream {
         guard let data = line.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], o["type"] as? String == "result" else { return nil }
         var f = Final(text: (o["result"] as? String) ?? "", isError: (o["is_error"] as? Bool) ?? false,
                       cost: o["total_cost_usd"] as? Double, model: (o["modelUsage"] as? [String: Any])?.keys.first)
+        // A failed turn usually says why in `errors` and leaves `result` empty; the subtype names the rest.
+        f.errors = ((o["errors"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        f.subtype = (o["subtype"] as? String) ?? ""
+        f.terminalReason = (o["terminal_reason"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         f.denials = ((o["permission_denials"] as? [[String: Any]]) ?? []).compactMap { d in
             guard let tool = d["tool_name"] as? String else { return nil }
             let input = (d["tool_input"] as? [String: Any]) ?? [:]
@@ -520,6 +572,14 @@ public struct JobRun: Identifiable, Codable, Sendable, Hashable {
     /// A page, not text. A review saved before reviews became pages is still markdown.
     public var isHTML: Bool { kind.output == .html && (output?.lowercased().contains("<html") ?? true) }
     public var label: String { custom?.name ?? kind.title }
+    /// Why a failed run stopped, for anywhere a run is shown. Runs saved before a failure always carried its reason have an error that
+    /// ends at the colon ("The scan failed: "), so those still read as a sentence rather than a dangling label.
+    public var failureText: String {
+        let said = (error ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if said.isEmpty { return "The run failed without saying why. Try it again." }
+        if said.hasSuffix(":") { return said + " the agent stopped without saying why. Try it again, and check the model and key in Settings." }
+        return said
+    }
     public var icon: String { custom?.icon ?? kind.icon }
     public var writes: Bool { custom?.canEdit ?? kind.writes }
     public var isPRScope: Bool { custom.map { $0.scope == JobTemplate.Scope.pullRequest.rawValue } ?? (kind.scope == .pullRequest) }
@@ -609,12 +669,16 @@ public enum JobRunner {
         if out.timedOut { throw AgentScanError.timedOut }
         if out.status == 127 || (out.stdout.isEmpty && (out.stderr.contains("not found") || out.stderr.contains("No such file"))) { throw AgentScanError.notInstalled }
         guard let final = box.get() else {
-            throw AgentScanError.failed(String((out.stderr.isEmpty ? "The agent stopped without an answer." : out.stderr).trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)))
+            // No result line at all: the reason is whatever it printed, or nothing.
+            let said = out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw AgentScanError.failed(said.isEmpty ? AgentFailure.reason(text: "") : String(said.prefix(200)))
         }
         if final.isError {
-            let low = final.text.lowercased()
+            // The reason is in the text, or only in `errors`/the subtype: check all of them before deciding what it was.
+            let reason = final.failureReason
+            let low = reason.lowercased() + " " + final.text.lowercased()
             if low.contains("authenticate") || low.contains("401") || low.contains("unauthorized") || low.contains("api key") { throw AgentScanError.notSignedIn }
-            throw AgentScanError.failed(String(final.text.prefix(240)))
+            throw AgentScanError.failed(String(reason.prefix(400)))
         }
         guard !final.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentScanError.badOutput("empty answer") }
         return Result(text: final.text, model: final.model, cost: final.cost, denials: final.denials.isEmpty ? box.refused() : final.denials)
