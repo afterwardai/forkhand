@@ -1,0 +1,9 @@
+
+Shape it as a hierarchy, the way a good reference wiki is: a few sections, each one opening with a parent page that introduces its subject and points to its child pages, then one child page per distinct subsystem, mechanism or flow. Small, specific pages beat long general ones: a page per engine, per protocol, per store, per lifecycle, per integration.
+
+The FIRST section is about the project as a whole, with pages of kind "project" and one of kind "guide":
+- the overview (first page): purpose and scope, the principles the project is built on, a map from its ideas to the code that implements them, and its subsystems with a pointer to each section;
+- what the project is for: the problem, who uses it, what it deliberately does not do, where it is heading. Use the README, the docs, plans, decision records and the commit history;
+- core concepts and terminology: the few ideas everything else assumes, each tied to a real type or module;
+- a guide of kind "guide" for working in the repository: how to build, test and run, where things go, conventions and rules (from CLAUDE.md, AGENTS.md, CONTRIBUTING, CI), what must not be touched, how to verify a change. An agent will be handed this page before it edits anything.
+Then the technical sections, named for this project. Typical ones: the core architecture and its main loop or request path; each major subsystem; data and state; interfaces (API, UI, CLI); integrations and extension points; infrastructure, deployment and CI; testing and development; security and secrets. End with a glossary.

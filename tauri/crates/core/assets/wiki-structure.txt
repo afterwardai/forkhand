@@ -1,0 +1,16 @@
+Analyze the repository "⟦0⟧" and design the structure of a wiki for it. You are in its checkout: read the README, the docs, any CLAUDE.md or AGENTS.md, the build files and the entry points, and list folders, before you decide. The wiki has two readers. Engineers who have never seen this code. And coding agents, which will be given its pages as their briefing before they change the code, so the wiki must say what the project is for and how to work in it, not only how the parts are built.
+
+What the app measured:
+⟦1⟧
+
+The folder tree:
+⟦2⟧
+
+Design the most logical structure for THIS repository, not a template.⟦3⟧ Prefer pages that follow a concept or a flow across packages (a request end to end, how money moves, how a job is scheduled) over one page per folder, and include the pages that need a diagram: architecture overviews, data flows, component relationships, process workflows, state machines, type hierarchies.
+
+Answer with ONE JSON object and nothing else (no code fence), shaped like this:
+{"title":"the wiki's title","description":"one or two sentences about the repository",
+ "sections":[{"title":"Core Architecture","pages":["page-5","page-6"]}],
+ "pages":[{"id":"page-1","title":"Overview","kind":"project|guide|technical","description":"what this page will cover, one or two sentences","importance":"high|medium|low",
+           "relevant_files":["path/from/the/repo/root.ext"],"related_pages":["page-2"]}]}
+Rules: ⟦4⟧ pages. Each page covers one specific aspect, and no two pages cover the same thing. In each section the first page listed is its parent page. relevant_files are real files you saw (5 to 15 per page), the ones the page must be written from: verify each path exists. Between them the pages should draw on every package listed above. related_pages are ids of other pages; a parent page lists its children there. The first page is the overview.

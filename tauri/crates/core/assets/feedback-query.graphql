@@ -1,0 +1,7 @@
+query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
+  reviewDecision
+  reviewRequests(first:20){nodes{requestedReviewer{__typename ... on User{login} ... on Team{name}}}}
+  latestOpinionatedReviews(first:30){nodes{author{login} state body submittedAt url}}
+  reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine comments(first:20){nodes{author{login} body createdAt url diffHunk}}}}
+  comments(first:50){nodes{author{login} body createdAt url}}
+}}}

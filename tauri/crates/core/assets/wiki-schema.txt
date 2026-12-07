@@ -1,0 +1,8 @@
+{"pages":[{"group":"Packages","title":"...","summary":"one or two sentences: what it is for",
+  "facts":[{"label":"Lines","value":"4,200"}],
+  "diagram":{"nodes":[{"id":"short-slug","label":"2-4 words","kind":"existing","note":"what it does, one sentence"}],"edges":[{"from":"a","to":"b","label":"calls"}]},
+  "sections":[{"title":"What it does","body":"markdown, under 140 words"}],
+  "files":[{"path":"path/from/the/repo/root.rs","role":"what is in it"}],
+  "commands":[{"label":"Run its tests","command":"cargo test -p name","note":""}],
+  "terms":[{"term":"word the code uses","meaning":"one line"}],
+  "related":["title of another page"]}]}

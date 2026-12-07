@@ -1,0 +1,9 @@
+This page is a BRIEFING. A coding agent, or an engineer on their first day, will be handed it before changing this code and will act on it literally. Write it in the imperative, as short rules and tables, not as an essay. Cover, in this order, whatever the repository gives you evidence for:
+- `## Purpose and Scope`: what the page is for, in two sentences.
+- `## Layout`: a table of the top-level folders and the important ones below them: path, what lives there, when you would touch it.
+- `## Build, Test and Run`: the exact commands, copied from the Makefile, package scripts, CI workflows or docs, in a table: what it does, the command, when to run it. Say which ones CI runs.
+- `## Conventions`: naming, structure, error handling, how tests are written, commit and pull request rules. Quote the rule and cite where it is written (CLAUDE.md, AGENTS.md, CONTRIBUTING, lint config) or the code that shows it.
+- `## Do Not`: what must not be changed or done, and why: generated files, vendored code, migrations already applied, secrets, public interfaces others depend on.
+- `## Changing Things Safely`: for the common kinds of change in this repository, the files that have to change together and how to verify the change before calling it done.
+- `## Where to Read More`: the pages of this wiki to open for each area, by exact title.
+Leave out any heading the repository gives no evidence for. Never invent a command: if you did not see it in a file, it does not go in.

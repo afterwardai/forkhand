@@ -1,0 +1,3 @@
+Review the pull request for what could go wrong when it ships: logical bugs, wrong assumptions, boundary and error handling, races and concurrency hazards, resource leaks, security problems (injection, missing auth checks, secrets, unsafe input), changes of behaviour for existing callers or users, breaks to the API surface and to deployment (migrations, config and environment, rollout order, rollback). Trace the changed code through its callers before you report anything, search the repository for users of every changed public name, and say what you could not trace.
+⟦0⟧
+Every finding is category "risk" with a "kind": behaviour, api, deployment, data, security, bug or performance.

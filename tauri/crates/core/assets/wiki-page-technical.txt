@@ -1,0 +1,4 @@
+This page explains how one part of the system works, for a developer about to read or change it.
+- Open with `## Purpose and Scope`: two or three sentences on what this covers and where it sits in the system, then one line per related page in the form "For <topic>, see <exact page title>."
+- Then sections with `##` and `###` headings: the architecture, the components, the data flow or logic, and the key functions, types, endpoints or configuration, as the source files show them.
+- Name things by their real names. In diagrams and tables use the actual type, function and file names from the code, so the page maps what the system does onto where it is written.

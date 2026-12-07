@@ -1,0 +1,5 @@
+query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:100,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number reviewDecision
+  reviewRequests(first:8){nodes{requestedReviewer{... on User{login} ... on Team{name}}}}
+  latestOpinionatedReviews(first:8){nodes{author{login} state}}
+  reviewThreads(first:40){nodes{isResolved}}
+  comments{totalCount}}}}}

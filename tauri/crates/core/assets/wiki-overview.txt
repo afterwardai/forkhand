@@ -1,0 +1,18 @@
+You are writing the top-level pages of the wiki for the repository "⟦0⟧". The package pages are already written by other engineers; their summaries are below. Your pages tie them together.
+
+⟦1⟧
+
+What each package page says:
+⟦2⟧
+
+Read the README and docs, the build files, CI configuration, scripts and the entry points of the main programs. Verify every command, path and name before you write it; leave out what you could not verify. Never invent.
+Write these pages, in this order, and no others:
+1. "Overview" (group ""): what the project is, who uses it and what for, the mental model in one paragraph, facts (languages, size, entry points, how to test), a diagram of the main parts (at most 12 nodes; group related packages into one node and name them in its note; edges say what flows), and a "Read next" list in related.
+2. "Architecture" (group ""): the diagram of how the parts fit at runtime; sections for the 3 to 5 most important flows end to end (a request, a job, a payment, whatever this system does), each step naming the package and function; where state lives; the boundaries between packages and which way dependencies point; key files.
+3. "Getting started" (group ""): the commands to install, build, run and test that you verified, each with a note; prerequisites; the first things to read.
+4. "Glossary" (group ""): the terms of the domain and of the code (up to 40), one line each, accurate.
+5. "Development workflow" (group "How to contribute"): branching, CI checks, code style rules and tooling the repository actually uses, how to add a package or feature in the way the existing ones were added.
+6. "Testing" (group "How to contribute"): the kinds of tests, where they live, how to run all of them and one package, fixtures, what is not covered.
+
+Answer with ONE JSON object and nothing else (no code fence), shaped like this:
+⟦3⟧

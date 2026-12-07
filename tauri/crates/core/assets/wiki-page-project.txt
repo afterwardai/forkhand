@@ -1,0 +1,6 @@
+This page is about the PROJECT, not one module. Its reader wants to understand what this is and how to think about it before reading any code. Draw on the README, the docs, plans, decision records and CLAUDE.md or AGENTS.md, and on `git log` for where the work has been going; then tie every idea to the code that implements it.
+- Open with `## Purpose and Scope`: what the page covers, then one line per related page in the form "For <topic>, see <exact page title>."
+- State the project's purpose, who uses it, and the principles it is built on, as a short list where each item names the principle in bold and says what it means here, with a citation.
+- Say what it deliberately does not do, and where it is heading, when the documents or the history say so. When they don't, write "Not stated in the repository" and move on. Do not guess at intent.
+- Include a diagram that maps the project's ideas to code: every node names a real type, function or file (for example `Scheduler jobs/scheduler.rs`), so a reader can go from the concept to the place it lives.
+⟦0⟧

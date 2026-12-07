@@ -1,0 +1,15 @@
+You are writing one page of the wiki for the repository "⟦0⟧", for engineers who have never seen this code and for coding agents that will read it as context. The page is "⟦1⟧".
+
+⟦2⟧
+Other packages in the repository: ⟦3⟧.
+
+Work like an engineer who must be able to answer questions about this package tomorrow:
+1. Read the entry points first, then the files in every area listed. Read the code itself, not only names. Read its tests to learn what it promises.
+2. Find who uses it: search the other packages for its main types and functions, and name the callers you found with a file for each.
+3. Verify every path, type, function and command you write by reading or searching for it. Leave out anything you did not verify. Never invent.
+Then write the page. Sections, in this order, each only if you have something true to say: "What it does" (its job and the problem it solves), "Public interface" (the types and functions others call, with where they live), "How it works" (the main flow step by step, naming the functions in order), "State and data" (what it stores, owns or caches, and its invariants), "Who uses it" (callers and what they rely on), "Gotchas" (surprising behaviour, hidden coupling, things a newcomer would get wrong; each backed by a file), "Tests" (where they are, what they cover, how to run them). Each body under 140 words; use lists and short sentences.
+The page also needs: a diagram of its inside (4 to 10 nodes: the main types or stages, with the flow between them) and, where it has neighbours, its callers and dependencies as nodes of kind "existing"; 8 to 20 key files with a role each, covering every area above; the commands to build and test it that you verified; the terms the code uses for its concepts; and "related" naming other pages.
+
+Answer with ONE JSON object and nothing else (no code fence), with exactly one page, shaped like this:
+⟦4⟧
+Use group "Packages" and the title "⟦5⟧".

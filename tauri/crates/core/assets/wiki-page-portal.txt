@@ -1,0 +1,3 @@
+
+This page is the PARENT of a section. Keep its own explanation to the subject as a whole: how the children fit together, what is shared between them, the flow that crosses them. Then add `## In This Section` with a short paragraph for each child page, by exact title, saying what it covers. The children are:
+⟦0⟧
