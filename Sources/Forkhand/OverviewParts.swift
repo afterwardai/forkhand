@@ -285,13 +285,13 @@ struct ClearedCard: View {
         let peak = w.perDay.enumerated().max { $0.element < $1.element }
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: n == 0 ? "No conflicts cleared this week" : "Agents cleared \(n) conflict\(n == 1 ? "" : "s") this week\(tail)")
-                .font(.scaled(size: 30)).tracking(-0.9).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
+                .font(n == 0 ? .scaled(size: 15, weight: .medium) : .scaled(size: 30)).tracking(n == 0 ? 0 : -0.9).lineSpacing(1).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 440, alignment: .leading).padding(.horizontal, 18).padding(.top, 18)
             Spacer(minLength: 16)
             if n == 0 {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("When an agent resolves a conflict, it is counted here.").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint).padding(.horizontal, 18)
-                    DotField().frame(height: 150)
+                    DotField().frame(height: n == 0 ? 96 : 150)
                 }.padding(.bottom, 0)
             } else {
             Chart {
@@ -327,3 +327,117 @@ struct ClearedCard: View {
 }
 
 extension String { var nonEmpty: String? { isEmpty ? nil : self } }
+
+// MARK: Recent agent runs
+
+/// The last runs, newest first, one line each: who ran it, on what, how it went and what it cost. Click one to open it.
+struct RecentRunsPanel: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let runs = Array(state.jobRuns.sorted { $0.startedAt > $1.startedAt }.prefix(7))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Recent agent runs").font(.scaled(size: 14))
+                Spacer(minLength: 0)
+                Button("See all runs") { state.section = .jobs }.buttonStyle(.plain).font(.scaled(size: 12.5)).foregroundStyle(Theme.dim)
+            }
+            if runs.isEmpty {
+                Text("Runs show up here as agents work.").font(Theme.Font.body).foregroundStyle(Theme.faint).padding(.vertical, 10)
+            }
+            VStack(spacing: 0) { ForEach(runs) { row($0) } }
+            Spacer(minLength: 0)
+        }
+        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
+    }
+
+    private func row(_ r: JobRun) -> some View {
+        let owner = state.owner(of: r)
+        let pr = r.prNumber.flatMap { state.pullRequest($0) }
+        return Button { state.openRun(r.id) } label: {
+            HStack(spacing: 10) {
+                AgentAvatar(id: owner?.id, icon: r.icon, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: r.label + (r.prNumber.map { " · " + Theme.prNumber($0) } ?? "")).font(.scaled(size: 13, weight: .medium)).lineLimit(1)
+                    Text(verbatim: pr?.title ?? r.task ?? owner?.name ?? state.repoDisplayName).font(.scaled(size: 12)).foregroundStyle(Theme.faint).lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                status(r)
+                if let c = r.costUSD, c > 0 { Text(verbatim: MissionControlView.money(c)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 40, alignment: .trailing) }
+                Text(verbatim: Ago.short(r.finishedAt ?? r.startedAt)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint).frame(width: 30, alignment: .trailing)
+            }
+            .padding(.vertical, 7).contentShape(Rectangle())
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+        }.buttonStyle(.plain).help("Open this run")
+    }
+
+    @ViewBuilder private func status(_ r: JobRun) -> some View {
+        switch r.status {
+        case .running: TagChip(text: "Running", tone: .warn)
+        case .queued: TagChip(text: "Waiting")
+        case .failed: TagChip(text: "Failed", tone: .bad)
+        case .awaitingApproval: TagChip(text: "Needs a yes", tone: .warn)
+        case .done: TagChip(text: "Done", tone: .good)
+        }
+    }
+}
+
+// MARK: Recent actions
+
+/// What the team did lately, as a short feed: runs that finished or failed, what they posted, questions asked and your answers.
+struct RecentActionsPanel: View {
+    @Environment(AppState.self) private var state
+
+    var body: some View {
+        let events = ActivityFeed.build(runs: state.jobRuns, tasks: state.tasks, limit: 7)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Recent actions").font(.scaled(size: 14))
+                Text("last 7 days").font(.scaled(size: 12.5)).foregroundStyle(Theme.faint)
+                Spacer(minLength: 0)
+            }
+            if events.isEmpty {
+                Text("What agents do, and what you decide, is listed here.").font(Theme.Font.body).foregroundStyle(Theme.faint).padding(.vertical, 10)
+            }
+            VStack(spacing: 0) { ForEach(events) { row($0) } }
+            Spacer(minLength: 0)
+        }
+        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).strokeBorder(Theme.line))
+    }
+
+    private func icon(_ k: ActivityFeed.Event.Kind) -> (String, Color) {
+        switch k {
+        case .finished: ("checkmark", Theme.success)
+        case .failed: ("xmark", Theme.bad)
+        case .posted: ("arrow.up.right", Theme.agent)
+        case .asked: ("questionmark", Theme.warning)
+        case .answered: ("person.fill", Theme.accent)
+        }
+    }
+
+    private func row(_ e: ActivityFeed.Event) -> some View {
+        let (sym, tint) = icon(e.kind)
+        return Button {
+            if let id = e.runID { state.openRun(id) }
+            else if let t = e.taskID { state.decideFocus = "task:" + t; state.section = .decide }
+            else if let n = e.pr { state.openPR(n) }
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: sym).font(.scaled(size: 10, weight: .bold)).foregroundStyle(tint).frame(width: 26, height: 26)
+                    .background(tint.opacity(0.14), in: Circle()).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: e.title).font(.scaled(size: 13, weight: .medium)).lineLimit(2).multilineTextAlignment(.leading)
+                    if !e.detail.isEmpty { Text(verbatim: e.detail).font(.scaled(size: 12)).foregroundStyle(Theme.faint).lineLimit(1) }
+                }
+                Spacer(minLength: 6)
+                Text(verbatim: Ago.short(e.at)).font(.scaled(size: 11.5).monospacedDigit()).foregroundStyle(Theme.faint)
+            }
+            .padding(.vertical, 7).contentShape(Rectangle())
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
+        }.buttonStyle(.plain)
+    }
+}

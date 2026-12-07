@@ -258,9 +258,9 @@ struct TeamView: View {
             HStack(alignment: .top, spacing: 10) {
             Chip(text: item.state == .blocked ? "Needs you" : "Working", tone: item.state == .blocked ? .warn : .agent, dot: true).fixedSize()
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: item.title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.foreground).lineLimit(1)
-                Text(verbatim: item.context).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(1)
-                if item.state == .blocked { Text(verbatim: "Asks you: " + (item.question ?? "a decision")).font(Theme.Font.caption).foregroundStyle(Theme.warning).lineLimit(1) }
+                Text(verbatim: item.title).font(Theme.Font.bodyStrong).foregroundStyle(Theme.foreground).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: item.context).font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                if item.state == .blocked { Text(verbatim: "Asks you: " + (item.question ?? "a decision")).font(Theme.Font.caption).foregroundStyle(Theme.warning).lineLimit(3).fixedSize(horizontal: false, vertical: true) }
                 else if let live = state.liveLine(item.runID) { Text(verbatim: live).font(Theme.Font.mono).foregroundStyle(Theme.agent).lineLimit(1) }
             }
             }

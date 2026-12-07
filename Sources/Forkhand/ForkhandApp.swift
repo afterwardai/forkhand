@@ -21,7 +21,9 @@ struct ForkhandApp: App {
                 .environment(state)
                 .frame(minWidth: 820, minHeight: 540)
                 .preferredColorScheme(state.theme.isDark ? .dark : .light)
+                .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))) { _ in state.syncSystemAppearance() }
                 .task {
+                    state.syncSystemAppearance()
                     let args = CommandLine.arguments
                     if let arg = args.dropFirst().first, !arg.hasPrefix("-") {
                         await state.open(URL(fileURLWithPath: arg))

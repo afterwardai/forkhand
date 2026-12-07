@@ -24,15 +24,28 @@ struct WindowConfigurator: NSViewRepresentable {
         return v
     }
 
-    /// Room at the left of the top bar for the wordmark, which sits first; the window buttons follow it.
-    static let lightsInset: CGFloat = 116
+    /// The window buttons sit at the left edge, where macOS puts them, and the wordmark follows. This is how much room they take.
+    static let lightsInset: CGFloat = 16
+    static let lightsWidth: CGFloat = 62
+    static let barHeight: CGFloat = 52
+    /// Puts the three window buttons at the left of the top bar and centres them in it: the bar is taller than a title bar, so they would sit near the top.
     static func placeTrafficLights(_ w: NSWindow) {
         let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
         let buttons = kinds.compactMap { w.standardWindowButton($0) }
-        guard buttons.count == 3 else { return }
+        guard buttons.count == 3, let bar = buttons[0].superview else { return }
         let step = buttons[1].frame.minX - buttons[0].frame.minX
         guard step > 0, step < 40 else { return }
-        for (i, b) in buttons.enumerated() { b.setFrameOrigin(NSPoint(x: lightsInset + CGFloat(i) * step, y: b.frame.minY)) }
+        // Give the title bar the height of our bar, so the buttons can be centred in it.
+        if let container = bar.superview, container !== w.contentView {
+            let h = barHeight
+            container.setFrameSize(NSSize(width: container.frame.width, height: h))
+            container.setFrameOrigin(NSPoint(x: container.frame.minX, y: w.frame.height - h))
+            bar.setFrameSize(NSSize(width: bar.frame.width, height: h))
+            bar.setFrameOrigin(NSPoint(x: bar.frame.minX, y: 0))
+        }
+        for (i, b) in buttons.enumerated() {
+            b.setFrameOrigin(NSPoint(x: lightsInset + CGFloat(i) * step, y: ((bar.frame.height - b.frame.height) / 2).rounded()))
+        }
     }
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
@@ -108,8 +121,8 @@ struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Wordmark().padding(.leading, 16)       // leftmost; the window buttons sit just after it
-            Color.clear.frame(width: WindowConfigurator.lightsInset + 70 - 16 - 92)
+            Color.clear.frame(width: WindowConfigurator.lightsInset + WindowConfigurator.lightsWidth - 4)       // room for the window buttons, at the left edge
+            Wordmark().fixedSize().padding(.trailing, 14)
             Button { withAnimation(.snappy(duration: 0.2)) { sidebarVisible.toggle() } } label: {
                 Image(systemName: "sidebar.left").font(.scaled(size: 14, weight: .medium)).accessibilityLabel("Show or hide the sidebar")
                     .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
@@ -118,22 +131,36 @@ struct TopBar: View {
 
             CrumbButton()
 
-            SearchField().padding(.horizontal, 10)
-            if state.agentYolo { YoloChip() }
-            if state.loading || state.prLoading { ProgressView().controlSize(.small).padding(.horizontal, 10) }
-            FetchButton()
-            if state.repo != nil { SpendMeter() }
-            RunJobButton()
-            NotificationsButton()
-            ViewsButton()
-            PullPreviewButton()
-            PushPreviewButton()
-            UserMark().padding(.horizontal, 10)
+            // The right side gives way in steps as the window narrows, so nothing is cut off: first the wording goes, then the search is an icon.
+            Spacer(minLength: 8)
+            ViewThatFits(in: .horizontal) {
+                trailing(level: 0)
+                trailing(level: 1)
+                trailing(level: 2)
+            }
+            .layoutPriority(1)
         }
         .frame(height: 52)
         .padding(.horizontal, 4)
         .background(Theme.canvas)          // the toolbar sits on the canvas, not on a panel
         .background(WindowDragArea())
+    }
+
+    /// 0 is everything with its words; 1 drops the words from Fetch, Spend and Views; 2 also makes search and Run a job icons.
+    @ViewBuilder private func trailing(level: Int) -> some View {
+        HStack(spacing: 0) {
+            SearchField(compact: level >= 2).padding(.horizontal, 10)
+            if state.agentYolo { YoloChip() }
+            if state.loading || state.prLoading { ProgressView().controlSize(.small).padding(.horizontal, 10) }
+            FetchButton(iconOnly: level >= 1)
+            if state.repo != nil { SpendMeter(compact: level >= 1) }
+            RunJobButton(compact: level >= 2)
+            NotificationsButton()
+            ViewsButton(compact: level >= 1)
+            PullPreviewButton()
+            PushPreviewButton()
+            UserMark().padding(.horizontal, 10)
+        }
     }
 }
 
@@ -142,7 +169,13 @@ struct TopBar: View {
 /// The search field in the top bar. It opens the same palette as ⌘K: pages, pull requests and jobs.
 struct SearchField: View {
     @Environment(AppState.self) private var state
+    var compact = false
     var body: some View {
+        if compact {
+            Button { state.showCommand = true } label: {
+                Image(systemName: "magnifyingglass").font(.scaled(size: 13, weight: .medium)).accessibilityLabel("Search").padding(.horizontal, 10).frame(maxHeight: .infinity).contentShape(Rectangle())
+            }.buttonStyle(ChromeButtonStyle()).help("Search runs, goals and pull requests (⌘K)")
+        } else {
         Button { state.showCommand = true } label: {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").font(.scaled(size: 12)).foregroundStyle(Theme.faint).accessibilityHidden(true)
@@ -155,22 +188,24 @@ struct SearchField: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.line))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).frame(minWidth: 140, maxWidth: 440).help("Go to a page, a pull request or a job (⌘K)")
+        .buttonStyle(.plain).frame(minWidth: 140, idealWidth: 220, maxWidth: 440).help("Go to a page, a pull request or a job (⌘K)")
+        }
     }
 }
 
 /// Start a job: the one orange outlined button, because starting a job starts an agent.
 struct RunJobButton: View {
     @Environment(AppState.self) private var state
+    var compact = false
     var body: some View {
         Button { state.agentsTab = "jobs"; state.section = .agents } label: {
-            HStack(spacing: 6) { Image(systemName: "plus").font(.scaled(size: 11, weight: .semibold)); Text("Run a job") }
+            HStack(spacing: 6) { Image(systemName: "plus").font(.scaled(size: 11, weight: .semibold)); if !compact { Text("Run a job") } }
                 .font(.scaled(size: 13, weight: .medium)).foregroundStyle(Theme.agent)
-                .padding(.horizontal, 12).frame(height: 30)
+                .padding(.horizontal, compact ? 9 : 12).frame(height: 30)
                 .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(Theme.agent))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).padding(.horizontal, 6).disabled(state.repo == nil).help("Start an agent on a job")
+        .buttonStyle(.plain).padding(.horizontal, 6).disabled(state.repo == nil).help("Run a job: start an agent on a job").accessibilityLabel("Run a job")
     }
 }
 

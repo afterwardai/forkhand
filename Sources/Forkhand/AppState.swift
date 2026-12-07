@@ -211,6 +211,15 @@ final class AppState {
     var theme: AppTheme = Theme.current {
         didSet { Theme.current = theme; UserDefaults.standard.set(theme.rawValue, forKey: "appTheme") }
     }
+    /// Follow the Mac's light or dark setting. The theme keeps its family: a dark theme becomes forkhand Light in light mode, and a light theme becomes forkhand Dark in dark mode.
+    var followSystem: Bool = UserDefaults.standard.bool(forKey: "followSystem") {
+        didSet { UserDefaults.standard.set(followSystem, forKey: "followSystem"); syncSystemAppearance() }
+    }
+    func syncSystemAppearance() {
+        guard followSystem else { return }
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if dark != theme.isDark { theme = dark ? .forkhandDark : .forkhandLight }
+    }
     /// ⌘+ and ⌘−: one step bigger or smaller. 0 goes back to the default size.
     func zoom(_ step: Int) {
         let next = step == 0 ? Theme.defaultTextScale : textScale + Double(step) * 0.06

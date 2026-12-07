@@ -42,6 +42,9 @@ struct SettingsView: View {
         @Bindable var s = state
         return Box(title: "Appearance") {
             VStack(alignment: .leading, spacing: 10) {
+                Toggle("Match the Mac's light or dark setting", isOn: $s.followSystem).toggleStyle(.switch).font(Theme.Font.bodyStrong)
+                Text("Switches between forkhand Light and forkhand Dark when macOS does. Pick a different theme below and it stays until the Mac changes.")
+                    .font(Theme.Font.caption).foregroundStyle(Theme.mutedForeground).fixedSize(horizontal: false, vertical: true)
                 Text("Theme").font(Theme.Font.bodyStrong)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], alignment: .leading, spacing: 10) {
                     ForEach(AppTheme.allCases) { t in ThemeSwatch(theme: t, selected: t == s.theme) { s.theme = t } }

@@ -176,6 +176,7 @@ enum Snapshot {
         case "failure-wt": failureView(worktreeCase: true)
         case "stacks", "stacks-canvas": stacksFixture(state)
         case "viewsfx": viewsFixture(state)
+        case "topbarfx": AnyView(TopBar(sidebarVisible: .constant(true)).environment(state).frame(maxHeight: .infinity, alignment: .top))
         case "owners", "owners-ann", "owners-cy": AnyView(PullRequestsView())
         case "pr-runs": prRunsFixture(state)
         default: AnyView(HistoryView())

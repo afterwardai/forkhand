@@ -6,7 +6,7 @@ import ForkhandCore
 struct MissionControlView: View {
     @Environment(AppState.self) private var state
     @State private var width: CGFloat = 0
-    @State private var conflictsOpen = false
+    @State private var conflictsOpen = true
 
     var body: some View {
         let running = RunLedger.running(state.jobRuns)
@@ -23,6 +23,7 @@ struct MissionControlView: View {
                 tiles(total: total, needs: needs, asks: questions.count + plans.count)
                 pair(side: side) { RunsByAgentChart() } and: { waitingPanel(questions, plans, needs) }
                 pair(side: nil) { slotsPanel(running, slots: slots) } and: { ClearedCard() }
+                pair(side: nil) { RecentRunsPanel() } and: { RecentActionsPanel() }
             }
             .padding(24).frame(maxWidth: 1180, alignment: .leading).frame(maxWidth: .infinity, alignment: .top)
             .measuredWidth($width)
@@ -194,7 +195,13 @@ struct MissionControlView: View {
             }
             .padding(.vertical, 8)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.lineMuted).frame(height: 1) }
-            if conflictsOpen { ForEach(all.prefix(8)) { itemRow($0, indent: true) } }
+            if conflictsOpen {
+                ForEach(all.prefix(6)) { itemRow($0, indent: true) }
+                if all.count > 6 {
+                    Button("\(all.count - 6) more in Review") { state.section = .inbox }.buttonStyle(.plain).font(Theme.Font.caption).foregroundStyle(Theme.accent)
+                        .padding(.leading, 36).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
         }
     }
 

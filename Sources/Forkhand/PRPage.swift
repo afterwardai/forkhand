@@ -281,7 +281,7 @@ struct PRPage: View {
             sideSection("Actions") { PRDetailPane(item: item, pr: pr, onDismiss: item == nil ? nil : { if let item { state.dismiss(item) }; state.closeDrawer(viewID) }, drawerID: viewID, only: .actions) }
             sideSection("Intent") {
                 IntentCard(sessions: SessionLinker.sessions(in: state.sessions, forPR: pr.number, branch: pr.head),
-                           loading: state.sessionsLoading || !state.sessionsLoaded, prFiles: state.prDetails[pr.number]?.files.map(\.path))
+                           loading: state.sessionsLoading || !state.sessionsLoaded, prFiles: state.prDetails[pr.number]?.files.map(\.path), heading: "Agent session")
             }
         }
     }
@@ -325,11 +325,12 @@ struct PRPage: View {
 struct ViewsButton: View {
     @Environment(AppState.self) private var state
     @State private var open = false
+    var compact = false
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 7) {
                 Image(systemName: "square.on.square").font(.scaled(size: 13, weight: .medium)).accessibilityHidden(true)
-                Text("Views").font(.scaled(size: 13, weight: .medium))
+                if !compact { Text("Views").font(.scaled(size: 13, weight: .medium)) }
                 if !state.drawers.isEmpty { Counter(n: state.drawers.count) }
                 Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .semibold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
             }

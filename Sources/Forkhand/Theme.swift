@@ -486,6 +486,7 @@ struct SegmentedTabs<T: Hashable>: View {
                 let on = item.value == selection
                 Button { selection = item.value } label: {
                     Text(item.title).font(.scaled(size: 12.5, weight: .medium)).foregroundStyle(on ? Theme.foreground : Theme.mutedForeground)
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 12).frame(height: 24)
                         .background(on ? Theme.accentFill : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.md - 2))
                         .contentShape(Rectangle())

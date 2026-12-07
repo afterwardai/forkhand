@@ -287,3 +287,41 @@ final class ViewsListTests: XCTestCase {
         XCTAssertEqual(nums("nothing here"), [])
     }
 }
+
+final class ActivityFeedTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func run(_ id: String, _ status: JobRun.Status, hoursAgo: Double, pr: Int? = 5, posts: [JobRun.Post] = []) -> JobRun {
+        var r = JobRun(kind: .reviewPR, prNumber: pr, title: "Review PR"); r.id = id; r.status = status
+        r.startedAt = now.addingTimeInterval(-hoursAgo * 3600 - 60); r.finishedAt = now.addingTimeInterval(-hoursAgo * 3600); r.posts = posts
+        if status == .failed { r.error = "The checks still fail.\nmore" }
+        return r
+    }
+
+    func testFinishedAndFailedRunsAreEventsNewestFirst() {
+        let ev = ActivityFeed.build(runs: [run("a", .done, hoursAgo: 5), run("b", .failed, hoursAgo: 1), run("c", .running, hoursAgo: 0.5)], tasks: [], now: now)
+        XCTAssertEqual(ev.map(\.id), ["run:b", "run:a"])
+        XCTAssertEqual(ev[0].kind, .failed); XCTAssertEqual(ev[0].detail, "The checks still fail.")
+        XCTAssertTrue(ev[1].title.hasSuffix("finished"))
+    }
+
+    func testWhatARunPostedIsItsOwnEvent() {
+        let ev = ActivityFeed.build(runs: [run("a", .done, hoursAgo: 2, posts: [.init(kind: "preview", url: nil, at: now.addingTimeInterval(-3600))])], tasks: [], now: now)
+        XCTAssertTrue(ev.contains { $0.kind == .posted && $0.title == "Posted a preview on #5" })
+    }
+
+    func testOldRunsAreLeftOutAndTheListIsCut() {
+        let runs = (0..<20).map { run("r\($0)", .done, hoursAgo: Double($0)) } + [run("old", .done, hoursAgo: 24 * 9)]
+        let ev = ActivityFeed.build(runs: runs, tasks: [], now: now, limit: 6)
+        XCTAssertEqual(ev.count, 6)
+        XCTAssertFalse(ev.contains { $0.id == "run:old" })
+    }
+
+    func testQuestionsAndAnswersOnATaskAreEvents() {
+        var t = FactoryTask(title: "Implement limiter", job: "implement", prNumber: nil, brief: .init(what: ""))
+        t.thread = [FactoryTask.Note(.question, by: "Agent", "Per replica or global?", at: now.addingTimeInterval(-7200)),
+                    FactoryTask.Note(.answer, by: "You", "Per replica.", at: now.addingTimeInterval(-3600))]
+        let ev = ActivityFeed.build(runs: [], tasks: [t], now: now)
+        XCTAssertEqual(ev.map(\.kind), [.answered, .asked])
+        XCTAssertEqual(ev[1].detail, "Per replica or global?")
+    }
+}

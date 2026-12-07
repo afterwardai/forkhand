@@ -227,7 +227,7 @@ struct CrumbButton: View {
                 }
                 Image(systemName: "chevron.down").font(.scaled(size: 9, weight: .bold)).foregroundStyle(Theme.faint).accessibilityHidden(true)
             }
-            .padding(.horizontal, 12).frame(minWidth: 90, maxWidth: 380, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
+            .padding(.horizontal, 12).frame(minWidth: 170, maxWidth: 380, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
         }
         .buttonStyle(ChromeButtonStyle(active: open))
         .help("Repository, worktree and branch. ⌘B searches branches.")
@@ -280,11 +280,12 @@ struct CrumbButton: View {
 
 struct FetchButton: View {
     @Environment(AppState.self) private var state
+    var iconOnly = false
 
     var body: some View {
         Button { Task { await state.fetch() } } label: {
             ViewThatFits(in: .horizontal) {
-                content(showText: true)
+                if !iconOnly { content(showText: true) }
                 content(showText: false)
             }
             .padding(.horizontal, 12).frame(maxHeight: .infinity).contentShape(Rectangle())
@@ -388,6 +389,7 @@ struct FailureSheet: View {
 /// What has been spent today against the day's cap, always in view, so a run never comes as a surprise on the bill.
 struct SpendMeter: View {
     @Environment(AppState.self) private var state
+    var compact = false
 
     var body: some View {
         let spent = state.spentToday, cap = state.factory.dailyUSD
@@ -396,9 +398,9 @@ struct SpendMeter: View {
         Button { state.section = .mission } label: {
             HStack(spacing: 7) {
                 Text(MissionControlView.money(spent)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.foreground)
-                Text("/ " + MissionControlView.money(cap)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint)
-                Capsule().fill(Theme.line).frame(width: 40, height: 4)
-                    .overlay(alignment: .leading) { Capsule().fill(tone).frame(width: 40 * share, height: 4) }
+                if !compact { Text("/ " + MissionControlView.money(cap)).font(Theme.Font.mono.monospacedDigit()).foregroundStyle(Theme.faint) }
+                Capsule().fill(Theme.line).frame(width: compact ? 28 : 40, height: 4)
+                    .overlay(alignment: .leading) { Capsule().fill(tone).frame(width: (compact ? 28 : 40) * share, height: 4) }
             }
             .padding(.horizontal, 10).frame(maxHeight: .infinity).contentShape(Rectangle())
         }
