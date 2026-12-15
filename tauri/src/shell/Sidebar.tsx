@@ -1,47 +1,43 @@
-// `RootView.swift` (SidebarView).
+// Today, then each repository with its own pages, then what is yours everywhere.
 
-import { useState } from "react";
-import { GroupLabel, Icon, Kbd, NavBadge, shortcut } from "../components";
-import { section, sidebarInsight, sidebarRepository, sidebarTop, type SectionId } from "../lib/sections";
-import { useSetting } from "../lib/settings";
+import { Icon, Kbd, NavBadge, GroupLabel, shortcut } from "../components";
+import { asks, needs, repoKey, stateOf, useEngines } from "../engine";
+import { areaOf, areas, type Area, type SectionId } from "../lib/sections";
 import { catalog, useSlice } from "../lib/store";
-import { go, setUi, showAgentsTab, useUi } from "../lib/ui";
+import { go, openRepository, pickRepository, setUi, useUi } from "../lib/ui";
+
+const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 export function Sidebar() {
   const current = useUi((s) => s.section);
-  const [agentsTab] = useSetting("agentsTab", "team");
-  const [repoOpen, setRepoOpen] = useState(true);
   const repo = useSlice("repo");
+  const recents = useSlice("settings").recents;
   const inbox = useSlice("inbox");
-  const prs = useSlice("prs").pullRequests;
   const running = useSlice("runs").runningCount;
-  const listeners = useSlice("factory").listeners.filter((l) => l.enabled).length;
-  const fleet = useSlice("fleet").entries;
+  const { engines } = useEngines();
 
+  const open = repo.repo;
+  const here = areaOf(current);
+  const engine = engines[repoKey(open)];
+  // Sorted by name, so opening one does not move the rest.
+  const paths = [...new Set([...recents.slice(0, 8), ...(open ? [open.path] : [])])].sort((a, b) => baseName(a).localeCompare(baseName(b)));
   const prKinds = new Set(catalog().inboxKinds.filter((k) => k.isPr).map((k) => k.id));
-  const badges: Partial<Record<SectionId, number>> = {
-    mission: inbox.needsYou.length,
-    decide: inbox.decisions.length,
-    pipeline: prs.length,
-    inbox: inbox.items.filter((i) => prKinds.has(i.kind)).length,
-    agents: running,
-    changes: repo.changes.length,
-    worktrees: fleet.filter((e) => e.status === "running").length,
+  const badges: Partial<Record<Area["id"], number>> = {
+    work: inbox.decisions.length + (engine ? asks(engine).length : 0),
+    pulls: inbox.items.filter((i) => prKinds.has(i.kind)).length,
+    code: repo.changes.length,
   };
-  const onListeners = current === "agents" && agentsTab === "listeners";
+  const waiting = needs(Object.values(engines)).length + inbox.needsYou.length;
 
-  const row = (id: SectionId, indent = 0) => {
-    const s = section(id);
-    const selected = (current === id || (id === "agents" && current === "jobs")) && !(id === "agents" && onListeners);
-    const n = badges[id] ?? 0;
-    return (
-      <button key={id} type="button" className={`nav-row action-row ${selected ? "selected" : ""}`} style={{ marginLeft: 8 + indent }} aria-current={selected ? "page" : undefined} onClick={() => go(id)}>
-        <Icon name={s.icon} size={14} />
-        <span className="fill truncate">{s.title}</span>
-        {n > 0 && <NavBadge n={n} tone={id === "mission" || id === "inbox" ? "warn" : id === "agents" ? "agent" : "neutral"} />}
-      </button>
-    );
-  };
+  const row = (key: string, icon: string, title: string, selected: boolean, onClick: () => void, badge?: React.ReactNode, sub?: boolean) => (
+    <button key={key} type="button" className={`nav-row action-row ${selected ? "selected" : ""}`} style={sub ? { marginLeft: 18 } : undefined} aria-current={selected ? "page" : undefined} onClick={onClick}>
+      <Icon name={icon} size={14} />
+      <span className="fill truncate">{title}</span>
+      {badge}
+    </button>
+  );
+  // With autopilot off there is nothing to watch, so Work opens on the pipeline as it always did.
+  const first = (area: Area): SectionId => (area.id === "work" && !engine?.on ? "pipeline" : area.tabs[0]);
 
   return (
     <nav className="col fill" style={{ gap: 0 }} aria-label="Pages">
@@ -53,34 +49,32 @@ export function Sidebar() {
         </button>
       </div>
       <div className="col fill scroll" style={{ gap: 1 }}>
-        <GroupLabel>Work</GroupLabel>
-        {sidebarTop.map((id) => row(id))}
-        <GroupLabel>Team</GroupLabel>
-        {row("agents")}
-        {/* Listeners are a tab of Agents and a place of their own: they are how events start agents. */}
-        <button type="button" className={`nav-row action-row ${onListeners ? "selected" : ""}`} onClick={() => showAgentsTab("listeners")}>
-          <Icon name="waveform.path.ecg" size={14} />
-          <span className="fill truncate">Listeners</span>
-          {listeners > 0 && <NavBadge n={listeners} />}
-        </button>
-        <button type="button" className="group-label row" style={{ gap: 5 }} aria-expanded={repoOpen} onClick={() => setRepoOpen(!repoOpen)}>
-          Repository
-          <Icon name={repoOpen ? "chevron.down" : "chevron.right"} size={10} bold />
-        </button>
-        {(repoOpen || sidebarRepository.includes(current)) && sidebarRepository.map((id) => row(id, 10))}
-        <GroupLabel>Insight</GroupLabel>
-        {sidebarInsight.map((id) => row(id))}
+        {row("today", "bolt", "Today", here?.id === "today", () => go("today"), waiting > 0 && <NavBadge n={waiting} tone="warn" />)}
+        <GroupLabel>Repositories</GroupLabel>
+        {paths.map((path) => {
+          const isOpen = open?.path === path;
+          const own = isOpen ? engine : engines[path];
+          const count = own ? asks(own).length : 0;
+          return (
+            <div key={path} className="col" style={{ gap: 1, flex: "none" }}>
+              <button type="button" className={`nav-row action-row ${isOpen ? "repo-open" : ""}`} title={path} aria-expanded={isOpen} onClick={() => { if (!isOpen) void openRepository(path).then(() => go(engines[path]?.on ? "autopilot" : "pipeline")); }}>
+                <span className={`engine-pip ${own?.on ? stateOf(own.items) : ""}`} />
+                <span className="fill truncate">{isOpen ? open.displayName : baseName(path)}</span>
+                {!isOpen && count > 0 && <NavBadge n={count} tone="warn" />}
+              </button>
+              {isOpen && areas.filter((a) => a.repo).map((area) => {
+                const n = badges[area.id] ?? 0;
+                return row(area.id, area.icon, area.title, here?.id === area.id, () => go(first(area)), n > 0 && <NavBadge n={n} tone={area.id === "work" ? "warn" : "neutral"} />, true);
+              })}
+            </div>
+          );
+        })}
+        {row("add", "plus", "Add repository", false, () => void pickRepository())}
       </div>
       <div className="hline muted" />
       <div className="col" style={{ gap: 1, padding: "4px 0" }}>
-        {/* The branch list is not a page of its own: one row, and ⌘B. */}
-        <button type="button" className="nav-row action-row" disabled={!repo.repo} title={shortcut("Search branches (⌘B)")} onClick={() => setUi({ showBranches: true })}>
-          <Icon name="arrow.triangle.branch" size={14} />
-          <span className="fill">Branches</span>
-          <span className="micro faint nums">{repo.branches.length.toLocaleString()}</span>
-        </button>
-        {row("factory")}
-        {row("settings")}
+        {row("agents", "person.2", "Agents", current === "agents" || current === "jobs", () => go("agents"), running > 0 && <NavBadge n={running} tone="agent" />)}
+        {row("settings", "gearshape", "Settings", current === "settings", () => go("settings"))}
       </div>
     </nav>
   );

@@ -30,7 +30,7 @@ pub struct SyncBox {
 }
 
 /// The list is a full query each time, so it is only kept fresh while a page that shows it is open.
-const LIST_PAGES: [&str; 4] = ["owners", "pipeline", "inbox", "mission"];
+const LIST_PAGES: [&str; 5] = ["owners", "pipeline", "inbox", "mission", "today"];
 
 impl State {
     /// The repository changed: nothing held about the old one applies.

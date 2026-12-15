@@ -1,5 +1,55 @@
 /* Generated from the Rust palettes. Change those, then run: UPDATE_THEMES=1 cargo test -p forkhand themes */
-:root, [data-theme="forkhandDark"] {
+:root, [data-theme="forkhandLight"] {
+  color-scheme: light;
+  --accent: #4338ca;
+  --accent-emphasis: #4f46e5;
+  --add-gutter: rgb(18 110 53 / 0.2);
+  --add-row: rgb(18 110 53 / 0.12);
+  --add-word: rgb(18 110 53 / 0.32);
+  --agent: #b83c0a;
+  --background: #fcfcfa;
+  --border: #e5e4dd;
+  --border-muted: #edece6;
+  --border-strong: #d5d4cb;
+  --card: #ffffff;
+  --cta: #1f1f1e;
+  --cta-hover: #33332f;
+  --cta-pressed: #0f0f0e;
+  --cta-text: #ffffff;
+  --danger: #c42b2b;
+  --danger-emphasis: #c42b2b;
+  --del-gutter: rgb(220 38 38 / 0.18);
+  --del-row: rgb(220 38 38 / 0.1);
+  --del-word: rgb(220 38 38 / 0.3);
+  --done: #6d4fd6;
+  --faint: #6c6b64;
+  --foreground: #1d1d1b;
+  --hover: #eeede8;
+  --hunk: rgb(79 70 229 / 0.07);
+  --inset: #f5f5f0;
+  --lane-0: #4f46e5;
+  --lane-1: #0f766e;
+  --lane-2: #7c3aed;
+  --lane-3: #b45309;
+  --lane-4: #be185d;
+  --lane-5: #4d7c0f;
+  --lane-count: 6;
+  --muted: #57564f;
+  --on-emphasis: #ffffff;
+  --popover: #ffffff;
+  --secondary: #efefe9;
+  --secondary-hover: #e6e6df;
+  --sidebar: #f2f2ed;
+  --success: #126e35;
+  --syn-comment: #6b6f76;
+  --syn-constant: #1750eb;
+  --syn-entity: #00627a;
+  --syn-keyword: #0033b3;
+  --syn-string: #067d17;
+  --syn-variable: #080808;
+  --warning: #a34e09;
+}
+[data-theme="forkhandDark"] {
   color-scheme: dark;
   --accent: #7aa2ff;
   --accent-emphasis: #2563eb;
@@ -50,56 +100,6 @@
   --syn-string: #6aab73;
   --syn-variable: #bcbec4;
   --warning: #e5a13a;
-}
-[data-theme="forkhandLight"] {
-  color-scheme: light;
-  --accent: #1d4ed8;
-  --accent-emphasis: #2563eb;
-  --add-gutter: rgb(21 128 61 / 0.2);
-  --add-row: rgb(21 128 61 / 0.12);
-  --add-word: rgb(21 128 61 / 0.32);
-  --agent: #c2410c;
-  --background: #ffffff;
-  --border: #e3e5ea;
-  --border-muted: #eceef1;
-  --border-strong: #cfd3da;
-  --card: #f6f7f9;
-  --cta: #16181d;
-  --cta-hover: #2a2d35;
-  --cta-pressed: #0b0c0f;
-  --cta-text: #ffffff;
-  --danger: #dc2626;
-  --danger-emphasis: #dc2626;
-  --del-gutter: rgb(220 38 38 / 0.18);
-  --del-row: rgb(220 38 38 / 0.1);
-  --del-word: rgb(220 38 38 / 0.3);
-  --done: #6d4fd6;
-  --faint: #6b7079;
-  --foreground: #1c1d22;
-  --hover: #e8ecf4;
-  --hunk: rgb(37 99 235 / 0.08);
-  --inset: #f6f7f9;
-  --lane-0: #2563eb;
-  --lane-1: #0f766e;
-  --lane-2: #7c3aed;
-  --lane-3: #b45309;
-  --lane-4: #be185d;
-  --lane-5: #4d7c0f;
-  --lane-count: 6;
-  --muted: #5b606b;
-  --on-emphasis: #ffffff;
-  --popover: #ffffff;
-  --secondary: #eef0f3;
-  --secondary-hover: #e4e7ec;
-  --sidebar: #f3f4f6;
-  --success: #15803d;
-  --syn-comment: #6b6f76;
-  --syn-constant: #1750eb;
-  --syn-entity: #00627a;
-  --syn-keyword: #0033b3;
-  --syn-string: #067d17;
-  --syn-variable: #080808;
-  --warning: #b45309;
 }
 [data-theme="darkDefault"] {
   color-scheme: dark;

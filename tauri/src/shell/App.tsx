@@ -9,8 +9,10 @@ import type { SectionId } from "../lib/sections";
 import { getSetting, setSetting, textScale, useSetting } from "../lib/settings";
 import { catalog, useSlice } from "../lib/store";
 import { closeView, pickRepository, resetForRepository, setUi, showToast, useUi, type View } from "../lib/ui";
-import { AgentsPage, JobEditorSheet, JobResult, RunPanel, StartPreviewSheet } from "../runs";
+import { AgentsPage, JobEditorSheet, JobResult, RunPanel, StartPreviewSheet, ListenersView } from "../runs";
 import { CodeReviewOverlay, PrPage, PullRequests, Review } from "../review";
+import { Autopilot, Stages, Today } from "../engine";
+import { AreaBar } from "./AreaBar";
 import { Activity, Changes, History, Settings, Worktrees } from "../repo";
 import { Decide, Factory, Insights, Overview, Pipeline, Readiness, Wiki } from "../work";
 import { startCommands } from "./commands";
@@ -22,6 +24,10 @@ import { TopBar } from "./TopBar";
 import { TrailBar } from "./TrailBar";
 
 const pages: Record<SectionId, () => React.ReactNode> = {
+  today: () => <Today />,
+  listeners: () => <ListenersView />,
+  autopilot: () => <Autopilot />,
+  stages: () => <Stages />,
   mission: () => <Overview />, decide: () => <Decide />, pipeline: () => <Pipeline />, jobs: () => <AgentsPage />,
   inbox: () => <Review />, history: () => <History />, changes: () => <Changes />, owners: () => <PullRequests />,
   agents: () => <AgentsPage />, worktrees: () => <Worktrees />, activity: () => <Activity />, wiki: () => <Wiki />,
@@ -132,7 +138,7 @@ export function App() {
   const view = ui.views.find((v) => v.id === ui.activeView);
   const page = view ? (
     <ViewPage key={view.id} view={view} />
-  ) : ui.section !== "settings" && !repo ? (
+  ) : ui.section !== "settings" && ui.section !== "today" && !repo ? (
     <EmptyState icon="folder.badge.plus" title="Open a repository" detail="Choose a folder that contains a git repository.">
       <Button variant="default" onClick={() => void pickRepository()}>Open Repository…</Button>
     </EmptyState>
@@ -152,6 +158,7 @@ export function App() {
         )}
         <main className="island fill">
           {ui.trailLength > 1 && <TrailBar />}
+          {!view && <AreaBar />}
           <div className="content" key={root}>{page}</div>
         </main>
       </div>

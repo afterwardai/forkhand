@@ -53,6 +53,20 @@ pub fn adopt_forkhand_theme(settings: &mut Settings) -> bool {
     true
 }
 
+/// The default became white. Someone on the old dark default (or no choice saved) moves to it once; any other choice is kept.
+pub fn adopt_light_theme(settings: &mut Settings) -> bool {
+    let flag = "lightThemeAdopted";
+    if settings.get(flag).and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    settings.insert(flag.into(), true.into());
+    if !matches!(settings.get("appTheme").and_then(Value::as_str), None | Some("forkhandDark")) {
+        return false;
+    }
+    settings.insert("appTheme".into(), "forkhandLight".into());
+    true
+}
+
 /// Every step, once per launch. `base` is the platform data directory, `old` the old app's settings if they could be read.
 /// Cheap when there is nothing to do.
 pub fn run(base: Option<&Path>, old: Option<&Settings>, settings: &mut Settings) {
@@ -65,6 +79,7 @@ pub fn run(base: Option<&Path>, old: Option<&Settings>, settings: &mut Settings)
         settings.insert(flag.into(), true.into());
     }
     adopt_forkhand_theme(settings);
+    adopt_light_theme(settings);
 }
 
 #[cfg(test)]
@@ -109,6 +124,18 @@ mod tests {
         assert_eq!(defaults["appTheme"], "dark");
         assert_eq!(defaults["textScale"], 1.2);
         assert_eq!(copy_settings(None, &mut defaults), 0);
+    }
+
+    #[test]
+    fn white_replaces_only_the_dark_default_and_only_once() {
+        let run = |saved: &str| {
+            let mut d = settings(serde_json::json!({ "appTheme": saved }));
+            let changed = adopt_light_theme(&mut d);
+            assert!(!adopt_light_theme(&mut d), "only once");
+            (changed, d["appTheme"].as_str().unwrap().to_string())
+        };
+        assert_eq!(run("forkhandDark").1, "forkhandLight");
+        assert_eq!(run("darkDimmed").1, "darkDimmed");
     }
 
     #[test]

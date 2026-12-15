@@ -5,6 +5,7 @@ import * as api from "../lib/api";
 import { hue, initials, personGradient, tint } from "../lib/format";
 import { useSetting } from "../lib/settings";
 import { useSlice } from "../lib/store";
+import { BotFace } from "./BotFace";
 import { Icon } from "./Icon";
 
 const found = new Map<string, Promise<string | null>>();
@@ -62,15 +63,15 @@ export function useIdentity() {
   };
 }
 
-/** An agent as a round mark in its own colour. */
-export function AgentAvatar({ id, icon, size = 26 }: { id: string | null | undefined; icon?: string; size?: number }) {
+/** The bright partner of an agent's identity colour, which is made to be read as text. */
+export const botColor = (identity: string) => identity.replace("var(--agent)", "var(--bot-6)").replace("--lane-", "--bot-");
+
+/** A working agent hops, a paused one holds still. */
+export const botMood = (status: string | null | undefined) => (status === "working" ? "working" : status === "paused" ? "still" : "idle");
+
+/** An agent as its own little bot, in its own colour. */
+export function AgentAvatar({ id, size = 26 }: { id: string | null | undefined; icon?: string; size?: number }) {
   const identity = useIdentity();
-  const agent = useSlice("team").agents.find((a) => a.id === id);
-  const color = identity(id);
-  const glyph = icon ?? agent?.icon;
-  return (
-    <span style={{ width: size, height: size, borderRadius: "50%", flex: "none", display: "inline-grid", placeItems: "center", background: `linear-gradient(135deg, ${color}, ${tint(color, 62)})` }} aria-hidden>
-      {glyph && size >= 22 && <Icon name={glyph} size={size * 0.52} style={{ color: "rgb(0 0 0 / 0.62)" }} />}
-    </span>
-  );
+  const status = useSlice("team").desks[id ?? ""]?.status;
+  return <BotFace seed={id || "agent"} color={botColor(identity(id))} size={size} mood={botMood(status)} />;
 }

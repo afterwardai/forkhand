@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forkhand: one engine per repository</title>
+<style>
+:root{--background:#0e0e10;--sidebar:#09090b;--card:#131316;--inset:#0a0a0c;--hover:#1b1b20;--border:#212126;--border-muted:#18181c;--strong:#2f2f36;--fg:#ededf0;--muted:#a1a1aa;--faint:#8a8a95;--accent:#7aa2ff;--blue:#2563eb;--agent:#ff7a3d;--good:#4fc18a;--bad:#ef6b73;--warn:#e0a83c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--sidebar);color:var(--fg);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;height:100vh;display:grid;grid-template-columns:232px minmax(0,1fr);gap:8px;padding:8px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+nav,main{background:var(--background);border:1px solid var(--border);border-radius:8px;min-height:0;overflow:auto}
+nav{display:flex;flex-direction:column;padding:8px}
+.label{color:var(--faint);font-size:11px;padding:14px 8px 5px}
+.nav{display:flex;align-items:center;gap:9px;width:100%;height:29px;padding:0 8px;border-radius:5px;color:var(--muted);flex:none}
+.nav:hover{background:var(--hover)}
+.nav.on{background:var(--hover);color:var(--fg);font-weight:500}
+.nav.sub{padding-left:28px;height:27px}
+.nav .name{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.n{font-size:11px;color:var(--warn);background:#e0a83c26;border-radius:9px;padding:0 6px}
+.q{font-size:11px;color:var(--faint)}
+.pip{width:8px;height:8px;border-radius:50%;background:var(--strong);flex:none}
+.pip.run{background:var(--agent)}.pip.ask{background:var(--blue);border-radius:2px}
+main{display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--border)}
+h1{font-size:18px;font-weight:600}
+.dim{color:var(--muted)}.faint{color:var(--faint)}.sp{flex:1}
+.btn{border:1px solid var(--strong);border-radius:5px;padding:4px 12px;font-weight:500;white-space:nowrap}
+.btn.cta{background:var(--fg);color:var(--background);border-color:var(--fg)}
+.seg{display:inline-flex;padding:2px;gap:2px;background:var(--inset);border:1px solid var(--border);border-radius:5px}
+.seg button{padding:2px 10px;border-radius:3px;font-size:12px;color:var(--muted)}
+.seg button.on{background:var(--hover);color:var(--fg)}
+section{padding:20px;display:flex;flex-direction:column;gap:14px;max-width:920px;width:100%}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px}
+.card>h2{font-size:13px;font-weight:600;padding:10px 14px;border-bottom:1px solid var(--border-muted)}
+.row{display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid var(--border-muted)}
+.card>h2+.row,.card>.row:first-child{border-top:0}
+.row .main{flex:1;min-width:0}
+.row small{display:block;color:var(--faint)}
+.track{display:grid;grid-template-columns:minmax(130px,1.5fr) repeat(4,1fr) 56px;gap:4px;padding:10px 14px;border-top:1px solid var(--border-muted);align-items:start}
+.track.head{border:0;font-size:11px;color:var(--faint);padding-block:8px}
+.step i{display:block;height:6px;border-radius:2px;background:var(--border);margin-top:6px}
+.step small{display:block;margin-top:5px;color:var(--muted)}
+.step.done i{background:var(--faint)}.step.run i{background:var(--agent)}.step.run small{color:var(--agent)}
+.step.ask i{background:var(--blue)}.step.ask small{color:var(--accent)}
+.money{text-align:right;font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.was{color:var(--faint);font-size:12px;border-top:1px solid var(--border-muted);padding-top:10px}
+@media(max-width:720px){body{grid-template-columns:1fr;height:auto}.track{grid-template-columns:repeat(4,1fr)}.track>:first-child{grid-column:1/-1}.track>.money,.track.head{display:none}}
+</style>
+</head>
+<body>
+<nav aria-label="Pages" id="nav"></nav>
+<main id="main"></main>
+<script>
+const repos=[
+ {id:"quietbill",auto:"On",pip:"ask",need:1,prs:3,changes:2},
+ {id:"forkhand",auto:"On",pip:"run",need:0,prs:5,changes:0},
+ {id:"marketing-site",auto:"Off",pip:"",need:0,prs:1,changes:4}
+];
+const pages=["Work","Pull requests","Code","Docs","Health","Setup"];
+const was={
+ Today:"Overview and Decide, for every repository at once",
+ Work:"Pipeline, Decide and Runs",
+ "Pull requests":"Review and Pull Requests",
+ Code:"History, Changes, Worktrees and Branches",
+ Docs:"Wiki",
+ Health:"Readiness, Insights and Activity",
+ Setup:"Listeners, Factory and per-repository agent settings",
+ Agents:"Agents. They are yours and work in any repository"
+};
+let at={repo:null,page:"Today"},code="Changes",pr="Needs me";
+const $=id=>document.getElementById(id);
+const row=(title,sub,right="")=>`<div class="row"><div class="main">${title}<small>${sub}</small></div>${right}</div>`;
+const card=(title,body)=>`<div class="card">${title?`<h2>${title}</h2>`:""}${body}</div>`;
+const btn=(t,c="")=>`<button class="btn ${c}">${t}</button>`;
+const seg=(key,list,on)=>`<div class="seg">${list.map(v=>`<button class="${v===on?"on":""}" data-${key}="${v}">${v}</button>`).join("")}</div>`;
+const nav=(label,opts)=>`<button class="nav ${opts.cls||""} ${opts.on?"on":""}" ${opts.data}>${opts.lead||""}<span class="name">${label}</span>${opts.end||""}</button>`;
+
+function sidebar(){
+ let h=nav("Today",{data:'data-go="Today"',on:at.page==="Today",end:'<span class="n">2</span>'})+'<div class="label">Repositories</div>';
+ for(const r of repos){
+  const open=at.repo===r.id;
+  h+=nav(r.id,{data:`data-repo="${r.id}"`,lead:`<span class="pip ${r.pip}"></span>`,end:r.need?`<span class="n">${r.need}</span>`:r.auto==="Off"?'<span class="q">Off</span>':""});
+  if(open)h+=pages.map(p=>nav(p,{cls:"sub",data:`data-go="${p}"`,on:at.page===p,end:p==="Pull requests"?`<span class="q">${r.prs}</span>`:p==="Code"&&r.changes?`<span class="q">${r.changes}</span>`:""})).join("");
+ }
+ h+=nav("Add repository",{data:"",lead:"+"})+'<span class="sp"></span>';
+ h+=nav("Agents",{data:'data-go="Agents"',on:at.page==="Agents"})+nav("Settings",{data:""});
+ $("nav").innerHTML=h;
+}
+
+const bodies={
+ Today:()=>card("Needs you",
+   row("Payment webhook now retries","quietbill · 41 of 41 tests pass, billing gate asks first",btn("Merge change")+btn("Hold"))+
+   row("Review: add CSV export","forkhand · a teammate asked you",btn("Open")))+
+  card("Working now",row("Fix flaky worktree test","forkhand · Verify · try 2 of 3",'<span style="color:var(--agent)">Running tests</span>'))+
+  card("Spent today",row("$7.69 of $40","quietbill $5.10 · forkhand $2.59")),
+ Work:r=>r.auto==="Off"
+  ?card("",row("Autopilot is off for this repository","Pull requests, code and docs work as before. Turn it on to let issues and errors become changes.",btn("Turn on autopilot","cta")))
+  :card("",`<div class="track head"><span>Change</span><span>Triage</span><span>Build</span><span>Verify</span><span>Ship</span><span></span></div>`+
+   [["Export invoices as CSV","GitHub issue",1,"run","Writing code","$2.10"],["Retry the payment webhook","Error report",3,"ask","Waiting for you","$1.40"],["Remind a client again","Customer mail",4,"","Merged 6h ago","$1.94"]]
+   .map(([t,f,at,state,note,c])=>`<div class="track"><span>${t}<small class="faint" style="display:block">${f}</small></span>${[0,1,2,3].map(i=>`<span class="step ${i<at?"done":i===at?state:""}"><i></i>${i===at||(at===4&&i===3)?`<small>${note}</small>`:""}</span>`).join("")}<span class="money">${c}</span></div>`).join(""))+
+   card("Signals waiting",row("Dark mode for invoices","GitHub issue, 3 reactions",btn("Start"))),
+ "Pull requests":()=>seg("pr",["Needs me","From this engine","All"],pr)+card("",
+   (pr!=="From this engine"?row("#212 Add CSV export","By a teammate · checks pass · review asked",btn("Review")):"")+
+   (pr!=="Needs me"?row("#214 Retry the payment webhook","By the engine · from Work · checks pass",btn("Open")):row("#214 Retry the payment webhook","By the engine · merge needs your OK",btn("Review")))),
+ Code:()=>seg("code",["Changes","History","Worktrees","Branches"],code)+card("",
+   {Changes:row("src/invoice.ts","Modified")+row("src/export.ts","New file")+row("","",btn("Commit 2 files","cta")),
+    History:row("Retry webhook on timeout","engine · 2h ago")+row("Fix due date in Tokyo","you · yesterday"),
+    Worktrees:row("csv-export","Agent writing code",btn("Open"))+row("main","Yours",btn("Open")),
+    Branches:row("main","Current")+row("fix/tokyo-date","1 commit ahead",btn("Switch"))}[code]),
+ Docs:()=>card("Wiki",row("How billing works","Updated after the last merge",btn("Read"))+row("Release checklist","Written by you",btn("Read"))),
+ Health:()=>card("Readiness",row("Level 3 of 5","Next: add an end to end test",btn("Fix this")))+card("Last 30 days",row("14 changes merged","$41.20 spent · 2 reverted")),
+ Setup:()=>card("Stages",["Triage|A test file changed","Build|Files changed","Verify|Tests exit 0","Ship|Pull request checks pass"].map(s=>row(...s.split("|"),btn("Edit"))).join(""))+
+  card("Starts work when",row("An issue is labelled ready","Was a listener",btn("Edit"))+row("CI fails on main","Was a listener",btn("Edit")))+
+  card("Limits",row("$10 a day","Asks first for billing, sign-in and public posts",btn("Edit"))),
+ Agents:()=>card("Your agents",row("Engineer","Builds changes")+row("Reviewer","Reads pull requests")+row("Researcher","Triage and reproduction"))
+};
+
+function draw(){
+ sidebar();
+ const r=repos.find(x=>x.id===at.repo);
+ const global=at.page==="Today"||at.page==="Agents";
+ const head=global?`<h1>${at.page}</h1><span class="dim">All repositories</span>`
+  :`<h1>${r.id}</h1><span class="dim">${at.page}</span><span class="sp"></span><span class="dim">main</span>${btn("Autopilot: "+r.auto)}${btn("Run a job")}`;
+ $("main").innerHTML=`<header>${head}</header><section>${bodies[at.page](r)}<p class="was">Replaces ${was[at.page]}.</p></section>`;
+}
+
+document.addEventListener("click",e=>{
+ const b=e.target.closest("button");if(!b)return;
+ const d=b.dataset;
+ if(d.repo)at={repo:d.repo,page:"Work"};
+ else if(d.go)at={repo:d.go==="Today"||d.go==="Agents"?null:at.repo,page:d.go};
+ else if(d.code)code=d.code;
+ else if(d.pr)pr=d.pr;
+ else if(b.textContent.startsWith("Autopilot")||b.textContent==="Turn on autopilot"){const r=repos.find(x=>x.id===at.repo);r.auto=r.auto==="On"?"Off":"On"}
+ else return;
+ draw();
+});
+at={repo:"quietbill",page:"Work"};
+draw();
+</script>
+</body>
+</html>

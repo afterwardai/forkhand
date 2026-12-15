@@ -14,6 +14,7 @@ export { parseInline } from "./inline";
 export { pieces } from "./pieces";
 export * from "./models";
 export * from "./Box";
+export * from "./BotFace";
 export * from "./badges";
 export * from "./PromptField";
 export * from "./LaunchHoldBanner";

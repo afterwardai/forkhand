@@ -73,8 +73,8 @@ export interface Ui {
 export const emptyCommit = (): Ui["commit"] => ({ summary: "", description: "", coAuthors: [], excluded: [], selection: {} });
 
 const initial = (): Ui => ({
-  section: "mission", views: [], activeView: null, lastView: null, lastOpenedPr: null,
-  trail: T.newTrail<TrailStep>({ type: "section", id: "mission" }),
+  section: "today", views: [], activeView: null, lastView: null, lastOpenedPr: null,
+  trail: T.newTrail<TrailStep>({ type: "section", id: "today" }),
   showPalette: false, showBranches: false, showShortcuts: false, showStashes: false, jobEditor: null, newBranch: null,
   startPreview: null, commitSheet: null, fullReview: null, fullRun: null, failure: null, toasts: [], notices: [],
   selectedCommit: null, selectedJobId: null, decideFocus: null, focusedGoalId: null, openTaskId: null, runAs: null,
@@ -303,6 +303,7 @@ export type AgentsTab = "team" | "runs" | "jobs" | "templates" | "listeners" | "
 /** A tab of the Agents page. Runs is the `jobs` section, so everything that opens a run lands there. */
 export function showAgentsTab(tab: AgentsTab) {
   if (tab === "runs") return go("jobs");
+  if (tab === "listeners") return go("listeners");
   setSetting("agentsTab", tab);
   go("agents");
 }

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forkhand engine cockpit</title>
+<style>
+:root{
+  --canvas:#09090b;--background:#0e0e10;--card:#131316;--popover:#17171b;--secondary:#1a1a1e;--hover:#1b1b20;
+  --foreground:#ededf0;--muted:#a1a1aa;--faint:#8a8a95;--border:#212126;--border-muted:#18181c;--border-strong:#2f2f36;
+  --accent:#7aa2ff;--primary:#2563eb;--agent:#ff7a3d;--success:#4fc18a;--warning:#e5a13a;--danger:#ef6b73;--track:#5a5a66;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+[data-theme="light"]{
+  --canvas:#f3f4f6;--background:#fff;--card:#f6f7f9;--popover:#fff;--secondary:#eef0f3;--hover:#e8ecf4;
+  --foreground:#1c1d22;--muted:#5b606b;--faint:#6b7079;--border:#e3e5ea;--border-muted:#eceef1;--border-strong:#cfd3da;
+  --accent:#1d4ed8;--agent:#c2410c;--success:#15803d;--warning:#b45309;--danger:#dc2626;--track:#9aa0ab;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--canvas);color:var(--foreground);font:13px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:disabled{cursor:default;opacity:.5}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--primary) 55%,transparent);outline-offset:1px}
+h1,h2,p{margin:0}
+h1{font-size:20px;font-weight:600}
+h2{font-size:14px;font-weight:600}
+.muted{color:var(--muted)}
+.faint{color:var(--faint)}
+.mono{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+
+.app{display:grid;grid-template-columns:224px minmax(0,1fr);gap:8px;padding:8px;height:100%}
+.island{background:var(--background);border:1px solid var(--border);border-radius:6px;min-height:0}
+nav{display:flex;flex-direction:column;gap:2px;padding:10px 8px;overflow:auto}
+.brand{display:flex;align-items:center;gap:8px;padding:2px 8px 14px;font-weight:600;font-size:14px}
+.nav{display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 8px;border-radius:4px;width:100%}
+.nav:hover{background:var(--hover)}
+.nav[aria-current="page"]{background:color-mix(in srgb,var(--primary) 18%,transparent)}
+.nav .end{margin-left:auto}
+.nav small{display:block;font-size:11px;color:var(--faint);line-height:1.25}
+.count{font:11px/1.45 var(--mono);border:1px solid var(--border-strong);border-radius:3px;padding:1px 8px}
+.group{color:var(--faint);font-size:11px;padding:18px 8px 4px}
+.foot{margin-top:auto;padding-top:12px}
+.note{padding:6px 8px;font-size:11px;color:var(--faint)}
+.pip{flex:none;width:8px;height:8px;border-radius:50%;background:var(--border-strong)}
+.pip.run{background:var(--agent)}
+.pip.wait{background:var(--primary);border-radius:2px}
+.pip.bad{background:var(--background);border:2px solid var(--danger)}
+
+main{overflow:auto}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border)}
+.spend{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.meter{width:120px;height:4px;border-radius:2px;background:var(--secondary);overflow:hidden}
+.meter i{display:block;height:100%;background:var(--faint)}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 12px;border:1px solid var(--border-strong);border-radius:4px;white-space:nowrap}
+.btn:hover:enabled{background:var(--hover)}
+.btn.fill{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.fill:hover:enabled{background:var(--primary);filter:brightness(1.1)}
+.btn.ghost{border-color:transparent;color:var(--muted)}
+.tabs{display:flex;gap:4px;margin:-4px 0 16px;flex-wrap:wrap}
+.tabs button{height:30px;padding:0 12px;border-radius:4px;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:var(--secondary);color:var(--foreground)}
+#view{padding:20px;max-width:1040px;container-type:inline-size}
+section+section{margin-top:28px}
+.shead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin-bottom:8px}
+.box{border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.line{display:grid;gap:16px;align-items:center;padding:12px 14px;border-top:1px solid var(--border-muted);width:100%}
+.line:first-child{border-top:0}
+button.line:hover{background:var(--card)}
+.blank{padding:20px 14px;color:var(--muted)}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.back{color:var(--accent);margin-bottom:12px}
+.ask{grid-template-columns:140px minmax(0,1fr) auto}
+
+/* one row per engine: its stages, whatever they are */
+.engine{grid-template-columns:170px minmax(0,1fr) 56px}
+.flow{display:flex;gap:3px;min-width:0}
+.flow span{flex:1;min-width:0;font-size:12px;color:var(--faint);padding-top:6px;border-top:4px solid var(--secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow span b{color:var(--foreground);font-weight:600;margin-right:5px}
+.flow span.has{color:var(--muted);border-color:var(--track)}
+.flow span.run{border-color:var(--agent)}
+.flow span.wait{border-color:var(--primary)}
+.flow span.bad{border-color:var(--danger)}
+.engine>.mono{text-align:right}
+
+/* one track per item: columns come from the pack */
+.tracks{overflow-x:auto}
+.row{display:grid;border-top:1px solid var(--border-muted);width:100%}
+.row>*{padding:12px 0;min-width:0}
+.row>:first-child{padding-left:14px;padding-right:12px}
+.row>:last-child{padding-right:14px;text-align:right}
+.row.head{border-top:0;color:var(--faint);font-size:12px}
+.row.head>*{padding-top:8px;padding-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.row:hover{background:var(--card)}
+.step i{display:block;height:6px;margin-right:4px;border-radius:2px;background:var(--secondary)}
+.step small{display:block;font-size:12px;margin-top:6px;padding-right:8px;line-height:1.3;color:var(--muted)}
+.step.done i{background:var(--track)}
+.step.run i{background:var(--agent)}.step.run small{color:var(--agent)}
+.step.wait i{background:var(--primary)}.step.wait small{color:var(--accent)}
+.step.bad i{background:var(--danger)}.step.bad small{color:var(--danger)}
+
+.inbox{grid-template-columns:minmax(0,1fr) auto}
+.inbox input,form input[type=text],form input[type=number],form select{height:30px;padding:0 10px;background:var(--background);border:1px solid var(--border-strong);border-radius:4px;max-width:100%}
+.dead{grid-template-columns:minmax(0,1fr) 110px 70px minmax(0,1.3fr)}
+.stage{grid-template-columns:28px minmax(0,1fr) minmax(0,1.6fr) auto}
+.n{display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--border-strong);border-radius:4px;font:12px var(--mono)}
+.proof{grid-template-columns:110px minmax(0,1fr) 140px}
+.proof>:last-child{text-align:right}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;margin-top:24px}
+dl{margin:0}
+dl div{padding:10px 14px;border-top:1px solid var(--border-muted)}
+dl div:first-child{border-top:0}
+dt{color:var(--faint);font-size:12px}
+dd{margin:2px 0 0}
+.add{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+
+.setup{max-width:620px;display:grid;gap:20px;justify-items:start}
+fieldset{border:0;margin:0;padding:0;width:100%}
+legend{font-size:14px;font-weight:600;padding:0 0 8px}
+fieldset label{display:grid;grid-template-columns:16px minmax(0,1fr);gap:12px;align-items:center;padding:12px 14px;border:1px solid var(--border);border-radius:4px;cursor:pointer}
+fieldset label+label{margin-top:8px}
+fieldset label:has(:checked){border-color:var(--primary);background:color-mix(in srgb,var(--primary) 10%,transparent)}
+fieldset small{display:block;font-size:12px;color:var(--muted)}
+fieldset input{accent-color:var(--primary);margin:0}
+
+#toast{position:fixed;right:20px;bottom:20px;background:var(--popover);border:1px solid var(--border-strong);border-radius:6px;padding:10px 14px;box-shadow:0 8px 24px #0006;opacity:0;pointer-events:none;transition:opacity .18s}
+#toast.on{opacity:1}
+
+@container (max-width:720px){
+  .split{grid-template-columns:1fr}
+  .ask{grid-template-columns:minmax(0,1fr);gap:8px}
+  .ask>:first-child{display:flex;gap:8px}
+  .engine{grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  .engine>.flow{grid-column:1/-1;grid-row:2}
+}
+@media (max-width:760px){
+  .app{grid-template-columns:minmax(0,1fr);height:auto}
+  nav{flex-direction:row;flex-wrap:wrap}
+  .brand{width:100%;padding-bottom:6px}
+  .nav{width:auto}
+  .nav small,.group,.note{display:none}
+  .foot{margin:0;padding:0}
+  .foot #theme{display:none}
+  .ask,.engine,.proof,.dead,.inbox,.stage{grid-template-columns:minmax(0,1fr);gap:8px}
+  .engine>.mono,.proof>:last-child{text-align:left}
+  .stage .n{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="island" id="nav" aria-label="Main"></nav>
+  <main class="island">
+    <header>
+      <div><h1 id="title"></h1><p class="muted" id="sub"></p></div>
+      <div class="spend">
+        <span class="muted">Spent today</span>
+        <div class="meter" aria-hidden="true"><i id="bar"></i></div>
+        <span class="mono" id="spent"></span>
+        <button class="btn" data-act="pause" id="pause">Pause all</button>
+      </div>
+    </header>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="toast" role="status"></div>
+<script>
+// Everything on screen is rendered from this. A pack is just stages, sources and gates.
+const packs = {
+  care: {name:'Look after a product', blurb:'Issues and errors become checked pull requests.', noun:'Change',
+    stages:[['Triage','Agent','Has a way to reproduce it'],['Build','Agent','A diff exists'],['Verify','Command','Tests exit 0'],['Ship','Command','Health check passes']],
+    sources:'GitHub issues, CI, errors, mail', gate:'Changes under billing/** or auth/** ask you first'},
+  ideas: {name:'Test ideas', blurb:'Small budgeted bets that stop themselves.', noun:'Bet',
+    stages:[['Problem','Agent','5 people describe it'],['Interest','Command','10 signups in analytics'],['Money','Command','1 payment from a stranger'],['Product','Command','Buyer returns in week 2'],['Scale','Command','Revenue beats run cost']],
+    sources:'Public complaints', gate:'Spending and public posts ask you first', needs:'Where are the buyers?'},
+  blank: {name:'Start blank', blurb:'Name your own stages and checks.', noun:'Item',
+    stages:[['To do','Person','You add it'],['Doing','Agent','Output exists'],['Done','Person','You approve']],
+    sources:'Added by hand', gate:'Anything that leaves this Mac asks you first'}
+};
+const mk = (pack, o) => ({pack, noun:packs[pack].noun, stages:packs[pack].stages.map(s=>[...s]), sources:packs[pack].sources, gate:packs[pack].gate, needs:packs[pack].needs, budget:10, items:[], inbox:[], stopped:[], spent:0, ...o});
+const engines = [
+  mk('care', {id:'quietbill', name:'Quietbill', spent:7.69,
+    items:[
+      {t:'Export invoices as CSV', s:'From a GitHub issue', at:1, state:'run', note:'Writing code, 4:12', cost:'$2.10'},
+      {t:'Due date is wrong in Tokyo', s:'From an error, 12 times', at:2, state:'bad', note:'Tests failed, try 2 of 3', cost:'$2.25'},
+      {t:'Retry the payment webhook', s:'From an error', at:3, state:'wait', note:'Waiting for you', cost:'$1.40'},
+      {t:'Remind a client again', s:'From a customer email', at:4, note:'Shipped 6h ago', cost:'$1.94'}],
+    inbox:[{t:'Dark mode for invoices', s:'GitHub issue, 3 reactions'},{t:'PDF cuts off long names', s:'Error, 2 times'}]}),
+  mk('ideas', {id:'ideas', name:'New ideas', spent:4.81, budget:15,
+    items:[
+      {t:'Allergen sheets', s:'For small bakeries', at:1, state:'run', note:'7 of 10 signups', cost:'$11'},
+      {t:'Seat maps', s:'For community theatres', at:2, state:'wait', note:'Needs a domain', cost:'$8'},
+      {t:'Vaccine reminders', s:'For goat keepers', at:0, state:'run', note:'3 of 5 people', cost:'$3'}],
+    inbox:[{t:'Deadline tracker for food truck permits', s:'11 complaints'},{t:'Tide alerts for oyster farms', s:'6 complaints'}],
+    stopped:[{t:'Watering diary', at:'Interest', cost:'$19', why:'4 signups, needed 10. Gardeners were not in the channel.'}]}),
+  mk('blank', {id:'docs', name:'Help articles', spent:1.10, budget:5, label:'Custom',
+    stages:[['Draft','Agent','Article file exists'],['Fact check','Command','Code samples run'],['Approve','Person','You read it'],['Publish','Command','Page returns 200']],
+    sources:'Support questions', gate:'Publishing asks you first',
+    items:[
+      {t:'How reminders are timed', s:'Asked 4 times', at:2, state:'wait', note:'Waiting for you', cost:'$0.70'},
+      {t:'Connecting a bank feed', s:'Asked 2 times', at:0, state:'run', note:'Writing', cost:'$0.40'}]})
+];
+let needs = [
+  {e:'quietbill', i:'Retry the payment webhook', kind:'Risky merge', title:'Payment webhook now retries', body:'41 of 41 tests pass. Your gate on billing/** asks for your eyes.', yes:'Merge change', done:'Merged', note:'Shipped just now'},
+  {e:'ideas', i:'Seat maps', kind:'Money', title:'Seat maps needs a domain, $12', body:'The pre-order page is ready. It counts toward this bet.', yes:'Buy domain', done:'Domain bought', note:'Collecting pre-orders', stay:true},
+  {e:'docs', i:'How reminders are timed', kind:'Publish', title:'Article ready: how reminders are timed', body:'Both code samples ran. Nothing is public until you approve.', yes:'Publish article', done:'Published', note:'Published just now'}
+];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let route = {page:'today'}, paused = false, timer;
+const eng = id => engines.find(e => e.id === id);
+const packLabel = e => e.label || packs[e.pack].name;
+const stateOf = list => ['wait','bad','run'].find(s => list.some(i => i.state === s)) || '';
+const waiting = id => needs.filter(n => n.e === id).length;
+const shown = s => paused && s === 'run' ? '' : s || '';
+
+function nav(){
+  const cur = k => route.page === k || route.id === k ? ' aria-current="page"' : '';
+  $('#nav').innerHTML = `<div class="brand"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke-width="7" stroke-linecap="round" aria-hidden="true"><path d="M14 8v18c0 10 8 14 18 14" stroke="#2563eb"/><path d="M32 8v50M50 8v18c0 10-8 14-18 14" stroke="#ff7a3d"/></svg>Forkhand</div>
+    <button class="nav" data-go="today"${cur('today')}>Today ${needs.length ? `<span class="count end">${needs.length}</span>` : ''}</button>
+    <div class="group">Engines</div>
+    ${engines.map(e => `<button class="nav" data-engine="${e.id}"${cur(e.id)}><span class="pip ${shown(stateOf(e.items))}"></span><span>${esc(e.name)}<small>${esc(packLabel(e))}</small></span>${waiting(e.id) ? `<span class="count end">${waiting(e.id)}</span>` : ''}</button>`).join('')}
+    <button class="nav muted" data-go="new"${cur('new')}>New engine</button>
+    <div class="foot"><button class="nav muted" data-act="theme" id="theme">Switch theme</button><p class="note">Sample data. Nothing here is real.</p></div>`;
+}
+const askRow = n => `<div class="line ask"><div><p>${n.kind}</p><p class="faint">${esc(eng(n.e).name)}</p></div>
+  <div><p><strong>${n.title}</strong></p><p class="muted">${n.body}</p></div>
+  <div class="acts"><button class="btn" data-yes="${needs.indexOf(n)}">${n.yes}</button><button class="btn ghost" data-no="${needs.indexOf(n)}">Hold</button></div></div>`;
+const askBox = list => `<section><div class="shead"><h2>Needs you</h2></div><div class="box">${list.length ? list.map(askRow).join('') : '<p class="blank">Nothing waits on you.</p>'}</div></section>`;
+
+function today(){
+  return askBox(needs) + `<section><div class="shead"><h2>Your engines</h2><span class="faint">Each has its own stages</span></div><div class="box">
+    ${engines.map(e => `<button class="line engine" data-engine="${e.id}">
+      <span><strong>${esc(e.name)}</strong><br><span class="muted">${esc(packLabel(e))}</span></span>
+      <span class="flow">${e.stages.map((s,k) => { const here = e.items.filter(i => Math.min(i.at, e.stages.length-1) === k); return `<span class="${here.length ? 'has' : ''} ${shown(stateOf(here))}" title="${esc(s[0])}: ${here.length}">${here.length ? `<b>${here.length}</b>` : ''}${esc(s[0])}</span>`; }).join('')}</span>
+      <span class="mono">$${e.spent.toFixed(2)}</span></button>`).join('')}
+  </div></section>`;
+}
+function tracks(e){
+  if (!e.items.length) return `<div class="box"><p class="blank">No ${e.noun.toLowerCase()}s yet. Start one from the Inbox.</p></div>`;
+  const cols = `grid-template-columns:140px repeat(${e.stages.length},minmax(56px,1fr)) 52px;min-width:${192 + e.stages.length*56}px`;
+  return `<div class="box tracks"><div class="row head" style="${cols}"><span>${e.noun}</span>${e.stages.map(s => `<span>${esc(s[0])}</span>`).join('')}<span>Cost</span></div>
+    ${e.items.map((i,x) => `<button class="row" style="${cols}" data-item="${x}"><span><strong>${esc(i.t)}</strong><br><span class="muted">${esc(i.s)}</span></span>
+      ${e.stages.map((s,k) => { const c = k < i.at ? 'done' : k === i.at ? shown(i.state) : ''; const text = k === i.at || (i.at >= e.stages.length && k === e.stages.length-1) ? (paused && i.state === 'run' && k === i.at ? 'Paused' : i.note) : ''; return `<span class="step ${c}"><i></i><small>${esc(text)}</small></span>`; }).join('')}
+      <span class="mono">${i.cost}</span></button>`).join('')}</div>`;
+}
+const tabs = {
+  work: e => tracks(e),
+  inbox: e => `<div class="shead"><h2>Waiting to start</h2><span class="faint">From ${esc(e.sources.toLowerCase())}</span></div><div class="box">${e.inbox.length ? e.inbox.map((m,x) => `<div class="line inbox"><div><p><strong>${esc(m.t)}</strong></p><p class="muted">${esc(m.s)}</p></div>
+      <div class="acts">${e.needs ? `<input type="text" data-need="${x}" placeholder="${e.needs}" aria-label="${e.needs}">` : ''}<button class="btn" data-start="${x}" ${e.needs ? 'disabled' : ''}>Start</button></div></div>`).join('') : '<p class="blank">Empty. New signals land here.</p>'}</div>`,
+  stopped: e => `<div class="box">${e.stopped.length ? e.stopped.map(d => `<div class="line dead"><strong>${esc(d.t)}</strong><span class="muted">${esc(d.at)}</span><span class="mono">${d.cost}</span><p>${esc(d.why)}</p></div>`).join('') : '<p class="blank">Nothing stopped yet. Reasons are kept here and read before new work starts.</p>'}</div>`,
+  rules: e => `<section><div class="shead"><h2>Stages</h2><span class="faint">An item moves on only when the check passes</span></div><div class="box">
+      ${e.stages.map((s,k) => `<div class="line stage"><span class="n">${k+1}</span><p><strong>${esc(s[0])}</strong><br><span class="muted">Done by: ${s[1].toLowerCase()}</span></p><p class="muted">${esc(s[2])}</p><button class="btn ghost" data-drop="${k}" ${e.items.length || e.stages.length < 3 ? 'disabled title="Only an empty engine can remove stages"' : ''}>Remove</button></div>`).join('')}</div>
+      <form class="add" id="addStage"><input type="text" name="n" placeholder="Stage name" aria-label="Stage name" required maxlength="24"><select name="who" aria-label="Done by"><option>Agent</option><option>Command</option><option>Person</option></select><input type="text" name="check" placeholder="How it is checked" aria-label="How it is checked" required><button class="btn">Add stage</button></form></section>
+    <section><div class="shead"><h2>Limits</h2></div><div class="box"><dl><div><dt>Takes signals from</dt><dd>${esc(e.sources)}</dd></div><div><dt>Gate</dt><dd>${esc(e.gate)}</dd></div><div><dt>Most it can spend a day</dt><dd>$${e.budget}</dd></div></dl></div></section>`
+};
+function engine(){
+  const e = eng(route.id), t = route.tab || 'work';
+  const count = {work:e.items.length, inbox:e.inbox.length, stopped:e.stopped.length};
+  return `<div class="tabs" role="tablist">${['work','inbox','stopped','rules'].map(k => `<button role="tab" data-tab="${k}" aria-selected="${k === t}">${k[0].toUpperCase()+k.slice(1)}${count[k] ? ` <span class="faint">${count[k]}</span>` : ''}</button>`).join('')}</div>
+    ${t === 'work' && waiting(e.id) ? askBox(needs.filter(n => n.e === e.id)) + '<div style="height:28px"></div>' : ''}${tabs[t](e)}`;
+}
+function item(){
+  const e = eng(route.id), i = e.items[route.item];
+  return `<button class="back" data-engine="${e.id}">Back to ${esc(e.name)}</button>
+    <div class="split" style="margin-top:0"><section><div class="shead"><h2>Checks</h2><span class="faint">Measured by the engine, not reported by an agent</span></div><div class="box">
+    ${e.stages.map((s,k) => `<div class="line proof"><p><span class="pip ${k === i.at ? shown(i.state) : ''}" style="display:inline-block;margin-right:7px"></span>${esc(s[0])}</p><p class="muted">${esc(s[2])}</p><span class="${k === i.at ? '' : 'faint'}">${k < i.at ? 'Passed' : k === i.at ? esc(i.note) : 'Not yet'}</span></div>`).join('')}</div></section>
+    <section><div class="shead"><h2>This ${e.noun.toLowerCase()}</h2></div><div class="box"><dl><div><dt>Came from</dt><dd>${esc(i.s)}</dd></div><div><dt>Spent</dt><dd>${i.cost}</dd></div><div><dt>Gate</dt><dd>${esc(e.gate)}</dd></div></dl></div>
+    <button class="btn" data-act="stop" style="margin-top:12px">Stop this ${e.noun.toLowerCase()}</button></section></div>`;
+}
+function create(){
+  return `<form class="setup" id="create"><fieldset><legend>What should it do?</legend>
+      ${Object.entries(packs).map(([k,p],x) => `<label><input type="radio" name="pack" value="${k}" ${x ? '' : 'checked'}><span><strong>${p.name}</strong><small>${p.blurb} Stages: ${p.stages.map(s=>s[0].toLowerCase()).join(', ')}.</small></span></label>`).join('')}</fieldset>
+    <fieldset><legend>Name it</legend><input type="text" name="name" placeholder="Release notes" aria-label="Engine name" required maxlength="24"></fieldset>
+    <fieldset><legend>Where should it keep its state?</legend>
+      <label><input type="radio" name="home" checked><span><strong>This Mac</strong><small>Nothing else to run. Works while the Mac is awake.</small></span></label>
+      <label><input type="radio" name="home"><span><strong>Your server</strong><small>Always on, more agents at once.</small></span></label></fieldset>
+    <button class="btn fill">Set up</button>
+    <p class="muted">Creates the store, starts the background engine and checks the sandbox. You can change stages and limits afterwards.</p></form>`;
+}
+
+function render(){
+  const e = route.id && eng(route.id);
+  const busy = engines.filter(x => stateOf(x.items)).length;
+  const [title, sub] = route.page === 'today' ? ['Today', `${engines.length} engines, ${busy} active, ${needs.length} waiting on you`]
+    : route.page === 'new' ? ['New engine', 'Pick a pack, press one button']
+    : route.page === 'item' ? [e.items[route.item].t, e.name] : [e.name, packLabel(e)];
+  $('#title').textContent = title; $('#sub').textContent = paused ? 'All engines are paused' : sub;
+  const total = engines.reduce((a,x) => a + x.spent, 0);
+  $('#spent').textContent = `$${total.toFixed(2)} of $40`; $('#bar').style.width = Math.min(100, total/40*100) + '%';
+  $('#pause').textContent = paused ? 'Resume all' : 'Pause all';
+  nav();
+  $('#view').innerHTML = ({today, engine, item, new:create})[route.page]();
+}
+function go(r){ route = r; render(); $('main').scrollTop = 0; }
+function toast(t){ $('#toast').textContent = t; $('#toast').classList.add('on'); clearTimeout(timer); timer = setTimeout(() => $('#toast').classList.remove('on'), 2000); }
+
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b || b.disabled) return;
+  const d = b.dataset, e = route.id && eng(route.id);
+  if (d.go) go({page:d.go});
+  else if (d.engine) go({page:'engine', id:d.engine});
+  else if (d.tab) go({page:'engine', id:route.id, tab:d.tab});
+  else if (d.item) go({page:'item', id:route.id, item:+d.item});
+  else if (d.yes || d.no){
+    const n = needs.splice(+(d.yes ?? d.no), 1)[0];
+    const i = eng(n.e).items.find(x => x.t === n.i);
+    if (d.yes && i){ i.note = n.note; if (n.stay) i.state = 'run'; else { i.at = eng(n.e).stages.length; i.state = ''; } }
+    else if (i) i.note = 'Held';
+    render(); toast(d.yes ? n.done : 'Held');
+  }
+  else if (d.start){
+    const m = e.inbox.splice(+d.start, 1)[0];
+    e.items.unshift({t:m.t, s:m.s, at:0, state:'run', note:'Starting', cost:'$0.00'});
+    go({page:'engine', id:e.id}); toast('Started');
+  }
+  else if (d.drop){ e.stages.splice(+d.drop, 1); render(); toast('Stage removed'); }
+  else if (d.act === 'stop'){
+    const i = e.items.splice(route.item, 1)[0];
+    needs = needs.filter(n => !(n.e === e.id && n.i === i.t));
+    e.stopped.unshift({t:i.t, at:e.stages[Math.min(i.at, e.stages.length-1)][0], cost:i.cost, why:'Stopped by you.'});
+    go({page:'engine', id:e.id, tab:'stopped'}); toast('Stopped');
+  }
+  else if (d.act === 'pause'){ paused = !paused; render(); toast(paused ? 'All engines paused' : 'Engines resumed'); }
+  else if (d.act === 'theme'){ const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark'; }
+});
+document.addEventListener('input', ev => {
+  const x = ev.target.dataset.need;
+  if (x !== undefined) document.querySelector(`[data-start="${x}"]`).disabled = !ev.target.value.trim();
+});
+document.addEventListener('submit', ev => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  if (ev.target.id === 'addStage'){
+    const e = eng(route.id), name = f.get('n').trim(), check = f.get('check').trim();
+    if (!name || !check) return;
+    e.stages.push([name, f.get('who'), check]);
+    render(); toast('Stage added');
+  } else {
+    const name = f.get('name').trim(); if (!name) return;
+    const id = 'e' + engines.length;
+    engines.push(mk(f.get('pack'), {id, name}));
+    go({page:'engine', id, tab:'rules'}); toast('Set up');
+  }
+});
+render();
+</script>
+</body>
+</html>

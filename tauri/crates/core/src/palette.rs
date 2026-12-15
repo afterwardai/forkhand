@@ -99,9 +99,9 @@ pub struct Palette {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AppTheme {
+    ForkhandDark,
     /// `AppTheme.standard`.
     #[default]
-    ForkhandDark,
     ForkhandLight,
     DarkDefault,
     DarkHighContrast,
@@ -114,7 +114,7 @@ pub enum AppTheme {
 }
 
 impl AppTheme {
-    pub const STANDARD: AppTheme = AppTheme::ForkhandDark;
+    pub const STANDARD: AppTheme = AppTheme::ForkhandLight;
     pub const ALL: [AppTheme; 10] = [
         AppTheme::ForkhandDark,
         AppTheme::ForkhandLight,
@@ -583,13 +583,13 @@ mod tests {
     }
 
     #[test]
-    fn the_default_is_forkhand_dark_and_colourblind_themes_do_not_use_red_and_green() {
-        assert_eq!(AppTheme::STANDARD, AppTheme::ForkhandDark);
+    fn the_default_is_forkhand_light_and_colourblind_themes_do_not_use_red_and_green() {
+        assert_eq!(AppTheme::STANDARD, AppTheme::ForkhandLight);
         assert_eq!(AppTheme::default(), AppTheme::STANDARD);
         let css = |t: AppTheme| t.palette().background.css();
         assert_eq!(css(AppTheme::ForkhandDark), "#0e0e10");
         assert_eq!(AppTheme::ForkhandDark.palette().sidebar.css(), "#09090b", "the canvas the panels float on is darker than a panel");
-        assert_eq!(AppTheme::ForkhandLight.palette().cta.css(), "#16181d");
+        assert_eq!(AppTheme::ForkhandLight.palette().cta.css(), "#1f1f1e");
         assert_eq!(AppTheme::ForkhandDark.palette().cta.css(), "#ededf0");
         assert_eq!(css(AppTheme::DarkDefault), "#0d1117");
         assert_eq!(css(AppTheme::DarkDimmed), "#22272e");

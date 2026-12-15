@@ -1,11 +1,11 @@
 //! Port of `ForkhandThemes.swift`: the forkhand look (design system v2). Written by hand in the Swift app, not generated: the GitHub
 //! palettes in `palette` come from Primer, these do not.
 //!
-//! Neutral surfaces, one blue for you (selection, focus, the one filled button) and one orange for your agents (running now). Green,
+//! Light is the standard: warm white, ink and one indigo for you, one orange for your agents (running now). Green,
 //! amber and red are status, shown as a dot and a word. `sidebar` is the window canvas the panels float on; `background` is a panel.
 //! "done" (merged) is the one extra hue, kept because purple already means merged on GitHub.
 //!
-//! The one filled button (`cta`) is neutral: light on dark. Blue is for you, orange for agents.
+//! The one filled button (`cta`) is neutral: ink on light, light on dark.
 
 use crate::palette::{Palette, RGBA};
 
@@ -54,45 +54,45 @@ pub const FORKHAND_DARK: Palette = Palette {
 };
 
 pub const FORKHAND_LIGHT: Palette = Palette {
-    background: RGBA::rgb(0xFFFFFF),
-    sidebar: RGBA::rgb(0xF3F4F6),
-    inset: RGBA::rgb(0xF6F7F9),
-    card: RGBA::rgb(0xF6F7F9),
+    background: RGBA::rgb(0xFCFCFA),
+    sidebar: RGBA::rgb(0xF2F2ED),
+    inset: RGBA::rgb(0xF5F5F0),
+    card: RGBA::rgb(0xFFFFFF),
     popover: RGBA::rgb(0xFFFFFF),
-    secondary: RGBA::rgb(0xEEF0F3),
-    secondary_hover: RGBA::rgb(0xE4E7EC),
-    hover: RGBA::rgb(0xE8ECF4),
-    foreground: RGBA::rgb(0x1C1D22),
-    muted: RGBA::rgb(0x5B606B),
-    faint: RGBA::rgb(0x6B7079),
+    secondary: RGBA::rgb(0xEFEFE9),
+    secondary_hover: RGBA::rgb(0xE6E6DF),
+    hover: RGBA::rgb(0xEEEDE8),
+    foreground: RGBA::rgb(0x1D1D1B),
+    muted: RGBA::rgb(0x57564F),
+    faint: RGBA::rgb(0x6C6B64),
     on_emphasis: RGBA::rgb(0xFFFFFF),
-    border: RGBA::rgb(0xE3E5EA),
-    border_muted: RGBA::rgb(0xECEEF1),
-    border_strong: RGBA::rgb(0xCFD3DA),
-    accent: RGBA::rgb(0x1D4ED8),
-    accent_emphasis: RGBA::rgb(0x2563EB),
-    success: RGBA::rgb(0x15803D),
-    warning: RGBA::rgb(0xB45309),
-    danger: RGBA::rgb(0xDC2626),
-    danger_emphasis: RGBA::rgb(0xDC2626),
+    border: RGBA::rgb(0xE5E4DD),
+    border_muted: RGBA::rgb(0xEDECE6),
+    border_strong: RGBA::rgb(0xD5D4CB),
+    accent: RGBA::rgb(0x4338CA),
+    accent_emphasis: RGBA::rgb(0x4F46E5),
+    success: RGBA::rgb(0x126E35),
+    warning: RGBA::rgb(0xA34E09),
+    danger: RGBA::rgb(0xC42B2B),
+    danger_emphasis: RGBA::rgb(0xC42B2B),
     done: RGBA::rgb(0x6D4FD6),
-    agent: RGBA::rgb(0xC2410C),
-    cta: RGBA::rgb(0x16181D),
-    cta_hover: RGBA::rgb(0x2A2D35),
-    cta_pressed: RGBA::rgb(0x0B0C0F),
+    agent: RGBA::rgb(0xB83C0A),
+    cta: RGBA::rgb(0x1F1F1E),
+    cta_hover: RGBA::rgb(0x33332F),
+    cta_pressed: RGBA::rgb(0x0F0F0E),
     cta_text: RGBA::rgb(0xFFFFFF),
-    add_row: RGBA::new(0x15803D, 0.12),
-    add_gutter: RGBA::new(0x15803D, 0.20),
-    add_word: RGBA::new(0x15803D, 0.32),
+    add_row: RGBA::new(0x126E35, 0.12),
+    add_gutter: RGBA::new(0x126E35, 0.20),
+    add_word: RGBA::new(0x126E35, 0.32),
     del_row: RGBA::new(0xDC2626, 0.10),
     del_gutter: RGBA::new(0xDC2626, 0.18),
     del_word: RGBA::new(0xDC2626, 0.30),
-    hunk: RGBA::new(0x2563EB, 0.08),
+    hunk: RGBA::new(0x4F46E5, 0.07),
     syn_keyword: RGBA::rgb(0x0033B3),
     syn_string: RGBA::rgb(0x067D17),
     syn_constant: RGBA::rgb(0x1750EB),
     syn_comment: RGBA::rgb(0x6B6F76),
     syn_entity: RGBA::rgb(0x00627A),
     syn_variable: RGBA::rgb(0x080808),
-    lanes: &[RGBA::rgb(0x2563EB), RGBA::rgb(0x0F766E), RGBA::rgb(0x7C3AED), RGBA::rgb(0xB45309), RGBA::rgb(0xBE185D), RGBA::rgb(0x4D7C0F)],
+    lanes: &[RGBA::rgb(0x4F46E5), RGBA::rgb(0x0F766E), RGBA::rgb(0x7C3AED), RGBA::rgb(0xB45309), RGBA::rgb(0xBE185D), RGBA::rgb(0x4D7C0F)],
 };

@@ -11,7 +11,6 @@ import { Access, TaskSheet } from "../work";
 import { ShowRun } from "./common";
 import { JobResult } from "./JobResult";
 import { JobsCatalog } from "./JobsCatalog";
-import { ListenersView } from "./ListenersView";
 import { RunsColumn, RunsOverview } from "./RunsList";
 import { TeamView } from "./TeamView";
 import { TemplatesView } from "./TemplatesView";
@@ -41,9 +40,9 @@ export function AgentsPage() {
   const running = useSlice("runs").runningCount;
   const factory = useSlice("factory");
   const task = factory.tasks.find((t) => t.id === openTask);
-  const listening = factory.listeners.filter((l) => l.enabled).length;
   // Runs is the `jobs` section, so everything that opens a run lands on this tab.
-  const tab = (section === "jobs" ? "runs" : saved === "runs" ? "team" : saved) as AgentsTab;
+  // Listeners were a tab here before they became part of a repository's setup, so a saved choice may still name them.
+  const tab = (section === "jobs" ? "runs" : saved === "runs" || saved === "listeners" ? "team" : saved) as AgentsTab;
 
   useEffect(() => void api.loadWork().catch(() => {}), []);
 
@@ -56,7 +55,6 @@ export function AgentsPage() {
             { value: "runs", title: "Runs", count: running > 0 ? running : null },
             { value: "jobs", title: "Jobs" },
             { value: "templates", title: "Templates" },
-            { value: "listeners", title: "Listeners", count: listening || null },
             { value: "access", title: "Access" },
           ]}
           value={tab}
@@ -66,7 +64,6 @@ export function AgentsPage() {
       {tab === "runs" ? <Runs />
         : tab === "jobs" ? <JobsCatalog />
         : tab === "templates" ? <TemplatesView />
-        : tab === "listeners" ? <ListenersView />
         : tab === "access" ? <Access />
         : <TeamView />}
       {task && <TaskSheet taskId={task.id} onClose={() => setUi({ openTaskId: null })} />}

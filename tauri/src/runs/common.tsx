@@ -3,7 +3,7 @@
 import "./runs.css";
 import { createContext, useState } from "react";
 import { Icon } from "../components";
-import { useIdentity } from "../components";
+import { BotFace, botColor, botMood, useIdentity } from "../components";
 import { catalog, useSlice } from "../lib/store";
 import { tint } from "../lib/format";
 import type { DeskStatus, JobRun, PullRequest } from "../lib/types";
@@ -52,11 +52,9 @@ export function AgentGlyph({ icon, status, size = 30, identity }: { icon: string
   const colorOf = useIdentity();
   const color = identity ? colorOf(identity) : null;
   return (
-    <span
-      className="runs-glyph"
-      style={{ width: size, height: size, background: color ? tint(color, 16) : "var(--secondary)", borderColor: color ? tint(color, 28) : "transparent" }}
-    >
-      <Icon name={icon} size={Math.round(size * 0.45)} style={{ color: color ?? "var(--foreground)" }} />
+    // An agent is its bot. A template or a new agent has no id yet, so it shows the icon chosen for it.
+    <span className="runs-glyph" style={{ width: size, height: size, background: color ? "transparent" : "var(--secondary)", borderColor: "transparent" }}>
+      {identity && color ? <BotFace seed={identity} color={botColor(color)} size={size} mood={botMood(status)} /> : <Icon name={icon} size={Math.round(size * 0.45)} style={{ color: "var(--foreground)" }} />}
       {status && <span className="runs-status" style={{ background: deskColor[status] }} role="img" aria-label={deskWord[status]} title={deskWord[status]} />}
     </span>
   );

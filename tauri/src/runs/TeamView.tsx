@@ -55,7 +55,7 @@ function Row({ agent, desk, selected, showNext, columns, onClick }: { agent: Fac
       onClick={onClick}
     >
       <span className="row" style={{ alignItems: "flex-start", gap: 10 }}>
-        <AgentGlyph icon={agent.icon} status={desk.status} identity={agent.id} />
+        <AgentGlyph icon={agent.icon} status={desk.status} identity={agent.id} size={40} />
         <span className="col" style={{ gap: 2 }}>
           <span className="strong truncate" style={{ fontWeight: 600 }}>{agent.name}</span>
           <span className="row caption dim" style={{ gap: 6 }}>

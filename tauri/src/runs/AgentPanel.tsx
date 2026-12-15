@@ -272,7 +272,7 @@ export function AgentPanel({ agent, desk, back }: { agent: FactoryAgent; desk: D
       <div className="col" style={{ padding: "16px 18px 12px", gap: 12, flex: "none" }}>
         {back && <button type="button" className="row info" style={{ gap: 5 }} onClick={back}><Icon name="chevron.left" size={12} />All agents</button>}
         <div className="row" style={{ alignItems: "flex-start", gap: 10 }}>
-          <AgentGlyph icon={agent.icon} status={desk.status} identity={agent.id} />
+          <AgentGlyph icon={agent.icon} status={desk.status} identity={agent.id} size={44} />
           <div className="col fill" style={{ gap: 2 }}>
             <span className="headline truncate">{agent.name}</span>
             <span className="dim">{agent.summary}</span>
