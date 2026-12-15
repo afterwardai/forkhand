@@ -1,0 +1,37 @@
+# Test an idea with a small budget before building it.
+name = "idea-bets"
+title = "Test ideas"
+noun = "Bet"
+sources = ["public_complaints"]
+requires = ["channel"]
+expires_after_days = 14
+
+[budget]
+per_day_cents = 1500
+per_item_cents = 2500
+per_step_cents = 200
+
+[[stages]]
+name = "Problem"
+run = { by = "agent", role = "researcher", prompt = "Find people describing this problem in their own words. Keep the link to each." }
+check = { kind = "count", source = "links", metric = "distinct_authors", at_least = 5 }
+
+[[stages]]
+name = "Interest"
+run = { by = "agent", role = "engineer", prompt = "Build a one-page site that says what the product would do and takes signups." }
+check = { kind = "count", source = "analytics", metric = "signups", at_least = 10 }
+
+[[stages]]
+name = "Money"
+run = { by = "agent", role = "engineer", prompt = "Add a refundable pre-order to the page." }
+check = { kind = "count", source = "payments", metric = "paid_orders", at_least = 1 }
+
+[[stages]]
+name = "Product"
+run = { by = "agent", role = "engineer", prompt = "Build the smallest version the buyers asked for." }
+check = { kind = "count", source = "analytics", metric = "buyers_back_in_week_two", at_least = 1 }
+
+[[stages]]
+name = "Scale"
+run = { by = "person", ask = "Choose where to reach the next buyers." }
+check = { kind = "count", source = "payments", metric = "profit_cents_30_days", at_least = 1 }

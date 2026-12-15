@@ -1,0 +1,46 @@
+# Look after a product that people already use.
+name = "product-care"
+title = "Look after a product"
+noun = "Change"
+sources = ["github_issues", "ci_failures", "errors", "mail"]
+
+[budget]
+per_day_cents = 1000
+per_item_cents = 500
+per_step_cents = 150
+
+[[stages]]
+name = "Triage"
+run = { by = "agent", role = "researcher", prompt = "Reproduce the report. Write a test that fails because of it." }
+check = { kind = "count", source = "git", metric = "changed_test_files", at_least = 1 }
+
+[[stages]]
+name = "Build"
+run = { by = "agent", role = "engineer", prompt = "Make the failing test pass with the smallest change." }
+check = { kind = "count", source = "git", metric = "changed_files", at_least = 1 }
+
+[[stages]]
+name = "Verify"
+run = { by = "command", command = "pnpm install --frozen-lockfile" }
+check = { kind = "exit_zero", command = "pnpm test" }
+tries = 3
+
+[[stages]]
+name = "Ship"
+run = { by = "command", command = "git push -u origin HEAD && gh pr create --fill" }
+# Remove this line to open pull requests without asking.
+wants = "public_post"
+check = { kind = "exit_zero", command = "gh pr checks --watch" }
+
+[[gates]]
+paths = ["billing/**", "**/billing/**", "auth/**", "**/auth/**"]
+reason = "Touches money or sign-in"
+
+[[gates]]
+paths = [".env*", "**/.env*", "**/migrations/**"]
+reason = "Touches secrets or stored data"
+
+# An agent must not be able to change what judges it.
+[[gates]]
+paths = ["**/package.json", ".github/**", ".forkhand/**", ".claude/**"]
+reason = "Changes how work is checked"

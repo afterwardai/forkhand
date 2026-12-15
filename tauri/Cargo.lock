@@ -1356,6 +1356,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "forkhand-engine"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
+name = "forkhand-runner"
+version = "0.1.0"
+dependencies = [
+ "forkhand-engine",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

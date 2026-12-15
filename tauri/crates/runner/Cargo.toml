@@ -1,0 +1,16 @@
+[package]
+name = "forkhand-runner"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+
+[[bin]]
+name = "forkhandd"
+path = "src/main.rs"
+
+[dependencies]
+forkhand-engine = { path = "../engine" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
